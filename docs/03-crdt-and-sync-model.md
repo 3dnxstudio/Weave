@@ -80,7 +80,7 @@ export interface SyncTransport {
 | `VirtualNetwork` (`@weave/crdt`) | **Implemented (M0)** | Deterministic unit tests & 1,000-scenario chaos fuzzing |
 | `PlaygroundNetwork` (`@weave/playground`) | **Implemented (M2)** | Live browser split-screen with latency slider, jitter, Airplane Mode & byte logs |
 | `BroadcastChannelTransport` (`@weave/runtime`) | **Implemented (M1)** | Zero-server synchronization across real browser tabs on the same origin |
-| `WebSocketRelayTransport` (`@weave/runtime`) | **Planned (M3-A2)** | Cross-device collaboration (PC ↔ phone) via schema-blind `@weave/relay` |
+| `WebSocketRelayTransport` (`@weave/runtime`) | **Implemented (M3)** | Cross-device collaboration (PC ↔ phone) via schema-blind `@weave/relay` with auto-reconnect |
 | `WebRTCTransport` | **Later** | True browser-to-browser P2P after initial signaling |
 
 ## 6. Honest Limits & Security Boundaries

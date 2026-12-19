@@ -6,10 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Planned (M3)
-- Schema-blind WebSocket room relay (`@weave/relay`) and `WebSocketRelayTransport`
-- Offline IndexedDB state persistence (`@weave/runtime`)
-- File-based CLI (`weave check`, `weave dev`, `weave build`)
+### Planned (M4 / V1+)
+- Character-level collaborative `@text` CRDT (RGA/YATA)
+- Pure P2P `WebRTCTransport` (WebSocket used for signaling only)
+- End-to-end room encryption via URL fragment key (`#key=...`)
+- VS Code extension (TextMate grammar + LSP powered by `@weave/compiler`)
+
+## [0.2.0] - 2026-12-19
+
+Completes **M3 (V1 Runtime, Offline Persistence, WebSocket Relay & Full CLI)** — all 6 tickets (`M3-A1`–`M3-B3`) implemented and verified across 37 automated tests.
+
+### Added
+- **`@weave/relay` (`M3-A1`):** Schema-blind WebSocket room relay (`createRelayServer`, `attachRelayToHttpServer`) routing `WireMessage` frames by `room`, unicasting `SYNC_RES` to `message.to`, and synthesizing `PRESENCE_BYE` automatically on socket disconnect.
+- **`WebSocketRelayTransport` (`M3-A2`):** `SyncTransport` over standard WebSocket with exponential-backoff auto-reconnect (`400 ms` → `5 000 ms`) and optional `onStatusChange` hook integrated into `createApp` for automatic 1-RTT resync on reconnect.
+- **Offline Local Persistence (`M3-A3`):** `StateStorage` abstraction with `IndexedDBStorage` (browser) and `MemoryStorage` (tests), debounced snapshot saves (`150 ms` default), commutative CRDT hydration on boot (`app.ready`), and clean flush on `destroy()`.
+- **Full CLI (`M3-B1`):** File-based `weave check <file.wv>`, `weave build <file.wv> [--out dist/app.html] [--relay ws://...]` (self-contained single-file HTML bundled with esbuild), and `weave dev <file.wv> [--port 3000]` (HTTP + embedded WebSocket relay on the same port with LAN IP display for instant PC ↔ phone collaboration).
+- **Playground Upgrades (`M3-B2`):** Live CRDT state preservation across code edits without wiping notes/votes, plus Unicode-safe `#code=<base64url>` shareable snippet links (`Share link` button).
+- **Language & Runtime Ergonomics (`M3-B3`):** `slider(bind:, min:, max:, step:)` and `select(bind:, options:)` components with proper attribute-before-bind ordering, plus scoped reactive effect disposal (`app.createScope`) in `mountList` and `mountIf` preventing effect leaks.
 
 ## [0.1.0] - 2026-12-19
 
@@ -19,8 +32,9 @@ First public baseline completing milestones **M0 (CRDT Core)**, **M1 (Compiler &
 - **`@weave/crdt` (M0):** Pure ES2022 Hybrid Logical Clock (`HLC`, `ZERO_HLC`, `formatHLC`), `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList` (Remove-Wins tombstones + base-62 fractional order keys), `WeaveDoc` (1-RTT bidirectional anti-entropy), `VirtualNetwork`, and a 1,000-scenario chaotic convergence fuzzer proving 100% convergence.
 - **`@weave/compiler` (M1):** Pure ES2022 Lexer (with nested `"${...}"` string interpolation), recursive-descent Parser, static Analyzer with `computed` list provenance tracking, automatic CRDT schema inference, Rust/Elm-style diagnostics (`E000`–`E005`, `W001`–`W002`), and ES module JS code generator.
 - **`@weave/runtime` (M1):** Reactive `createApp` engine, throttled ephemeral `PresenceManager` (30 Hz, heartbeat, TTL, `PRESENCE_BYE`), zero-server `BroadcastChannelTransport`, fine-grained DOM bindings with `$id`-keyed live `Proxy` list reconciliation, built-in `cursor` & `status_bar` components, drag & canvas events, and default CSS theme.
-- **`@weave/playground` (M2):** Live split-screen browser Playground (21.9 kB gzipped) with sub-2 ms in-browser compilation, 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, 3-tab inspector (Deltas, Inferred CRDT Schema, Generated JS), standalone multi-tab mode (`BroadcastChannel`), and 4 interactive templates.
+- **`@weave/playground` (M2):** Live split-screen browser Playground with sub-2 ms in-browser compilation, 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, 3-tab inspector (Deltas, Inferred CRDT Schema, Generated JS), standalone multi-tab mode (`BroadcastChannel`), and 4 interactive templates.
 - **Examples & Documentation:** Runnable reference apps (`examples/ideas.wv`, `examples/groceries.wv`, `examples/stickies.wv`), full English specification & architecture docs (`docs/00-overview.md`–`docs/06-roadmap-and-scope.md`), two-developer M3 execution plan (`docs/07-dev-plan-m3.md`), CI workflow, and automated GitHub Pages deployment.
 
-[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/3dnxstudio/Weave/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/3dnxstudio/Weave/releases/tag/v0.1.0

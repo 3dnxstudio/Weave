@@ -1,4 +1,5 @@
 import type { AppSchema, NodeId, PeerState, SyncTransport, WeaveDoc } from "@weave/crdt";
+import type { StateStorage } from "./storage.js";
 
 export interface CreateAppOptions {
   name: string;
@@ -8,6 +9,10 @@ export interface CreateAppOptions {
   userColor?: string;
   schema: AppSchema;
   transport?: SyncTransport;
+  /** Optional local state persistence adapter (e.g. IndexedDBStorage or MemoryStorage). */
+  storage?: StateStorage;
+  /** Debounce delay in ms before writing snapshots to storage (default: 150 ms). */
+  storageDebounceMs?: number;
   /** Throttle interval for the presence channel (default 33 ms ≈ 30 Hz). */
   presenceThrottleMs?: number;
   /** Injectable physical clock for deterministic tests. */
@@ -42,6 +47,10 @@ export interface WeaveAppInstance {
   readonly doc: WeaveDoc;
   readonly peers: PeersList;
   readonly network: NetworkStatus;
+  /** Resolves once initial storage hydration (if configured) completes. */
+  readonly ready: Promise<void>;
+  /** Number of currently active reactive effects (useful for leak verification). */
+  readonly effectCount: number;
 
   getShared(key: string): unknown;
   setShared(key: string, value: unknown): void;
@@ -62,6 +71,9 @@ export interface WeaveAppInstance {
 
   setOnline(online: boolean): void;
   requestSync(): void;
+  flushStorage(): Promise<void>;
   effect(fn: () => void): () => void;
+  /** Runs `fn` collecting all effects created inside and returns a single disposer. */
+  createScope(fn: () => void): () => void;
   destroy(): void;
 }

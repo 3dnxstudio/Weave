@@ -1,9 +1,10 @@
 import "./styles.css";
 import { formatDiagnostics } from "@weave/compiler";
-import type { AppSchema, CRDTFieldSchema } from "@weave/crdt";
+import type { AppSchema, CRDTFieldSchema, CRDTMapState } from "@weave/crdt";
 import { BroadcastChannelTransport } from "@weave/runtime";
 import { PlaygroundNetwork, type PacketLogEntry } from "./network-sim.js";
 import { compileAndLoad, type CompileAndLoadResult } from "./runner.js";
+import { decodeShareHash, encodeShareHash } from "./share.js";
 import { TEMPLATES } from "./templates.js";
 
 const STORAGE_KEY = "weave-playground-source";
@@ -111,15 +112,22 @@ function bootStandaloneTab(root: HTMLElement): void {
 }
 
 function bootSplitPlayground(root: HTMLElement): void {
-  let activeTemplateId = TEMPLATES[0]!.id;
-  let currentSource = TEMPLATES[0]!.source;
+  const sharedFromUrl = decodeShareHash(window.location.hash);
+  let activeTemplateId = sharedFromUrl ? "custom" : TEMPLATES[0]!.id;
+  let currentSource = sharedFromUrl ?? TEMPLATES[0]!.source;
   let clientCount = 2;
   let activeTab: "deltas" | "schema" | "js" = "deltas";
   let hidePresence = true;
   let inspectorCollapsed = false;
 
   let network = new PlaygroundNetwork();
-  let mountedClients: Array<{ spec: ClientSpec; destroy: () => void; setOnline: (on: boolean) => void }> = [];
+  let mountedClients: Array<{
+    spec: ClientSpec;
+    destroy: () => void;
+    setOnline: (on: boolean) => void;
+    getState: () => CRDTMapState;
+    hydrateState: (state: CRDTMapState) => void;
+  }> = [];
   let packetLogs: PacketLogEntry[] = [];
   let lastResult: CompileAndLoadResult | undefined;
 
@@ -144,6 +152,7 @@ function bootSplitPlayground(root: HTMLElement): void {
           </label>
           <button class="pg-btn" id="toggle-charlie">+ Charlie</button>
           <button class="pg-btn" id="reset-btn">Reset state</button>
+          <button class="pg-btn" id="share-btn">Share link</button>
           <button class="pg-btn" id="standalone-btn">Real tab ↗</button>
         </div>
       </header>
@@ -198,6 +207,7 @@ function bootSplitPlayground(root: HTMLElement): void {
   const reorderToggle = document.getElementById("reorder-toggle") as HTMLInputElement;
   const toggleCharlieBtn = document.getElementById("toggle-charlie")!;
   const resetBtn = document.getElementById("reset-btn")!;
+  const shareBtn = document.getElementById("share-btn")!;
   const standaloneBtn = document.getElementById("standalone-btn")!;
   const editor = document.getElementById("code-editor") as HTMLTextAreaElement;
   const gutter = document.getElementById("editor-gutter")!;
@@ -288,14 +298,18 @@ function bootSplitPlayground(root: HTMLElement): void {
     mountedClients = [];
   };
 
-  const rebuildAll = (resetLogs: boolean) => {
+  const rebuildAll = (resetState: boolean) => {
+    // Preserve compatible CRDT state across live code edits unless explicitly resetting
+    const previousSnapshot: CRDTMapState | null =
+      !resetState && mountedClients.length > 0 ? mountedClients[0]!.getState() : null;
+
     unmountClients();
     network.destroy();
     network = new PlaygroundNetwork();
     network.setLatency(Number(latencySlider.value));
     network.setReorder(reorderToggle.checked);
 
-    if (resetLogs) packetLogs = [];
+    if (resetState) packetLogs = [];
     network.onPacketLog((entry) => {
       packetLogs.push(entry);
       if (packetLogs.length > 300) packetLogs.shift();
@@ -397,8 +411,17 @@ function bootSplitPlayground(root: HTMLElement): void {
       mountedClients.push({
         spec,
         destroy: () => mounted.destroy(),
-        setOnline
+        setOnline,
+        getState: () => mounted.app.doc.state(),
+        hydrateState: (state) => {
+          mounted.app.doc.mergeState(state);
+          mounted.app.requestSync();
+        }
       });
+    }
+
+    if (previousSnapshot && mountedClients.length > 0) {
+      mountedClients[0]!.hydrateState(previousSnapshot);
     }
 
     renderInspector();
@@ -448,6 +471,19 @@ function bootSplitPlayground(root: HTMLElement): void {
   });
 
   resetBtn.addEventListener("click", () => rebuildAll(true));
+
+  shareBtn.addEventListener("click", () => {
+    const hash = encodeShareHash(currentSource);
+    window.history.replaceState(null, "", hash);
+    const shareUrl = window.location.href;
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(shareUrl);
+    }
+    shareBtn.textContent = "✓ Link copied";
+    setTimeout(() => {
+      shareBtn.textContent = "Share link";
+    }, 1800);
+  });
 
   standaloneBtn.addEventListener("click", () => {
     localStorage.setItem(STORAGE_KEY, currentSource);

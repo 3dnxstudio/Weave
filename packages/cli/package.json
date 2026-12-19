@@ -1,13 +1,16 @@
 {
   "name": "@weave/cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "weave": "./dist/index.js"
+    "weave": "./dist/bin.js"
   },
   "dependencies": {
-    "@weave/compiler": "0.1.0"
+    "@weave/compiler": "0.2.0",
+    "@weave/relay": "0.2.0",
+    "@weave/runtime": "0.2.0",
+    "esbuild": "^0.25.0"
   }
 }

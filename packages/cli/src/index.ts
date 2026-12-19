@@ -1,44 +1,95 @@
-#!/usr/bin/env node
-import { compile, formatDiagnostics } from "@weave/compiler";
+import { buildFile } from "./commands/build.js";
+import { checkFile, checkSource } from "./commands/check.js";
+import { startDevServer } from "./commands/dev.js";
 
-export function checkSource(source: string, fileName = "app.wv"): { ok: boolean; output: string } {
-  const result = compile(source);
-  const formatted = formatDiagnostics(source, result.diagnostics, fileName);
+export * from "./bundler.js";
+export * from "./commands/check.js";
+export * from "./commands/build.js";
+export * from "./commands/dev.js";
 
-  if (!result.ok) {
-    return { ok: false, output: formatted };
+function parseFlag(argv: string[], flag: string): string | undefined {
+  const idx = argv.indexOf(flag);
+  if (idx !== -1 && idx + 1 < argv.length) {
+    return argv[idx + 1];
   }
-
-  const sharedSummary = Object.entries(result.schema.shared)
-    .map(([k, v]) => `  - ${k}: ${v.kind}`)
-    .join("\n");
-
-  const lines = [
-    `✓ ${fileName} compiled successfully.`,
-    sharedSummary ? `Inferred CRDT schema:\n${sharedSummary}` : "No shared state declared."
-  ];
-  if (formatted) {
-    lines.push("", formatted);
-  }
-  return { ok: true, output: lines.join("\n") };
+  return undefined;
 }
 
-/**
- * CLI entry point (see ticket M3-B1 in docs/07-dev-plan-m3.md for file-based check/dev/build).
- */
-export function runCli(argv: string[]): number {
-  const [command, source] = argv;
+const USAGE = `Usage: weave <command> <file.wv> [options]
+
+Commands:
+  check <file.wv>                      Type-check & infer CRDT schema
+  build <file.wv> [--out dist/app.html] [--relay ws://...]
+                                       Build a standalone single-file HTML app
+  dev <file.wv> [--port 3000]          Start local dev server + WebSocket relay (LAN-ready)`;
+
+/** Runs the Weave CLI command and returns a process exit code. */
+export async function runCli(argv: string[]): Promise<number> {
+  const [command, target, ...rest] = argv;
+
   if (!command || command === "--help" || command === "-h") {
-    console.log("Usage: weave <check|dev|build> <file.wv>");
+    console.log(USAGE);
     return 0;
   }
 
-  if (command === "check") {
-    const res = checkSource(source ?? "");
-    console.log(res.output);
-    return res.ok ? 0 : 1;
+  if (!target) {
+    console.error(`Missing <file.wv> argument.\n\n${USAGE}`);
+    return 1;
   }
 
-  console.log(`Command '${command}' is scheduled for M3 (see docs/07-dev-plan-m3.md).`);
-  return 0;
+  if (command === "check") {
+    try {
+      const res = checkFile(target);
+      console.log(res.output);
+      return res.ok ? 0 : 1;
+    } catch (err) {
+      console.error(`Failed to read '${target}': ${err instanceof Error ? err.message : String(err)}`);
+      return 1;
+    }
+  }
+
+  if (command === "build") {
+    const outFile = parseFlag(rest, "--out") ?? parseFlag(rest, "-o");
+    const relayUrl = parseFlag(rest, "--relay");
+    try {
+      const res = await buildFile(target, { outFile, relayUrl });
+      console.log(res.output);
+      return res.ok ? 0 : 1;
+    } catch (err) {
+      console.error(`Build failed: ${err instanceof Error ? err.message : String(err)}`);
+      return 1;
+    }
+  }
+
+  if (command === "dev") {
+    const portArg = parseFlag(rest, "--port") ?? parseFlag(rest, "-p");
+    const port = portArg ? Number(portArg) : 3000;
+    try {
+      const srv = await startDevServer(target, { port });
+      console.log(`\nWeave dev server running for ${target}`);
+      console.log(`  Local:   ${srv.localUrl}`);
+      for (const lan of srv.lanUrls) {
+        console.log(`  Network: ${lan}  (open on your phone on the same Wi-Fi!)`);
+      }
+      console.log(`  Relay:   ${srv.relayUrl}\n`);
+      console.log("Press Ctrl+C to stop.");
+
+      await new Promise<void>((resolveStop) => {
+        const stop = () => {
+          void srv.close().finally(() => resolveStop());
+        };
+        process.once("SIGINT", stop);
+        process.once("SIGTERM", stop);
+      });
+      return 0;
+    } catch (err) {
+      console.error(`Failed to start dev server: ${err instanceof Error ? err.message : String(err)}`);
+      return 1;
+    }
+  }
+
+  console.error(`Unknown command '${command}'.\n\n${USAGE}`);
+  return 1;
 }
+
+export { checkSource };

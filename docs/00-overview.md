@@ -34,4 +34,4 @@ In **Weave (`.wv`)**, every state declaration explicitly chooses one of three pl
 | **M0** | `@weave/crdt` (HLC, `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList`, `WeaveDoc`, `VirtualNetwork`) + 1,000-scenario chaotic fuzzer | **Done** |
 | **M1** | `@weave/compiler` (Lexer, Parser, Analyzer, CRDT inference, diagnostics `E000`–`W002`, JS codegen) + `@weave/runtime` (reactive DOM, `PresenceManager`, `BroadcastChannelTransport`) | **Done** |
 | **M2** | `@weave/playground` split-screen web app (live editor, 2–3 clients, per-client Airplane Mode, latency/reordering, delta/schema/JS inspector, standalone real-tab mode) | **Done** |
-| **M3** | IndexedDB offline persistence, `@weave/relay` WebSocket server + client transport, `@weave/cli` (`check`, `dev`, `build`) | **Next — see [07-dev-plan-m3.md](07-dev-plan-m3.md)** |
+| **M3** | IndexedDB offline persistence, `@weave/relay` WebSocket server + `WebSocketRelayTransport`, `@weave/cli` (`check`, `dev`, `build`), `slider`/`select`, scoped effect disposal, Playground `#code=` sharing | **Done (`v0.2.0`)** |

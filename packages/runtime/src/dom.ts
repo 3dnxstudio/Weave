@@ -25,7 +25,8 @@ const DEFAULT_CSS = `
 .wv-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; background: #e0e7ff; color: #3730a3; }
 .wv-button { padding: 6px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #ffffff; color: #0f172a; font-weight: 600; cursor: pointer; font-size: 0.88rem; }
 .wv-button:hover { background: #f1f5f9; }
-.wv-input, .wv-textarea { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; background: #ffffff; color: #0f172a; flex: 1; min-width: 120px; }
+.wv-input, .wv-textarea, .wv-select { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; background: #ffffff; color: #0f172a; flex: 1; min-width: 120px; }
+.wv-slider { accent-color: #6366f1; cursor: pointer; min-width: 120px; }
 .wv-canvas { position: relative; min-height: 360px; flex: 1; border: 1px dashed #cbd5e1; border-radius: 12px; background: radial-gradient(#cbd5e1 1px, transparent 1px) 0 0 / 18px 18px #ffffff; overflow: hidden; }
 .wv-canvas > .wv-card { position: absolute; width: 190px; cursor: grab; user-select: none; }
 .wv-cursor { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 50; transition: transform 45ms linear; display: flex; align-items: center; gap: 4px; }
@@ -61,6 +62,8 @@ const TAG_MAP: Record<string, string> = {
   input: "input",
   textarea: "textarea",
   checkbox: "input",
+  slider: "input",
+  select: "select",
   divider: "hr",
   spacer: "div",
   empty: "div"
@@ -72,6 +75,9 @@ export function createElement(tag: string): HTMLElement {
   el.className = `wv-${tag}`;
   if (tag === "checkbox" && el instanceof HTMLInputElement) {
     el.type = "checkbox";
+  }
+  if (tag === "slider" && el instanceof HTMLInputElement) {
+    el.type = "range";
   }
   if (tag === "button" && el instanceof HTMLButtonElement) {
     el.type = "button";
@@ -98,10 +104,27 @@ export function bindValue(
   getter: () => unknown,
   setter: (val: string) => void
 ): void {
-  const input = el as HTMLInputElement | HTMLTextAreaElement;
-  input.addEventListener("input", () => setter(input.value));
+  const input = el as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+  const eventName = el.tagName === "SELECT" ? "change" : "input";
+  input.addEventListener(eventName, () => setter(input.value));
   app.effect(() => {
     const next = String(getter() ?? "");
+    if (input.value !== next) {
+      input.value = next;
+    }
+  });
+}
+
+export function bindNumber(
+  app: WeaveAppInstance,
+  el: HTMLElement,
+  getter: () => unknown,
+  setter: (val: number) => void
+): void {
+  const input = el as HTMLInputElement;
+  input.addEventListener("input", () => setter(Number(input.value)));
+  app.effect(() => {
+    const next = String(Number(getter() ?? 0));
     if (input.value !== next) {
       input.value = next;
     }
@@ -120,6 +143,34 @@ export function bindCheckbox(
     const next = Boolean(getter());
     if (input.checked !== next) {
       input.checked = next;
+    }
+  });
+}
+
+export function bindOptions(
+  app: WeaveAppInstance,
+  el: HTMLElement,
+  getter: () => unknown
+): void {
+  const select = el as HTMLSelectElement;
+  let prevKey = "";
+  app.effect(() => {
+    const raw = getter();
+    const list = Array.isArray(raw) ? raw.map((v) => String(v)) : [];
+    const key = list.join("\u0000");
+    if (key === prevKey) return;
+    prevKey = key;
+    const prevValue = select.value;
+    select.replaceChildren(
+      ...list.map((opt) => {
+        const optionEl = document.createElement("option");
+        optionEl.value = opt;
+        optionEl.textContent = opt;
+        return optionEl;
+      })
+    );
+    if (list.includes(prevValue)) {
+      select.value = prevValue;
     }
   });
 }
@@ -175,7 +226,13 @@ export function onEvent(
 
     el.addEventListener("pointerdown", (raw) => {
       const target = raw.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "BUTTON")) {
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "BUTTON" ||
+          target.tagName === "SELECT")
+      ) {
         return;
       }
       const pe = raw as PointerEvent;
@@ -219,8 +276,8 @@ export function onEvent(
 
 /**
  * Keyed list reconciliation indexed by stable `$id` or `id`:
- * preserves existing DOM subtrees (and keyboard input focus) across remote updates
- * by updating each item's live Proxy box in place.
+ * preserves existing DOM subtrees (and keyboard input focus) across remote updates,
+ * and disposes child reactive effects automatically when an item is removed.
  */
 export function mountList<T>(
   app: WeaveAppInstance,
@@ -231,7 +288,7 @@ export function mountList<T>(
   const anchor = document.createComment("wv-list");
   parent.appendChild(anchor);
 
-  const mounted = new Map<string, { wrapper: HTMLElement; box: { current: T } }>();
+  const mounted = new Map<string, { wrapper: HTMLElement; box: { current: T }; dispose: () => void }>();
 
   app.effect(() => {
     const items = getItems();
@@ -274,8 +331,10 @@ export function mountList<T>(
 
         const wrapper = document.createElement("div");
         wrapper.style.display = "contents";
-        wrapper.appendChild(renderItem(proxyItem));
-        entry = { wrapper, box };
+        const dispose = app.createScope(() => {
+          wrapper.appendChild(renderItem(proxyItem));
+        });
+        entry = { wrapper, box, dispose };
         mounted.set(key, entry);
       } else {
         entry.box.current = item;
@@ -285,6 +344,7 @@ export function mountList<T>(
 
     for (const [key, entry] of mounted.entries()) {
       if (!nextKeys.has(key)) {
+        entry.dispose();
         entry.wrapper.remove();
         mounted.delete(key);
       }
@@ -312,19 +372,25 @@ export function mountIf(
   const anchor = document.createComment("wv-if");
   parent.appendChild(anchor);
   let current: HTMLElement | null = null;
+  let currentDispose: (() => void) | null = null;
   let lastState: boolean | null = null;
 
   app.effect(() => {
     const next = cond();
     if (next === lastState) return;
     lastState = next;
+    currentDispose?.();
+    currentDispose = null;
     current?.remove();
     current = null;
-    const frag = next ? renderThen() : renderElse?.();
-    if (frag && anchor.parentNode) {
+
+    const renderer = next ? renderThen : renderElse;
+    if (renderer && anchor.parentNode) {
       const wrapper = document.createElement("div");
       wrapper.style.display = "contents";
-      wrapper.appendChild(frag);
+      currentDispose = app.createScope(() => {
+        wrapper.appendChild(renderer());
+      });
       anchor.parentNode.insertBefore(wrapper, anchor.nextSibling);
       current = wrapper;
     }

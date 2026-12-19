@@ -5,7 +5,7 @@
 | Tier | Scope | Status |
 |---|---|---|
 | **CORE (M0–M2)** | • Pure ES2022 CRDT engine (`HLC`, `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList`, `WeaveDoc`, `VirtualNetwork`) + 1,000-scenario convergence fuzzer<br>• Full compiler (`Lexer`, `Parser`, `Analyzer` with `computed` provenance, `E000`–`E005` / `W001`–`W002`, ES module `Codegen`, Rust-style `formatDiagnostic`)<br>• Reactive DOM runtime (`createApp`, `PresenceManager`, `BroadcastChannelTransport`, `$id`-keyed Proxy list reconciliation, default CSS theme)<br>• Interactive split-screen Playground (2–3 clients, per-client Airplane Mode, latency/reordering, 3-tab inspector, real-tab mode, 22.3 kB gzip static bundle) | **Done** |
-| **V1 (M3)** | • Schema-blind WebSocket relay server (`@weave/relay`) + `WebSocketRelayTransport` in `@weave/runtime`<br>• Offline local persistence via IndexedDB (`weave:<app>:<room>`) with debounced snapshots<br>• Full CLI (`weave check <file.wv>`, `weave dev <file.wv>` with LAN URL, `weave build <file.wv>` emitting standalone HTML)<br>• Playground state preservation across live edits + URL snippet sharing (`#code=...`) | **In Progress — see [07-dev-plan-m3.md](07-dev-plan-m3.md)** |
+| **V1 (M3)** | • Schema-blind WebSocket relay server (`@weave/relay`) + `WebSocketRelayTransport` in `@weave/runtime`<br>• Offline local persistence via IndexedDB (`weave:<app>:<room>`) with debounced snapshots<br>• Full CLI (`weave check <file.wv>`, `weave dev <file.wv>` with LAN URL, `weave build <file.wv>` emitting standalone HTML)<br>• Playground state preservation across live edits + URL snippet sharing (`#code=...`)<br>• `slider` & `select` components + scoped effect disposal | **Done (`v0.2.0`)** |
 | **LATER** | • Character-level collaborative text CRDT (`@text` / RGA-YATA) for long documents<br>• Pure P2P `WebRTCTransport` (WebSocket used only for signaling)<br>• End-to-end room encryption via URL fragment key (`#key=...`)<br>• VS Code extension (syntax highlighting + LSP powered by `@weave/compiler`)<br>• Tombstone garbage collection and collaborative Undo/Redo | Planned |
 | **OUT OF SCOPE** | • Replacing general-purpose TypeScript or importing arbitrary npm packages inside `.wv`<br>• Authoritative SQL databases or strict ACID banking transactions<br>• Classic Server-Side Rendering (SSR) / SEO | Explicit Non-Goal |
 
@@ -17,8 +17,8 @@
   - *Exit criterion met:* all 3 reference `.wv` examples compile with exact inferred CRDT schemas, all `E001`–`W002` diagnostics fire accurately, and compiled JS runs end-to-end across two peers on `VirtualNetwork`.
 - **M2 — Interactive Playground (`Done`)**
   - *Exit criterion met:* split-screen Playground builds cleanly to a 22.3 kB gzipped static bundle, runs the full 3-minute demo script, and passes automated tests.
-- **M3 — CLI, IndexedDB Persistence & Cross-Device Relay (`Next`)**
-  - *Exit criterion:* running `weave dev examples/ideas.wv` serves a live app reachable from a phone on the same Wi-Fi; both devices sync in real time, survive Airplane Mode + full page reload (IndexedDB), and converge on reconnect.
+- **M3 — CLI, IndexedDB Persistence & Cross-Device Relay (`Done — v0.2.0`)**
+  - *Exit criterion met:* `weave dev examples/ideas.wv` serves a live app + embedded WebSocket relay on the same port (with LAN URLs for PC ↔ phone sync), `weave build` emits a standalone HTML bundle, and `IndexedDBStorage` persists state across offline reloads.
 
 ## 3. Technical Risks & Mitigations
 

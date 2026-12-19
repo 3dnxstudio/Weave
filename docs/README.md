@@ -17,5 +17,5 @@ Technical documentation for **Weave (`.wv`)**, a multiplayer-first, offline-firs
 
 ## Current Project Status
 
-- **Completed & verified:** M0 (`@weave/crdt` + 1,000-scenario chaotic fuzzer), M1 (`@weave/compiler` + `@weave/runtime` + `weave check`), and M2 (`@weave/playground`, 22.3 kB gzipped static bundle).
-- **Up next (M3):** IndexedDB local persistence, schema-blind WebSocket relay + `WebSocketRelayTransport`, full CLI (`weave dev`, `weave build`, `weave check <file.wv>`), and cross-device PC ↔ phone testing.
+- **Completed & verified (`v0.2.0`):** M0 (`@weave/crdt` + 1,000-scenario chaotic fuzzer), M1 (`@weave/compiler` + `@weave/runtime`), M2 (`@weave/playground`, 23.9 kB gzipped static bundle on GitHub Pages), and M3 (`@weave/relay`, `WebSocketRelayTransport`, `IndexedDBStorage`, full `@weave/cli` `check/build/dev`, `slider`/`select`, scoped effect disposal, and Playground `#code=` sharing).
+- **Up next (M4 / V1+):** Character-level `@text` CRDT, pure P2P `WebRTCTransport`, URL-fragment E2E encryption (`#key=...`), and VS Code LSP extension.

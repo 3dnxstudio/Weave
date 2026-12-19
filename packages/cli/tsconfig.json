@@ -1,12 +1,15 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "lib": ["ES2022", "DOM"],
+    "types": ["node"],
     "rootDir": "src",
     "outDir": "dist"
   },
   "include": ["src"],
   "references": [
-    { "path": "../compiler" }
+    { "path": "../crdt" },
+    { "path": "../compiler" },
+    { "path": "../runtime" },
+    { "path": "../relay" }
   ]
 }

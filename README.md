@@ -5,7 +5,7 @@
 
 [![CI](https://github.com/3dnxstudio/Weave/actions/workflows/ci.yml/badge.svg)](https://github.com/3dnxstudio/Weave/actions/workflows/ci.yml)
 [![Live Playground](https://img.shields.io/badge/Live%20Playground-Try%20in%20Browser-6366f1?logo=googlechrome&logoColor=white)](https://3dnxstudio.github.io/Weave/)
-[![Release](https://img.shields.io/badge/release-v0.1.0-0ea5e9)](https://github.com/3dnxstudio/Weave/releases/tag/v0.1.0)
+[![Release](https://img.shields.io/badge/release-v0.2.0-0ea5e9)](https://github.com/3dnxstudio/Weave/releases/tag/v0.2.0)
 [![Node >= 20](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript Strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -106,7 +106,7 @@ flowchart LR
     JS --> RT["@weave/runtime\nFine-grained DOM + Presence + Transports"]
     RT <--> CRDT["@weave/crdt\nHLC • LWW • PNCounter • Map • ORList"]
     CRDT <--> T["SyncTransport\nVirtualNetwork • BroadcastChannel • WS Relay"]
-    T <--> RELAY["@weave/relay\nSchema-blind WebSocket relay (M3)"]
+    T <--> RELAY["@weave/relay\nSchema-blind WebSocket relay"]
 ```
 
 ### Monorepo Layout
@@ -148,6 +148,11 @@ npm run build:playground
 
 # 5. Launch the interactive split-screen Playground (http://localhost:4173)
 npm run playground
+
+# 6. Or use the Weave CLI directly on any .wv file
+npm run weave -- check examples/ideas.wv
+npm run weave -- build examples/ideas.wv --out dist/ideas.html
+npm run weave -- dev examples/ideas.wv --port 3000   # LAN-ready PC ↔ phone live sync!
 ```
 
 ---
@@ -156,8 +161,9 @@ npm run playground
 
 - [x] **M0 — CRDT Core & Convergence Proof**: HLC, `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList` (base-62 order keys), `WeaveDoc` (1-RTT bidirectional anti-entropy), `VirtualNetwork`, and 1,000-scenario chaotic fuzzing (100% convergence)
 - [x] **M1 — Compiler & Runtime v0**: Lexer (with `"${...}"` interpolation), Parser, CRDT inference through `computed` provenance, diagnostics `E001`–`E005` / `W001`–`W002`, ES module codegen, fine-grained DOM runtime with keyed `$id` Proxy reconciliation, `PresenceManager`, `BroadcastChannelTransport`, and `weave check`
-- [x] **M2 — Interactive Split-Screen Playground**: Live `.wv` editor (< 2 ms compile), 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, live delta/schema/JS inspector, standalone real-tab mode (`BroadcastChannel`) — static bundle **22.3 kB gzipped**
-- [ ] **M3 — Full CLI, Persistence & Cross-Device Relay**: `weave dev` / `weave build` standalone HTML output, IndexedDB offline persistence, and schema-blind WebSocket relay for live PC ↔ phone collaboration
+- [x] **M2 — Interactive Split-Screen Playground**: Live `.wv` editor (< 2 ms compile), 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, live delta/schema/JS inspector, live state preservation across edits, `#code=` shareable URLs, and standalone real-tab mode (`BroadcastChannel`) — static bundle **23.9 kB gzipped**
+- [x] **M3 — Full CLI, Offline Persistence & Cross-Device Relay**: Schema-blind `@weave/relay` WebSocket server, `WebSocketRelayTransport` with exponential reconnect, `IndexedDBStorage` offline persistence, `slider`/`select` components, scoped effect disposal, and `weave check` / `weave build` (single-file HTML) / `weave dev` (LAN-ready PC ↔ phone sync)
+- [ ] **M4 — Next (V1+):** Character-level `@text` CRDT, pure P2P `WebRTCTransport`, URL-fragment E2E encryption (`#key=...`), and VS Code LSP extension
 
 ---
 

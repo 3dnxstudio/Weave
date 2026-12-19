@@ -313,24 +313,34 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
       );
     }
 
-    // Named attributes
+    // Named attributes (emit options/min/max/step before bind so initial value selects properly)
+    const bindArg = named.get("bind");
     for (const [key, arg] of named.entries()) {
-      if (key === "bind") {
-        const setter = emitAssignment(arg.expr, "=", "val", scope);
-        if (node.tag === "checkbox") {
-          lines.push(
-            `${indent}rt.bindCheckbox(app, ${elVar}, () => Boolean(${emitExpr(arg.expr, scope)}), (val) => { ${setter} });`
-          );
-        } else {
-          lines.push(
-            `${indent}rt.bindValue(app, ${elVar}, () => ${emitExpr(arg.expr, scope)}, (val) => { ${setter} });`
-          );
-        }
-      } else if (key === "placeholder") {
+      if (key === "bind") continue;
+      if (key === "placeholder") {
         lines.push(`${indent}${elVar}.placeholder = String(${emitExpr(arg.expr, scope)});`);
+      } else if (key === "options" && node.tag === "select") {
+        lines.push(`${indent}rt.bindOptions(app, ${elVar}, () => ${emitExpr(arg.expr, scope)});`);
       } else {
         lines.push(
           `${indent}rt.bindProp(app, ${elVar}, ${JSON.stringify(key)}, () => ${emitExpr(arg.expr, scope)});`
+        );
+      }
+    }
+
+    if (bindArg) {
+      const setter = emitAssignment(bindArg.expr, "=", "val", scope);
+      if (node.tag === "checkbox") {
+        lines.push(
+          `${indent}rt.bindCheckbox(app, ${elVar}, () => Boolean(${emitExpr(bindArg.expr, scope)}), (val) => { ${setter} });`
+        );
+      } else if (node.tag === "slider") {
+        lines.push(
+          `${indent}rt.bindNumber(app, ${elVar}, () => ${emitExpr(bindArg.expr, scope)}, (val) => { ${setter} });`
+        );
+      } else {
+        lines.push(
+          `${indent}rt.bindValue(app, ${elVar}, () => ${emitExpr(bindArg.expr, scope)}, (val) => { ${setter} });`
         );
       }
     }
@@ -422,7 +432,8 @@ export function mount(root, options = {}) {
     userName: options.userName,
     userColor: options.userColor,
     schema,
-    transport: options.transport
+    transport: options.transport,
+    storage: options.storage
   });
 
   const { actions, computeds } = createProgram(app);

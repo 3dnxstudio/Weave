@@ -16,24 +16,33 @@ function pickColor(seed: string): string {
   return PALETTE[Math.abs(h) % PALETTE.length]!;
 }
 
-/** Creates a complete Weave application instance (CRDT + local + presence + reactivity). */
+/** Creates a complete Weave application instance (CRDT + local + presence + persistence + reactivity). */
 export function createApp(options: CreateAppOptions): WeaveAppInstance {
   const nodeId = options.nodeId ?? `peer-${Math.random().toString(36).slice(2, 8)}`;
   const userName = options.userName ?? nodeId;
   const userColor = options.userColor ?? pickColor(nodeId);
+  const storageKey = `weave:${options.name}:${options.room}`;
+  const storageDebounceMs = options.storageDebounceMs ?? 150;
 
   const localState: Record<string, unknown> = { ...options.schema.local };
   const effects = new Set<() => void>();
   const network: NetworkStatus = { online: true, latencyMs: 0, pendingOps: 0 };
 
+  let activeScope: Set<() => void> | null = null;
   let notifyScheduled = false;
+  let destroyed = false;
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingSave = false;
+
   const notifyAll = (): void => {
-    if (notifyScheduled) return;
+    if (notifyScheduled || destroyed) return;
     notifyScheduled = true;
-    // Synchronous flush for deterministic reactivity across DOM and headless tests
     try {
-      for (const fn of effects) {
-        fn();
+      // Snapshot array in case an effect dynamically adds/disposes sibling effects
+      for (const fn of Array.from(effects)) {
+        if (effects.has(fn)) {
+          fn();
+        }
       }
     } finally {
       notifyScheduled = false;
@@ -48,10 +57,39 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     now: options.now
   });
 
+  const flushStorage = async (): Promise<void> => {
+    if (saveTimer !== undefined) {
+      clearTimeout(saveTimer);
+      saveTimer = undefined;
+    }
+    if (!options.storage) return;
+    pendingSave = false;
+    await options.storage.save(storageKey, doc.state());
+  };
+
+  const scheduleSave = (): void => {
+    if (!options.storage || destroyed) return;
+    pendingSave = true;
+    if (saveTimer !== undefined) {
+      clearTimeout(saveTimer);
+    }
+    if (storageDebounceMs <= 0) {
+      void flushStorage();
+      return;
+    }
+    saveTimer = setTimeout(() => {
+      saveTimer = undefined;
+      void flushStorage();
+    }, storageDebounceMs);
+    const maybeNodeTimer = saveTimer as unknown as { unref?: () => void };
+    maybeNodeTimer?.unref?.();
+  };
+
   doc.subscribe(() => {
     if (!network.online) {
       network.pendingOps += 1;
     }
+    scheduleSave();
     notifyAll();
   });
 
@@ -66,6 +104,35 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     now: options.now,
     onChange: notifyAll
   });
+
+  // Subscribe to transport connectivity changes when supported (e.g. WebSocketRelayTransport)
+  const unsubscribeStatus = options.transport?.onStatusChange?.((online) => {
+    if (destroyed) return;
+    network.online = online;
+    if (online) {
+      network.pendingOps = 0;
+      doc.requestSync();
+      presence.broadcast(true);
+    }
+    notifyAll();
+  });
+
+  // Async hydration from local persistence (commutative CRDT merge)
+  const ready: Promise<void> = options.storage
+    ? options.storage
+        .load(storageKey)
+        .then((saved) => {
+          if (saved && !destroyed) {
+            doc.mergeState(saved);
+            if (network.online) {
+              doc.requestSync();
+            }
+          }
+        })
+        .catch(() => {
+          // Storage read errors should never block app boot
+        })
+    : Promise.resolve();
 
   const makePeersList = (): PeersList => {
     const arr = presence.getPeers() as PeerState[] & { count: number };
@@ -83,6 +150,10 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     nodeId,
     doc,
     network,
+    ready,
+    get effectCount() {
+      return effects.size;
+    },
     get me() {
       return {
         id: nodeId,
@@ -171,15 +242,43 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
       presence.broadcast(true);
     },
 
+    flushStorage,
+
     effect(fn: () => void): () => void {
       effects.add(fn);
-      fn();
-      return () => {
+      const dispose = () => {
         effects.delete(fn);
+      };
+      activeScope?.add(dispose);
+      fn();
+      return dispose;
+    },
+
+    createScope(fn: () => void): () => void {
+      const scope = new Set<() => void>();
+      const prev = activeScope;
+      activeScope = scope;
+      try {
+        fn();
+      } finally {
+        activeScope = prev;
+      }
+      return () => {
+        for (const dispose of scope) dispose();
+        scope.clear();
       };
     },
 
     destroy(): void {
+      if (destroyed) return;
+      if (pendingSave) {
+        void flushStorage();
+      } else if (saveTimer !== undefined) {
+        clearTimeout(saveTimer);
+        saveTimer = undefined;
+      }
+      destroyed = true;
+      unsubscribeStatus?.();
       effects.clear();
       presence.destroy();
       doc.detachTransport();

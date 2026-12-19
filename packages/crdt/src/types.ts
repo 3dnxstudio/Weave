@@ -90,5 +90,7 @@ export interface SyncTransport {
   connect(room: string, nodeId: NodeId): void;
   send(message: WireMessage): void;
   onMessage(handler: (message: WireMessage) => void): () => void;
+  /** Optional connectivity status hook (e.g. WebSocket open/close transitions). */
+  onStatusChange?(handler: (online: boolean) => void): () => void;
   disconnect(): void;
 }

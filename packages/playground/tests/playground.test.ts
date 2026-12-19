@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PlaygroundNetwork, type PacketLogEntry } from "../src/network-sim.js";
 import { compileAndLoad } from "../src/runner.js";
+import { decodeShareHash, encodeShareHash } from "../src/share.js";
 import { TEMPLATES } from "../src/templates.js";
 
 describe("@weave/playground", () => {
@@ -66,5 +67,14 @@ describe("@weave/playground", () => {
     alice.destroy();
     bob.destroy();
     net.destroy();
+  });
+
+  it("encodes and decodes Unicode .wv snippets into #code= shareable URL hashes", () => {
+    const sample = TEMPLATES[0]!.source;
+    const hash = encodeShareHash(sample);
+    expect(hash.startsWith("#code=")).toBe(true);
+    expect(decodeShareHash(hash)).toBe(sample);
+    expect(decodeShareHash("")).toBeNull();
+    expect(decodeShareHash("#other=123")).toBeNull();
   });
 });

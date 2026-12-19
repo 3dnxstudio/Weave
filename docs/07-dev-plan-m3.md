@@ -1,6 +1,6 @@
-# 07 — M3 Development Plan (Two-Developer Parallel Guide)
+# 07 — M3 Development Plan (Completed in `v0.2.0`)
 
-This document is the **actionable execution board** for taking Weave from its working M0–M2 foundation to **M3** (real CLI, offline IndexedDB persistence, and cross-device PC ↔ phone WebSocket sync). Every ticket below is scoped so **two developers can work in parallel without merge conflicts**.
+> **Status: All 6 tickets (`M3-A1`–`M3-B3`) are now implemented and verified in `v0.2.0` (`37/37` tests passing).** This document is kept as a reference for how Track A and Track B contracts fit together; upcoming M4 tickets (`@text` CRDT, WebRTC P2P, `#key=` E2E encryption, VS Code LSP) follow the exact same parallel track model.
 
 ---
 

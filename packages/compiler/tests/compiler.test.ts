@@ -80,6 +80,24 @@ describe("@weave/compiler — Reference examples", () => {
     expect(result.code).toContain('"dblclick"');
     expect(result.code).toContain('"drag"');
   });
+
+  it("compiles slider and select components with proper binding order", () => {
+    const source = `
+app "Controls"
+shared volume = 50
+shared priority = "Medium"
+view {
+  slider(bind: volume, min: 0, max: 100, step: 5)
+  select(bind: priority, options: ["Low", "Medium", "High"])
+}
+`;
+    const result = compile(source);
+    expect(result.ok, result.diagnostics.map((d) => formatDiagnostic(source, d)).join("\n")).toBe(true);
+    expect(result.code).toContain("rt.bindNumber(");
+    expect(result.code).toContain("rt.bindOptions(");
+    // bindOptions must be emitted before bindValue so initial selection succeeds
+    expect(result.code.indexOf("rt.bindOptions(")).toBeLessThan(result.code.indexOf("rt.bindValue("));
+  });
 });
 
 describe("@weave/compiler — Static rules and diagnostics (E001–E005, W001–W002)", () => {
