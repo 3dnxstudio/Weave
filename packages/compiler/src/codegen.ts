@@ -429,8 +429,8 @@ export function mount(root, options = {}) {
 
   const { actions, computeds } = createProgram(app);
 ${computedAliases ? computedAliases + "\n" : ""}
-  const shell = rt.createElement("app");
   if (root) {
+    const shell = rt.createElement("app");
 ${viewHooksCode ? viewHooksCode + "\n" : ""}${viewBodyCode}
     root.replaceChildren(shell);
   }

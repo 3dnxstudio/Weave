@@ -6,7 +6,7 @@
 [![Node >= 20](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript Strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Status](https://img.shields.io/badge/statut-J1%20valid%C3%A9%20%E2%86%92%20J2%20Playground-10b981)](docs/06_mvp_et_feuille_de_route.md)
+[![Status](https://img.shields.io/badge/statut-J2%20valid%C3%A9%20%E2%86%92%20J3%20CLI%20%26%20Relais-10b981)](docs/06_mvp_et_feuille_de_route.md)
 [![Offline-First](https://img.shields.io/badge/architecture-CRDT%20%2B%20Local--First-8b5cf6)](docs/03_modele_crdt_et_reseau.md)
 
 ---
@@ -122,8 +122,12 @@ npm run typecheck
 # 3. Lancer la suite de tests (Vitest)
 npm test
 
-# 4. Compiler tous les packages
+# 4. Compiler tous les packages et le Playground statique
 npm run build
+npm run build:playground
+
+# 5. Lancer le Playground interactif split-screen (http://localhost:4173)
+npm run playground
 ```
 
 ---
@@ -132,7 +136,7 @@ npm run build
 
 - [x] **J0 — Noyau CRDT & Convergence** : HLC, `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList`, `WeaveDoc`, `VirtualNetwork` + fuzzing 1 000 scénarios chaotiques (100 % convergence prouvée)
 - [x] **J1 — Compilateur & Runtime v0** : Lexer (avec `"${...}"`), Parser, inférence CRDT, diagnostics `E001`–`E005` / `W001`–`W002`, codegen JS, `@weave/runtime` (DOM réactif + `PresenceManager` + `BroadcastChannelTransport`) et `weave check`
-- [ ] **J2 — Playground Challenge** : Éditeur `.wv` live + 2 clients synchronisés côte à côte + bouton « Couper le réseau » + inspecteur de deltas
+- [x] **J2 — Playground Challenge** : Éditeur `.wv` live + 2/3 clients synchronisés côte à côte + mode avion par client + latence/désordre + inspecteur de deltas & schéma CRDT + mode « Vrai onglet » (`BroadcastChannel`) — bundle statique **22 Ko gzip**
 - [ ] **J3 — CLI & Vrai réseau** : `weave dev` / `weave build`, `BroadcastChannel`, IndexedDB et relais WebSocket pour tester PC ↔ téléphone
 
 ---

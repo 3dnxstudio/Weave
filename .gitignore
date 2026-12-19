@@ -3,6 +3,7 @@ node_modules/
 
 # Builds & artefacts
 dist/
+dist-web/
 build/
 coverage/
 *.tsbuildinfo

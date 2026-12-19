@@ -12,10 +12,12 @@
   ],
   "scripts": {
     "build": "tsc --build",
+    "build:playground": "vite build --config packages/playground/vite.config.ts",
+    "playground": "vite --config packages/playground/vite.config.ts",
     "typecheck": "tsc --build --emitDeclarationOnly",
     "test": "vitest run",
     "test:watch": "vitest",
-    "clean": "node -e \"const fs=require('fs'); for (const p of ['packages/crdt','packages/compiler','packages/runtime','packages/relay','packages/cli','packages/playground']) { fs.rmSync(p+'/dist',{recursive:true,force:true}); fs.rmSync(p+'/tsconfig.tsbuildinfo',{force:true}); }\""
+    "clean": "node -e \"const fs=require('fs'); for (const p of ['packages/crdt','packages/compiler','packages/runtime','packages/relay','packages/cli','packages/playground']) { fs.rmSync(p+'/dist',{recursive:true,force:true}); fs.rmSync(p+'/dist-web',{recursive:true,force:true}); fs.rmSync(p+'/tsconfig.tsbuildinfo',{force:true}); }\""
   },
   "devDependencies": {
     "typescript": "^5.7.3",
