@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Diagnostic `E006` for assignments that cannot be synced (nested fields, list reordering, computed values, unresolved action parameters). These used to be dropped silently or to fail at runtime.
+- Actions can mutate the fields of a shared list item received as a parameter (`action upvote(note) { note.votes += 1 }`).
+
+### Fixed
+- Writes to `shared` objects (`s.theme = "b"`, `s = { ... }`) were lost or threw. Fields now sync separately, with `+=`/`-=` on numeric fields inferred as PN-Counters.
+- `=` on a `@counter` variable added the value instead of assigning it.
+- `items = []` and `items = items.filter(...)` on a shared list threw at runtime.
+- `+=` on `shared` text was dropped. It now concatenates.
+- `+=`/`-=` on `presence` overwrote the value, and field writes on `presence` and `local` objects were not broadcast or re-rendered.
+- The last presence update of a burst could wait for the next heartbeat (up to 2 s).
+- Local writes were ignored after restoring a snapshot containing writes from a peer whose clock runs ahead.
+
 ### Planned (M4 / V1+)
 - Character-level collaborative `@text` CRDT (RGA/YATA)
 - Pure P2P `WebRTCTransport` (WebSocket used for signaling only)

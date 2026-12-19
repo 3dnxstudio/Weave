@@ -19,11 +19,20 @@ export interface SymbolInfo {
   sourceSharedList?: string;
 }
 
+/** Resolved destination of an assignment or `bind:`, telling codegen which runtime write to emit. */
+export type MutationTarget =
+  | { kind: "local" | "presence"; name: string; path: Array<string | ExprNode> }
+  | { kind: "shared"; name: string }
+  | { kind: "shared-field"; name: string; field: string }
+  | { kind: "list-item-field"; listName: string; item: ExprNode; field: string };
+
 export interface AnalysisResult {
   schema: AppSchema;
   symbols: Map<string, SymbolInfo>;
   /** Maps each `For` view node to its backing source (`shared` list, `peers`, or `local`). */
   forProvenance: Map<ViewNode, { kind: "shared-list"; listName: string } | { kind: "peers" } | { kind: "local" }>;
+  /** Maps each assignment target expression to the state it writes. */
+  mutationTargets: Map<ExprNode, MutationTarget>;
   diagnostics: Diagnostic[];
 }
 
@@ -34,8 +43,12 @@ interface MutationRecord {
   addSubSpan?: SourceSpan;
 }
 
-interface ListItemFieldInfo {
+interface FieldInfo {
   initial: unknown;
+  /** True once `initial` comes from a declaration or pushed item rather than from a mutation site. */
+  seeded: boolean;
+  /** Known to hold a string, so `+=` concatenates instead of counting. */
+  isText: boolean;
   mutations: MutationRecord;
 }
 
@@ -66,6 +79,10 @@ function evalStaticLiteral(expr: ExprNode): unknown {
   }
 }
 
+function isTextExpr(expr: ExprNode): boolean {
+  return expr.kind === "Template" || (expr.kind === "Literal" && typeof expr.value === "string");
+}
+
 function emptyMutationRecord(): MutationRecord {
   return { hasAssign: false, hasAddSub: false };
 }
@@ -87,6 +104,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
     ViewNode,
     { kind: "shared-list"; listName: string } | { kind: "peers" } | { kind: "local" }
   >();
+  const mutationTargets = new Map<ExprNode, MutationTarget>();
 
   // 1. Register top-level declarations
   const stateDecls = new Map<string, StateDeclNode>();
@@ -148,7 +166,10 @@ export function analyze(program: ProgramNode): AnalysisResult {
   // Track reads and mutations for CRDT inference and static warnings
   const readShared = new Set<string>();
   const rootMutations = new Map<string, MutationRecord>();
-  const listItemFields = new Map<string, Map<string, ListItemFieldInfo>>();
+  const listItemFields = new Map<string, Map<string, FieldInfo>>();
+  const objectFields = new Map<string, Map<string, FieldInfo>>();
+  /** Shared objects overwritten by a value whose fields are not statically known. */
+  const dynamicObjectAssigns = new Map<string, SourceSpan>();
 
   const getRootMut = (name: string): MutationRecord => {
     let rec = rootMutations.get(name);
@@ -159,7 +180,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
     return rec;
   };
 
-  const getListFieldInfo = (listName: string, fieldName: string, fallbackInit: unknown = ""): ListItemFieldInfo => {
+  const getListFieldInfo = (listName: string, fieldName: string): FieldInfo => {
     let map = listItemFields.get(listName);
     if (!map) {
       map = new Map();
@@ -167,16 +188,39 @@ export function analyze(program: ProgramNode): AnalysisResult {
     }
     let info = map.get(fieldName);
     if (!info) {
-      info = { initial: fallbackInit, mutations: emptyMutationRecord() };
+      info = { initial: "", seeded: false, isText: false, mutations: emptyMutationRecord() };
       map.set(fieldName, info);
     }
     return info;
   };
 
+  /** Infers item fields from an object literal stored into a shared list. */
+  const seedItemFields = (listName: string, item: ExprNode): void => {
+    if (item.kind !== "Object") return;
+    for (const prop of item.properties) {
+      const info = getListFieldInfo(listName, prop.key);
+      if (info.seeded) continue;
+      info.seeded = true;
+      info.initial = evalStaticLiteral(prop.value) ?? "";
+      info.isText = isTextExpr(prop.value);
+    }
+  };
+
   interface ScopeEntry {
     kind: "param" | "lambda" | "peer-item" | "shared-list-item" | "local-item";
     listName?: string;
+    /** Action parameter whose call sites have not been resolved yet. */
+    pending?: boolean;
   }
+
+  /**
+   * Shared list each action parameter receives its items from, resolved from call sites:
+   * `undefined` = no call seen yet, `null` = not (always) an item of one single shared list.
+   */
+  const actionParamLists = new Map<string, Array<string | null | undefined>>(
+    program.actions.map((act) => [act.name, act.params.map(() => undefined)])
+  );
+  let actionParamsChanged = false;
 
   const lookupLocalScope = (scopes: Map<string, ScopeEntry>[], name: string): ScopeEntry | undefined => {
     for (let i = scopes.length - 1; i >= 0; i--) {
@@ -191,6 +235,59 @@ export function analyze(program: ProgramNode): AnalysisResult {
     if (expr.kind === "Member") return rootIdentOf(expr.object);
     if (expr.kind === "Index") return rootIdentOf(expr.object);
     return undefined;
+  };
+
+  /** Shared list an expression takes its item from (`note`, `notes[0]`, `notes.find(...)`). */
+  const resolveItemOrigin = (
+    expr: ExprNode,
+    scopes: Map<string, ScopeEntry>[]
+  ): string | undefined => {
+    if (expr.kind === "Ident") return lookupLocalScope(scopes, expr.name)?.listName;
+    let list: ExprNode | undefined;
+    if (expr.kind === "Index") list = expr.object;
+    if (expr.kind === "Call" && expr.callee.kind === "Member" && expr.callee.property === "find") {
+      list = expr.callee.object;
+    }
+    if (!list) return undefined;
+    const root = rootIdentOf(list);
+    if (root && lookupLocalScope(scopes, root)) return undefined;
+    return resolveListOrigin(list);
+  };
+
+  const recordActionCall = (
+    actionName: string,
+    args: ExprNode[],
+    scopes: Map<string, ScopeEntry>[]
+  ): void => {
+    const lists = actionParamLists.get(actionName);
+    if (!lists) return;
+    for (let i = 0; i < lists.length; i++) {
+      const arg = args[i];
+      if (!arg) continue;
+      if (arg.kind === "Ident" && lookupLocalScope(scopes, arg.name)?.pending) continue;
+      const origin = resolveItemOrigin(arg, scopes) ?? null;
+      const next = lists[i] === undefined || lists[i] === origin ? origin : null;
+      if (next !== lists[i]) {
+        lists[i] = next;
+        actionParamsChanged = true;
+      }
+    }
+  };
+
+  /** True when `expr` yields items of `listName` in their original order (filter/slice only). */
+  const keepsListOrder = (expr: ExprNode, listName: string): boolean => {
+    if (expr.kind === "Ident") {
+      if (expr.name === listName) return true;
+      const comp = program.computeds.find((c) => c.name === expr.name);
+      return comp !== undefined && symbols.get(expr.name)?.sourceSharedList === listName
+        ? keepsListOrder(comp.expr, listName)
+        : false;
+    }
+    if (expr.kind === "Call" && expr.callee.kind === "Member") {
+      const method = expr.callee.property;
+      return (method === "filter" || method === "slice") && keepsListOrder(expr.callee.object, listName);
+    }
+    return false;
   };
 
   const checkExpr = (
@@ -278,6 +375,14 @@ export function analyze(program: ProgramNode): AnalysisResult {
           }
         }
 
+        if (
+          expr.callee.kind === "Ident" &&
+          !lookupLocalScope(scopes, expr.callee.name) &&
+          symbols.get(expr.callee.name)?.kind === "action"
+        ) {
+          recordActionCall(expr.callee.name, expr.args, scopes);
+        }
+
         // Inspect push/insert object literals on shared lists to infer item field schemas
         if (expr.callee.kind === "Member" && expr.callee.object.kind === "Ident") {
           const targetName = expr.callee.object.name;
@@ -285,13 +390,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
           const sym = symbols.get(targetName);
           if (sym?.kind === "shared" && (method === "push" || method === "insert")) {
             const objArg = method === "push" ? expr.args[0] : expr.args[1];
-            if (objArg?.kind === "Object") {
-              for (const prop of objArg.properties) {
-                const initVal = evalStaticLiteral(prop.value);
-                const fallback = initVal !== null ? initVal : typeof initVal === "number" ? 0 : "";
-                getListFieldInfo(targetName, prop.key, fallback);
-              }
-            }
+            if (objArg) seedItemFields(targetName, objArg);
           }
         }
 
@@ -301,17 +400,31 @@ export function analyze(program: ProgramNode): AnalysisResult {
     }
   };
 
+  /** Splits `a.b[i].c` into its path below the root identifier. */
+  const pathOf = (expr: ExprNode): Array<string | ExprNode> => {
+    if (expr.kind === "Member") return [...pathOf(expr.object), expr.property];
+    if (expr.kind === "Index") return [...pathOf(expr.object), expr.index];
+    return [];
+  };
+
+  /**
+   * Resolves what an assignment (or a `bind:`, which has no `value`) writes to.
+   * Every target either gets an entry in `mutationTargets` or an error: none may be dropped silently.
+   */
   const checkMutationTarget = (
     target: ExprNode,
     op: AssignOp,
+    value: ExprNode | undefined,
     span: SourceSpan,
     scopes: Map<string, ScopeEntry>[],
     inHighFreqEvent: boolean
   ): void => {
-    const rootName = rootIdentOf(target);
-    if (!rootName) return;
+    const unsupported = (message: string, hint?: string): void => {
+      diagnostics.push({ code: "E006", severity: "error", message, hint, span });
+    };
 
-    const scoped = lookupLocalScope(scopes, rootName);
+    const rootName = rootIdentOf(target);
+    const scoped = rootName ? lookupLocalScope(scopes, rootName) : undefined;
 
     // E001: peers, peer loop items, me, and network are strictly read-only
     if (rootName === "peers" || rootName === "me" || rootName === "network" || scoped?.kind === "peer-item") {
@@ -326,20 +439,56 @@ export function analyze(program: ProgramNode): AnalysisResult {
     }
 
     // Mutation of a field on a shared list item (e.g. note.votes += 1)
-    if (scoped?.kind === "shared-list-item" && scoped.listName) {
-      if (target.kind === "Member" && target.object.kind === "Ident") {
-        const info = getListFieldInfo(scoped.listName, target.property);
-        recordMutation(info.mutations, op, span);
-      }
-      if (inHighFreqEvent) {
-        diagnostics.push({
-          code: "W002",
-          severity: "warning",
-          message: `Mutating shared list '${scoped.listName}' inside a high-frequency 'on move' handler.`,
-          hint: "Use 'presence' instead of 'shared' for 60 Hz pointer or cursor updates.",
-          span
+    if (target.kind === "Member") {
+      const listName = resolveItemOrigin(target.object, scopes);
+      if (listName) {
+        checkExpr(target.object, scopes, false);
+        recordMutation(getListFieldInfo(listName, target.property).mutations, op, span);
+        mutationTargets.set(target, {
+          kind: "list-item-field",
+          listName,
+          item: target.object,
+          field: target.property
         });
+        if (inHighFreqEvent) {
+          diagnostics.push({
+            code: "W002",
+            severity: "warning",
+            message: `Mutating shared list '${listName}' inside a high-frequency 'on move' handler.`,
+            hint: "Use 'presence' instead of 'shared' for 60 Hz pointer or cursor updates.",
+            span
+          });
+        }
+        return;
       }
+    }
+
+    if (!rootName) {
+      unsupported("This expression cannot be assigned.", "Assign a state variable or one of its fields.");
+      return;
+    }
+
+    if (scoped?.kind === "shared-list-item") {
+      if (target.kind === "Ident") {
+        unsupported(
+          `Cannot reassign '${rootName}': it is an item of shared list '${scoped.listName}'.`,
+          `Assign its fields instead (e.g. ${rootName}.field = ...).`
+        );
+      } else {
+        unsupported(
+          `Cannot write a nested field of '${rootName}': each field of a shared list item is synced as a whole.`,
+          "Assign the whole field with a new object or list."
+        );
+      }
+      return;
+    }
+    if (scoped) {
+      unsupported(
+        `Cannot mutate '${rootName}': it is not known to be an item of a shared list.`,
+        scoped.kind === "param"
+          ? "An action can only mutate a parameter that always receives items of the same shared list."
+          : undefined
+      );
       return;
     }
 
@@ -354,18 +503,106 @@ export function analyze(program: ProgramNode): AnalysisResult {
       return;
     }
 
-    if (sym.kind === "shared") {
-      recordMutation(getRootMut(rootName), op, span);
-      if (inHighFreqEvent) {
-        diagnostics.push({
-          code: "W002",
-          severity: "warning",
-          message: `Mutating shared variable '${rootName}' inside 'on move' (60 Hz).`,
-          hint: "Use 'presence' instead of 'shared' to avoid flooding the CRDT history.",
-          span
-        });
-      }
+    if (sym.kind === "computed" || sym.kind === "action") {
+      unsupported(`Cannot assign to '${rootName}': it is declared as '${sym.kind}'.`);
+      return;
     }
+
+    const path = pathOf(target);
+    if (sym.kind === "local" || sym.kind === "presence") {
+      for (const part of path) {
+        if (typeof part !== "string") checkExpr(part, scopes, false);
+      }
+      mutationTargets.set(target, { kind: sym.kind, name: rootName, path });
+      return;
+    }
+
+    if (inHighFreqEvent) {
+      diagnostics.push({
+        code: "W002",
+        severity: "warning",
+        message: `Mutating shared variable '${rootName}' inside 'on move' (60 Hz).`,
+        hint: "Use 'presence' instead of 'shared' to avoid flooding the CRDT history.",
+        span
+      });
+    }
+
+    const initKind = stateDecls.get(rootName)?.init.kind;
+
+    if (initKind === "Array") {
+      if (path.length > 0) {
+        unsupported(
+          `Cannot write this element of shared list '${rootName}'.`,
+          "Assign a single field of an item, or use push, insert and remove."
+        );
+      } else if (op !== "=" || !value) {
+        unsupported(`Shared list '${rootName}' only supports '=', push, insert and remove.`);
+      } else if (value.kind === "Array") {
+        for (const element of value.elements) seedItemFields(rootName, element);
+        mutationTargets.set(target, { kind: "shared", name: rootName });
+      } else if (keepsListOrder(value, rootName)) {
+        mutationTargets.set(target, { kind: "shared", name: rootName });
+      } else {
+        unsupported(
+          `Shared list '${rootName}' can only be assigned a list literal or a filter/slice of itself.`,
+          "Reordering items is not supported. Use push or insert to add items."
+        );
+      }
+      return;
+    }
+
+    if (initKind === "Object") {
+      const fields = objectFields.get(rootName);
+      const recordField = (fieldName: string): boolean => {
+        const info = fields?.get(fieldName);
+        if (!info) {
+          diagnostics.push({
+            code: "E004",
+            severity: "error",
+            message: `Unknown field '${fieldName}' on shared object '${rootName}'.`,
+            hint: `Declare it in the initial value of '${rootName}'.`,
+            span
+          });
+          return false;
+        }
+        recordMutation(info.mutations, op, span);
+        return true;
+      };
+
+      const [field] = path;
+      if (path.length === 0) {
+        if (op !== "=" || !value) {
+          unsupported(`Shared object '${rootName}' can only be assigned with '='.`);
+          return;
+        }
+        if (value.kind === "Object") {
+          for (const prop of value.properties) recordField(prop.key);
+        } else {
+          dynamicObjectAssigns.set(rootName, span);
+        }
+        mutationTargets.set(target, { kind: "shared", name: rootName });
+      } else if (path.length === 1 && typeof field === "string") {
+        if (recordField(field)) {
+          mutationTargets.set(target, { kind: "shared-field", name: rootName, field });
+        }
+      } else {
+        unsupported(
+          `Cannot write a nested field of '${rootName}': each field of a shared object is synced as a whole.`,
+          "Assign the whole field with a new object or list."
+        );
+      }
+      return;
+    }
+
+    if (path.length > 0) {
+      unsupported(
+        `Cannot write a field of '${rootName}': it is synced as a single value.`,
+        "Assign the whole variable, or declare it with an initial object to sync its fields separately."
+      );
+      return;
+    }
+    recordMutation(getRootMut(rootName), op, span);
+    mutationTargets.set(target, { kind: "shared", name: rootName });
   };
 
   const checkStmts = (
@@ -375,7 +612,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
   ): void => {
     for (const stmt of stmts) {
       if (stmt.kind === "AssignStmt") {
-        checkMutationTarget(stmt.target, stmt.op, stmt.span, scopes, inHighFreqEvent);
+        checkMutationTarget(stmt.target, stmt.op, stmt.value, stmt.span, scopes, inHighFreqEvent);
         checkExpr(stmt.value, scopes, false);
       } else if (stmt.kind === "IfStmt") {
         checkExpr(stmt.condition, scopes, false);
@@ -387,21 +624,27 @@ export function analyze(program: ProgramNode): AnalysisResult {
     }
   };
 
-  // 2. Analyze state initializers, computeds, and actions
-  for (const st of program.states) {
-    checkExpr(st.init, [], false);
-  }
-  for (const comp of program.computeds) {
-    checkExpr(comp.expr, [], true);
-  }
-  for (const act of program.actions) {
-    const paramScope = new Map<string, ScopeEntry>(
-      act.params.map((p) => [p, { kind: "param" }])
-    );
-    checkStmts(act.body, [paramScope], false);
-  }
+  const checkDeclarations = (): void => {
+    for (const st of program.states) {
+      checkExpr(st.init, [], false);
+    }
+    for (const comp of program.computeds) {
+      checkExpr(comp.expr, [], true);
+    }
+    for (const act of program.actions) {
+      const lists = actionParamLists.get(act.name);
+      const paramScope = new Map<string, ScopeEntry>(
+        act.params.map((p, i) => {
+          const listName = lists?.[i];
+          return listName
+            ? [p, { kind: "shared-list-item", listName }]
+            : [p, { kind: "param", pending: listName === undefined }];
+        })
+      );
+      checkStmts(act.body, [paramScope], false);
+    }
+  };
 
-  // 3. Analyze the view tree
   const checkViewNodes = (nodes: ViewNode[], scopes: Map<string, ScopeEntry>[]): void => {
     for (const node of nodes) {
       if (node.kind === "For") {
@@ -432,7 +675,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
           } else if (arg.kind === "NamedArg") {
             checkExpr(arg.expr, scopes, false);
             if (arg.name === "bind") {
-              checkMutationTarget(arg.expr, "=", arg.span, scopes, false);
+              checkMutationTarget(arg.expr, "=", undefined, arg.span, scopes, false);
             }
           } else {
             const evScope = arg.param
@@ -446,7 +689,8 @@ export function analyze(program: ProgramNode): AnalysisResult {
     }
   };
 
-  if (program.view) {
+  const checkView = (): void => {
+    if (!program.view) return;
     for (const hook of program.view.hooks) {
       const hookScope = hook.param
         ? [new Map<string, ScopeEntry>([[hook.param, { kind: "param" }]])]
@@ -454,12 +698,59 @@ export function analyze(program: ProgramNode): AnalysisResult {
       checkStmts(hook.body, hookScope, hook.event === "move");
     }
     checkViewNodes(program.view.children, []);
-  }
+  };
 
-  // 4. Infer CRDT schema and emit E002 & W001 diagnostics
+  // 2. Analyze declarations and the view. Call sites found along the way tell which shared list each
+  // action parameter comes from, so the pass restarts until that knowledge is stable.
+  const declarationDiagnostics = diagnostics.length;
+  do {
+    actionParamsChanged = false;
+    diagnostics.length = declarationDiagnostics;
+    readShared.clear();
+    rootMutations.clear();
+    listItemFields.clear();
+    dynamicObjectAssigns.clear();
+    mutationTargets.clear();
+    objectFields.clear();
+    for (const st of stateDecls.values()) {
+      if (st.scope !== "shared" || st.init.kind !== "Object") continue;
+      const fields = new Map<string, FieldInfo>();
+      for (const prop of st.init.properties) {
+        fields.set(prop.key, {
+          initial: evalStaticLiteral(prop.value),
+          seeded: true,
+          isText: isTextExpr(prop.value),
+          mutations: emptyMutationRecord()
+        });
+      }
+      objectFields.set(st.name, fields);
+    }
+    checkDeclarations();
+    checkView();
+  } while (actionParamsChanged);
+
+  // 3. Infer CRDT schema and emit E002 & W001 diagnostics
   const sharedSchema: Record<string, CRDTFieldSchema> = {};
   const localSchema: Record<string, unknown> = {};
   const presenceSchema: Record<string, unknown> = {};
+
+  const inferFieldSchema = (label: string, info: FieldInfo, declSpan: SourceSpan): CRDTFieldSchema => {
+    const { hasAssign, hasAddSub, assignSpan } = info.mutations;
+    if (info.isText || !hasAddSub) {
+      return { kind: "lww", initial: info.initial };
+    }
+    if (hasAssign) {
+      diagnostics.push({
+        code: "E002",
+        severity: "error",
+        message: `Conflicting CRDT inference on '${label}': '=' and '+='/'-=' are mixed.`,
+        hint: "Use only '+='/'-=' for a distributed counter, or '=' for an LWW register.",
+        span: assignSpan ?? declSpan
+      });
+      return { kind: "lww", initial: info.initial };
+    }
+    return { kind: "pn-counter", initial: typeof info.initial === "number" ? info.initial : 0 };
+  };
 
   for (const st of program.states) {
     const initVal = evalStaticLiteral(st.init);
@@ -496,23 +787,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
       if (fieldsMap && fieldsMap.size > 0) {
         const fields: Record<string, CRDTFieldSchema> = {};
         for (const [fName, fInfo] of fieldsMap.entries()) {
-          if (fInfo.mutations.hasAssign && fInfo.mutations.hasAddSub) {
-            diagnostics.push({
-              code: "E002",
-              severity: "error",
-              message: `Conflicting CRDT inference on '${st.name}[].${fName}': '=' and '+='/'-=' are mixed.`,
-              hint: "Use only '+='/'-=' for a distributed counter, or '=' for an LWW register.",
-              span: fInfo.mutations.assignSpan ?? st.span
-            });
-          }
-          if (fInfo.mutations.hasAddSub && !fInfo.mutations.hasAssign) {
-            fields[fName] = {
-              kind: "pn-counter",
-              initial: typeof fInfo.initial === "number" ? fInfo.initial : 0
-            };
-          } else {
-            fields[fName] = { kind: "lww", initial: fInfo.initial };
-          }
+          fields[fName] = inferFieldSchema(`${st.name}[].${fName}`, fInfo, st.span);
         }
         sharedSchema[st.name] = {
           kind: "or-list",
@@ -530,8 +805,10 @@ export function analyze(program: ProgramNode): AnalysisResult {
     // Shared object -> CRDTMap
     if (st.init.kind === "Object") {
       const fields: Record<string, CRDTFieldSchema> = {};
-      for (const prop of st.init.properties) {
-        fields[prop.key] = { kind: "lww", initial: evalStaticLiteral(prop.value) };
+      const dynamicAssign = dynamicObjectAssigns.get(st.name);
+      for (const [fName, fInfo] of objectFields.get(st.name) ?? []) {
+        if (dynamicAssign) recordMutation(fInfo.mutations, "=", dynamicAssign);
+        fields[fName] = inferFieldSchema(`${st.name}.${fName}`, fInfo, st.span);
       }
       sharedSchema[st.name] = { kind: "crdt-map", fields };
       continue;
@@ -539,7 +816,8 @@ export function analyze(program: ProgramNode): AnalysisResult {
 
     // Shared scalar -> PN-Counter or LWW-Register
     const mut = getRootMut(st.name);
-    if (mut.hasAssign && mut.hasAddSub && !st.annotation) {
+    const isText = isTextExpr(st.init);
+    if (mut.hasAssign && mut.hasAddSub && !st.annotation && !isText) {
       diagnostics.push({
         code: "E002",
         severity: "error",
@@ -549,7 +827,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
       });
     }
 
-    if (st.annotation === "counter" || (mut.hasAddSub && st.annotation !== "lww")) {
+    if (st.annotation === "counter" || (mut.hasAddSub && st.annotation !== "lww" && !isText)) {
       sharedSchema[st.name] = {
         kind: "pn-counter",
         initial: typeof initVal === "number" ? initVal : 0
@@ -570,6 +848,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
     },
     symbols,
     forProvenance,
+    mutationTargets,
     diagnostics
   };
 }

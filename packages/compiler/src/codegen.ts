@@ -15,7 +15,7 @@ interface CodegenScope {
 
 /** Generates a readable ES module targeting `@weave/runtime`. */
 export function generateJS(program: ProgramNode, analysis: AnalysisResult): string {
-  const { schema, symbols, forProvenance } = analysis;
+  const { schema, symbols, forProvenance, mutationTargets } = analysis;
   const appName = program.app?.name ?? "Weave App";
   const appRoom = program.app?.room ?? "default";
 
@@ -142,50 +142,59 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
     valueCode: string,
     scope: CodegenScope
   ): string => {
-    // 1. Root state variable: title = ..., score += 1, filter = ..., cursor = ...
-    if (target.kind === "Ident") {
-      const sym = symbols.get(target.name);
-      if (sym?.kind === "local") {
-        if (op === "=") return `app.setLocal(${JSON.stringify(target.name)}, ${valueCode});`;
-        const bin = op === "+=" ? "+" : "-";
-        return `app.setLocal(${JSON.stringify(target.name)}, app.getLocal(${JSON.stringify(target.name)}) ${bin} (${valueCode}));`;
-      }
-      if (sym?.kind === "presence") {
-        return `app.setPresence(${JSON.stringify(target.name)}, ${valueCode});`;
-      }
-      if (sym?.kind === "shared") {
-        const fieldSchema = schema.shared[target.name];
-        if (fieldSchema?.kind === "pn-counter") {
-          const signed = op === "-=" ? `-(${valueCode})` : valueCode;
-          return `app.addShared(${JSON.stringify(target.name)}, ${signed});`;
-        }
-        if (op === "=") {
-          return `app.setShared(${JSON.stringify(target.name)}, ${valueCode});`;
-        }
-        const bin = op === "+=" ? "+" : "-";
-        return `app.setShared(${JSON.stringify(target.name)}, app.getShared(${JSON.stringify(target.name)}) ${bin} (${valueCode}));`;
-      }
+    const dest = mutationTargets.get(target);
+    if (!dest) {
+      throw new Error(`Unresolved assignment target at line ${target.span.line}.`);
     }
 
-    // 2. Field on a shared list item: note.votes += 1, note.text = ...
-    if (target.kind === "Member" && target.object.kind === "Ident") {
-      const iterInfo = scope.locals.get(target.object.name);
-      if (iterInfo?.kind === "shared-list-item" && iterInfo.listName) {
-        const listSchema = schema.shared[iterInfo.listName];
+    const signedAmount = op === "-=" ? `-(${valueCode})` : valueCode;
+    // Read-modify-write form used by every non-counter destination
+    const nextValue =
+      op === "=" ? valueCode : `${emitExpr(target, scope)} ${op === "+=" ? "+" : "-"} (${valueCode})`;
+
+    switch (dest.kind) {
+      // filter = ..., cursor = ..., cursor.x = ...
+      case "local":
+      case "presence": {
+        const name = JSON.stringify(dest.name);
+        const suffix = dest.kind === "local" ? "Local" : "Presence";
+        if (dest.path.length === 0) return `app.set${suffix}(${name}, ${nextValue});`;
+        const path = dest.path.map((p) => (typeof p === "string" ? JSON.stringify(p) : emitExpr(p, scope)));
+        return `app.set${suffix}(${name}, rt.setPath(app.get${suffix}(${name}), [${path.join(", ")}], ${nextValue}));`;
+      }
+
+      // title = ..., score += 1, notes = []
+      case "shared": {
+        const name = JSON.stringify(dest.name);
+        if (op !== "=" && schema.shared[dest.name]?.kind === "pn-counter") {
+          return `app.addShared(${name}, ${signedAmount});`;
+        }
+        return `app.setShared(${name}, ${nextValue});`;
+      }
+
+      // settings.theme = ...
+      case "shared-field": {
+        const objSchema = schema.shared[dest.name];
+        const fieldSchema = objSchema?.kind === "crdt-map" ? objSchema.fields[dest.field] : undefined;
+        const args = `${JSON.stringify(dest.name)}, ${JSON.stringify(dest.field)}`;
+        return fieldSchema?.kind === "pn-counter"
+          ? `app.addSharedField(${args}, ${signedAmount});`
+          : `app.setSharedField(${args}, ${nextValue});`;
+      }
+
+      // note.votes += 1, note.text = ...
+      case "list-item-field": {
+        const listSchema = schema.shared[dest.listName];
         const fieldSchema =
           listSchema?.kind === "or-list" && listSchema.item.kind === "crdt-map"
-            ? listSchema.item.fields[target.property]
+            ? listSchema.item.fields[dest.field]
             : undefined;
-
-        if (fieldSchema?.kind === "pn-counter") {
-          const signed = op === "-=" ? `-(${valueCode})` : valueCode;
-          return `app.addItemField(${JSON.stringify(iterInfo.listName)}, ${target.object.name}.$id, ${JSON.stringify(target.property)}, ${signed});`;
-        }
-        return `app.setItemField(${JSON.stringify(iterInfo.listName)}, ${target.object.name}.$id, ${JSON.stringify(target.property)}, ${valueCode});`;
+        const args = `${JSON.stringify(dest.listName)}, ${emitExpr(dest.item, scope)}.$id, ${JSON.stringify(dest.field)}`;
+        return fieldSchema?.kind === "pn-counter"
+          ? `app.addItemField(${args}, ${signedAmount});`
+          : `app.setItemField(${args}, ${nextValue});`;
       }
     }
-
-    return `${emitExpr(target, scope)} ${op} ${valueCode};`;
   };
 
   const emitStmts = (stmts: StmtNode[], scope: CodegenScope, indent: string): string => {

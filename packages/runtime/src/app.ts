@@ -1,4 +1,4 @@
-import { WeaveDoc, type PeerState } from "@weave/crdt";
+import { WeaveDoc, type ListReplaceEntry, type PeerState } from "@weave/crdt";
 import { PresenceManager } from "./presence.js";
 import type {
   CreateAppOptions,
@@ -14,6 +14,20 @@ function pickColor(seed: string): string {
   let h = 0;
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) | 0;
   return PALETTE[Math.abs(h) % PALETTE.length]!;
+}
+
+/** Maps an assigned array to list slots: items read from this list are kept, anything else is new. */
+function toListEntries(value: unknown, currentIds: Set<string>): ListReplaceEntry[] {
+  if (!Array.isArray(value)) {
+    throw new Error("A shared list can only be assigned another list.");
+  }
+  return value.map((item: unknown) => {
+    if (item && typeof item === "object" && "$id" in item) {
+      const { $id, ...fields } = item as SharedListItem;
+      return currentIds.has($id) ? { keepId: $id } : { value: fields };
+    }
+    return { value: item };
+  });
 }
 
 /** Creates a complete Weave application instance (CRDT + local + presence + persistence + reactivity). */
@@ -170,10 +184,33 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
       return doc.root.get(key).value();
     },
     setShared(key: string, value: unknown): void {
-      doc.set(key, value);
+      switch (doc.root.get(key).kind) {
+        case "pn-counter":
+          doc.setCounter(key, Number(value));
+          return;
+        case "crdt-map":
+          if (!value || typeof value !== "object" || Array.isArray(value)) {
+            throw new Error(`Shared object '${key}' can only be assigned another object.`);
+          }
+          doc.mapAssign(key, value as Record<string, unknown>);
+          return;
+        case "or-list": {
+          const ids = new Set(doc.getList(key).items().map((item) => item.id));
+          doc.listReplace(key, toListEntries(value, ids));
+          return;
+        }
+        default:
+          doc.set(key, value);
+      }
     },
     addShared(key: string, amount: number): void {
       doc.add(key, amount);
+    },
+    setSharedField(key: string, field: string, value: unknown): void {
+      doc.mapSetField(key, field, value);
+    },
+    addSharedField(key: string, field: string, amount: number): void {
+      doc.mapAddField(key, field, amount);
     },
     getSharedList(key: string): SharedListItem[] {
       const list = doc.getList(key);

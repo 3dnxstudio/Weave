@@ -1,12 +1,14 @@
 import { CRDTMap } from "./crdt-map.js";
 import { createNodeFromSchema } from "./factory.js";
-import { createHLC, receiveHLC, tickHLC } from "./hlc.js";
+import { compareHLC, createHLC, maxStateHLC, receiveHLC, tickHLC } from "./hlc.js";
 import { ORList } from "./or-list.js";
+import { PNCounter } from "./pn-counter.js";
 import type {
   CRDTFieldSchema,
   CRDTMapState,
   HLC,
   NodeId,
+  ORListState,
   SyncTransport,
   WireMessage
 } from "./types.js";
@@ -19,6 +21,9 @@ export interface WeaveDocOptions {
   /** Injectable physical clock (useful for simulating clock skew in tests). */
   now?: () => number;
 }
+
+/** One slot of the target content passed to `WeaveDoc.listReplace()`. */
+export type ListReplaceEntry = { keepId: string } | { value: unknown };
 
 export type DocListener = (source: "local" | "remote") => void;
 
@@ -115,6 +120,55 @@ export class WeaveDoc {
     return true;
   }
 
+  /**
+   * Moves a root PN-Counter to `target` by emitting the difference with its current local value.
+   * Concurrent increments from other peers are preserved and applied on top.
+   */
+  setCounter(field: string, target: number): boolean {
+    const node = this.root.get(field);
+    if (!(node instanceof PNCounter)) {
+      throw new Error(`Field '${field}' is not a PNCounter (kind='${node.kind}')`);
+    }
+    if (!Number.isFinite(target)) {
+      throw new Error(`Cannot assign a non-numeric value to counter '${field}'.`);
+    }
+    return this.add(field, target - node.value());
+  }
+
+  /** Writes an LWW field nested inside a root CRDTMap (e.g. `settings.theme = "dark"`). */
+  mapSetField(field: string, key: string, value: unknown): boolean {
+    const map = this.getMap(field);
+    const hlc = this.tick();
+    const delta = map.setField(key, value, hlc);
+    if (!delta) return false;
+    this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: delta } }, hlc);
+    return true;
+  }
+
+  /** Increments or decrements a PN-Counter field nested inside a root CRDTMap. */
+  mapAddField(field: string, key: string, amount: number): boolean {
+    const map = this.getMap(field);
+    const hlc = this.tick();
+    const delta = map.addField(key, amount, this.nodeId);
+    if (!delta) return false;
+    this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: delta } }, hlc);
+    return true;
+  }
+
+  /** Writes every field present in `values` into a root CRDTMap; omitted fields are left untouched. */
+  mapAssign(field: string, values: Record<string, unknown>): boolean {
+    const map = this.getMap(field);
+    const unknownKey = Object.keys(values).find((key) => !map.has(key));
+    if (unknownKey !== undefined) {
+      throw new Error(`Unknown CRDTMap field: '${field}.${unknownKey}'`);
+    }
+    const hlc = this.tick();
+    const delta = map.applyInitialObject(values, hlc, this.nodeId);
+    if (Object.keys(delta.fields).length === 0) return false;
+    this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: delta } }, hlc);
+    return true;
+  }
+
   /** Appends an item to a root ORList and returns its stable ID. */
   listPush<T>(field: string, item: T): string {
     const list = this.getList<T>(field);
@@ -140,6 +194,51 @@ export class WeaveDoc {
     const delta = list.remove(itemId, hlc);
     if (!delta) return false;
     this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: delta } }, hlc);
+    return true;
+  }
+
+  /**
+   * Replaces the visible content of a root ORList in a single delta: items absent from `next` are
+   * removed and new values are inserted in place. Items pushed concurrently by other peers survive.
+   * Kept items must stay in their current relative order (moving items is not supported).
+   */
+  listReplace(field: string, next: ListReplaceEntry[]): boolean {
+    const list = this.getList(field);
+    const currentIds = list.items().map((item) => item.id);
+    const position = new Map(currentIds.map((id, index) => [id, index]));
+    const kept = new Set<string>();
+
+    // Validate everything before mutating so a rejected call leaves the list untouched
+    let lastPosition = -1;
+    for (const entry of next) {
+      if (!("keepId" in entry)) continue;
+      const pos = position.get(entry.keepId);
+      if (pos === undefined) {
+        throw new Error(`Cannot keep item '${entry.keepId}': it is not in list '${field}'.`);
+      }
+      if (pos <= lastPosition) {
+        throw new Error(`Cannot reorder or duplicate existing items of shared list '${field}'.`);
+      }
+      lastPosition = pos;
+      kept.add(entry.keepId);
+    }
+
+    const entries: ORListState["entries"] = {};
+    for (const id of currentIds) {
+      if (kept.has(id)) continue;
+      Object.assign(entries, list.remove(id, this.tick())?.entries);
+    }
+    next.forEach((entry, index) => {
+      if ("keepId" in entry) return;
+      // Each insertion needs its own clock tick because item IDs derive from it
+      Object.assign(entries, list.insert(index, entry.value, this.tick()).delta.entries);
+    });
+
+    if (Object.keys(entries).length === 0) return false;
+    this.emitLocalDelta(
+      { kind: "crdt-map", fields: { [field]: { kind: "or-list", entries } } },
+      this.getClock()
+    );
     return true;
   }
 
@@ -177,8 +276,16 @@ export class WeaveDoc {
     return true;
   }
 
-  /** Merges a remote state snapshot or delta directly into the document. */
+  /**
+   * Merges a remote state snapshot or delta directly into the document.
+   * Also moves the local clock past every merged timestamp: a snapshot restored from storage may
+   * hold writes from a peer whose clock runs ahead, and later local writes must still win over them.
+   */
   mergeState(remote: CRDTMapState): boolean {
+    const remoteClock = maxStateHLC(remote);
+    if (compareHLC(remoteClock, this.clock) > 0) {
+      this.clock = receiveHLC(this.clock, remoteClock, this.now());
+    }
     const changed = this.root.merge(remote);
     if (changed) {
       this.notify("remote");
@@ -192,6 +299,14 @@ export class WeaveDoc {
       throw new Error(`Field '${field}' is not an ORList (kind='${node.kind}')`);
     }
     return node as ORList<T>;
+  }
+
+  private getMap(field: string): CRDTMap {
+    const node = this.root.get(field);
+    if (!(node instanceof CRDTMap)) {
+      throw new Error(`Field '${field}' is not a CRDTMap (kind='${node.kind}')`);
+    }
+    return node;
   }
 
   private tick(): HLC {
