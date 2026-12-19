@@ -1,21 +1,35 @@
+import { analyze } from "./analyzer.js";
+import { generateJS } from "./codegen.js";
+import { lex } from "./lexer.js";
+import { parse } from "./parser.js";
 import type { CompileResult } from "./types.js";
 
 export * from "./types.js";
+export * from "./ast.js";
+export * from "./lexer.js";
+export * from "./parser.js";
+export * from "./analyzer.js";
+export * from "./codegen.js";
+export * from "./diagnostics.js";
 
 /**
- * Point d'entrée principal du compilateur Weave (.wv -> JS ES Module + schéma CRDT).
- * Pipeline prévu (J1) : Lexer -> Parser -> Analyzer/CRDT Inferrer -> Codegen JS.
+ * Pipeline complet du compilateur Weave (.wv -> JS ES Module + schéma CRDT).
+ * Étapes : Lexer -> Parser -> Analyseur & Inférence CRDT -> Codegen JS.
  */
 export function compile(source: string): CompileResult {
-  void source;
+  const lexed = lex(source);
+  const parsed = parse(lexed.tokens);
+  const analysis = analyze(parsed.program);
+
+  const diagnostics = [...lexed.diagnostics, ...parsed.diagnostics, ...analysis.diagnostics];
+  const hasErrors = diagnostics.some((d) => d.severity === "error");
+  const code = hasErrors ? "" : generateJS(parsed.program, analysis);
+
   return {
-    ok: true,
-    code: "// TODO (J1): codegen Weave -> @weave/runtime\n",
-    schema: {
-      shared: {},
-      local: {},
-      presence: {}
-    },
-    diagnostics: []
+    ok: !hasErrors,
+    code,
+    schema: analysis.schema,
+    ast: parsed.program,
+    diagnostics
   };
 }

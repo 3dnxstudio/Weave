@@ -1,4 +1,5 @@
 import type { AppSchema } from "@weave/crdt";
+import type { ProgramNode } from "./ast.js";
 
 export interface SourceSpan {
   line: number;
@@ -23,5 +24,6 @@ export interface CompileResult {
   ok: boolean;
   code: string;
   schema: AppSchema;
+  ast: ProgramNode;
   diagnostics: Diagnostic[];
 }

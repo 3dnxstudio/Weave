@@ -1,11 +1,17 @@
-import type { AppSchema, NodeId, PeerState, SyncTransport } from "@weave/crdt";
+import type { AppSchema, NodeId, PeerState, SyncTransport, WeaveDoc } from "@weave/crdt";
 
 export interface CreateAppOptions {
   name: string;
   room: string;
   nodeId?: NodeId;
+  userName?: string;
+  userColor?: string;
   schema: AppSchema;
   transport?: SyncTransport;
+  /** Intervalle de throttling pour le canal presence (défaut 33 ms ≈ 30 Hz). */
+  presenceThrottleMs?: number;
+  /** Horloge injectable pour les tests. */
+  now?: () => number;
 }
 
 export interface NetworkStatus {
@@ -14,11 +20,48 @@ export interface NetworkStatus {
   pendingOps: number;
 }
 
+export interface LocalIdentity {
+  readonly id: NodeId;
+  readonly name: string;
+  readonly color: string;
+  readonly online: boolean;
+}
+
+export interface SharedListItem {
+  readonly $id: string;
+  [key: string]: unknown;
+}
+
+export type PeersList = PeerState[] & { readonly count: number };
+
 export interface WeaveAppInstance {
   readonly name: string;
   readonly room: string;
   readonly nodeId: NodeId;
-  readonly peers: readonly PeerState[];
+  readonly me: LocalIdentity;
+  readonly doc: WeaveDoc;
+  readonly peers: PeersList;
   readonly network: NetworkStatus;
+
+  getShared(key: string): unknown;
+  setShared(key: string, value: unknown): void;
+  addShared(key: string, amount: number): void;
+  getSharedList(key: string): SharedListItem[];
+  pushShared(key: string, item: unknown): string;
+  insertShared(key: string, index: number, item: unknown): string;
+  removeShared(key: string, itemOrId: unknown): void;
+  setItemField(listKey: string, itemId: string, field: string, value: unknown): void;
+  addItemField(listKey: string, itemId: string, field: string, amount: number): void;
+
+  getLocal(key: string): unknown;
+  setLocal(key: string, value: unknown): void;
+
+  getPresence(key: string): unknown;
+  setPresence(key: string, value: unknown): void;
+  getPeers(): PeersList;
+
+  setOnline(online: boolean): void;
+  requestSync(): void;
+  effect(fn: () => void): () => void;
   destroy(): void;
 }
