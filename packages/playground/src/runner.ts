@@ -51,7 +51,8 @@ export function compileAndLoad(source: string): CompileAndLoadResult {
 
     const factory = new Function(
       "rt",
-      `${body}\nreturn { appMeta, schema, createProgram, mount };`
+      // Strict mode, as in the ES modules emitted by `weave build`
+      `"use strict";\n${body}\nreturn { appMeta, schema, createProgram, mount };`
     );
     const mod = factory(rt) as CompiledWeaveModule;
     return { compileResult, compileMs, module: mod };

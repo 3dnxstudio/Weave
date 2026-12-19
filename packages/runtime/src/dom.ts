@@ -70,7 +70,7 @@ const TAG_MAP: Record<string, string> = {
 };
 
 export function createElement(tag: string): HTMLElement {
-  const htmlTag = TAG_MAP[tag] ?? "div";
+  const htmlTag = (Object.hasOwn(TAG_MAP, tag) && TAG_MAP[tag]) || "div";
   const el = document.createElement(htmlTag);
   el.className = `wv-${tag}`;
   if (tag === "checkbox" && el instanceof HTMLInputElement) {
@@ -175,12 +175,39 @@ export function bindOptions(
   });
 }
 
+/**
+ * Properties `bindProp` may write. An attribute such as `onclick` or `srcdoc` would run its value as code.
+ * Keep in sync with `ALLOWED_NAMED_ARGS` in `@weave/compiler` (checked by `security.test.ts`).
+ */
+export const SAFE_PROPS: ReadonlySet<string> = new Set([
+  "placeholder",
+  "options",
+  "min",
+  "max",
+  "step",
+  "x",
+  "y",
+  "color",
+  "label",
+  "title",
+  "disabled",
+  "readonly",
+  "hidden",
+  "maxlength",
+  "rows",
+  "cols",
+  "role"
+]);
+
 export function bindProp(
   app: WeaveAppInstance,
   el: HTMLElement,
   prop: string,
   getter: () => unknown
 ): void {
+  if (!SAFE_PROPS.has(prop)) {
+    throw new Error(`Property '${prop}' is not allowed on a UI component.`);
+  }
   app.effect(() => {
     const val = getter();
     if (prop === "x" && typeof val === "number") {
@@ -195,16 +222,20 @@ export function bindProp(
   });
 }
 
+/**
+ * Subscribes a `.wv` event handler. The handler only receives coordinates, never the DOM event:
+ * `event.view` and `event.target` would give `.wv` code access to the whole page.
+ */
 export function onEvent(
   el: HTMLElement,
   event: string,
-  handler: (payload: { x: number; y: number; raw: Event }) => void
+  handler: (payload: { x: number; y: number }) => void
 ): void {
   if (event === "enter") {
     el.addEventListener("keydown", (raw) => {
       if ((raw as KeyboardEvent).key === "Enter") {
         raw.preventDefault();
-        handler({ x: 0, y: 0, raw });
+        handler({ x: 0, y: 0 });
       }
     });
     return;
@@ -214,7 +245,7 @@ export function onEvent(
     el.addEventListener("pointermove", (raw) => {
       const pe = raw as PointerEvent;
       const rect = el.getBoundingClientRect();
-      handler({ x: pe.clientX - rect.left, y: pe.clientY - rect.top, raw });
+      handler({ x: pe.clientX - rect.left, y: pe.clientY - rect.top });
     });
     return;
   }
@@ -250,8 +281,7 @@ export function onEvent(
       if (!parentRect) return;
       handler({
         x: Math.max(0, pe.clientX - parentRect.left - offsetX),
-        y: Math.max(0, pe.clientY - parentRect.top - offsetY),
-        raw
+        y: Math.max(0, pe.clientY - parentRect.top - offsetY)
       });
     });
 
@@ -268,8 +298,7 @@ export function onEvent(
     const rect = el.getBoundingClientRect();
     handler({
       x: typeof me.clientX === "number" ? me.clientX - rect.left : 0,
-      y: typeof me.clientY === "number" ? me.clientY - rect.top : 0,
-      raw
+      y: typeof me.clientY === "number" ? me.clientY - rect.top : 0
     });
   });
 }
@@ -414,8 +443,9 @@ export function mountCursor(
   app.effect(() => {
     const c = getCursor();
     el.style.transform = `translate(${Math.round(c.x ?? 0)}px, ${Math.round(c.y ?? 0)}px)`;
-    dot.style.background = c.color || "#6366f1";
-    label.style.background = c.color || "#6366f1";
+    // backgroundColor, not background: a `url(...)` color would send data to another site
+    dot.style.backgroundColor = c.color || "#6366f1";
+    label.style.backgroundColor = c.color || "#6366f1";
     label.textContent = c.label || "";
   });
 }

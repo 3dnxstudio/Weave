@@ -13,6 +13,12 @@ interface CodegenScope {
   locals: Map<string, { kind: "param" | "lambda" | "peer" | "local-item" | "shared-list-item"; listName?: string }>;
 }
 
+/**
+ * JS name of a `.wv` parameter or loop variable. `$` is not legal in `.wv` identifiers, so these names
+ * never collide with generated variables (`app`, `rt`, `card_3`) or with JavaScript reserved words.
+ */
+const bindingName = (name: string): string => `$${name}`;
+
 /** Generates a readable ES module targeting `@weave/runtime`. */
 export function generateJS(program: ProgramNode, analysis: AnalysisResult): string {
   const { schema, symbols, forProvenance, mutationTargets } = analysis;
@@ -38,25 +44,22 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
       }
 
       case "Ident": {
-        if (scope.locals.has(expr.name)) return expr.name;
+        if (scope.locals.has(expr.name)) return bindingName(expr.name);
         if (expr.name === "me") return "app.me";
         if (expr.name === "peers") return "app.getPeers()";
         if (expr.name === "network") return "app.network";
 
         const sym = symbols.get(expr.name);
-        if (!sym) return expr.name;
+        // Never emit an unresolved name: it would read a JavaScript global such as `eval`
+        if (!sym) throw new Error(`Unresolved identifier '${expr.name}' at line ${expr.span.line}.`);
         if (sym.kind === "local") return `app.getLocal(${JSON.stringify(expr.name)})`;
         if (sym.kind === "presence") return `app.getPresence(${JSON.stringify(expr.name)})`;
         if (sym.kind === "computed") return `computed_${expr.name}()`;
         if (sym.kind === "action") return `actions.${expr.name}`;
-        if (sym.kind === "shared") {
-          const fieldSchema = schema.shared[expr.name];
-          if (fieldSchema?.kind === "or-list") {
-            return `app.getSharedList(${JSON.stringify(expr.name)})`;
-          }
-          return `app.getShared(${JSON.stringify(expr.name)})`;
+        if (schema.shared[expr.name]?.kind === "or-list") {
+          return `app.getSharedList(${JSON.stringify(expr.name)})`;
         }
-        return expr.name;
+        return `app.getShared(${JSON.stringify(expr.name)})`;
       }
 
       case "Array":
@@ -70,7 +73,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
       }
 
       case "Member": {
-        const objCode = emitExpr(expr.object, scope);
+        const objCode = emitOperand(expr.object, scope);
         // .count works uniformly on lists, arrays, strings, and peers
         if (expr.property === "count") {
           return `rt.count(${objCode})`;
@@ -89,20 +92,21 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
       }
 
       case "Index":
-        return `${emitExpr(expr.object, scope)}[${emitExpr(expr.index, scope)}]`;
+        // rt.key() refuses at runtime the property names that E007 refuses statically
+        return `${emitOperand(expr.object, scope)}[rt.key(${emitExpr(expr.index, scope)})]`;
 
       case "Unary":
-        return `(${expr.op}${emitExpr(expr.operand, scope)})`;
+        return `(${expr.op}${emitOperand(expr.operand, scope)})`;
 
       case "Binary": {
         const jsOp = expr.op === "==" ? "===" : expr.op === "!=" ? "!==" : expr.op;
-        return `(${emitExpr(expr.left, scope)} ${jsOp} ${emitExpr(expr.right, scope)})`;
+        return `(${emitOperand(expr.left, scope)} ${jsOp} ${emitOperand(expr.right, scope)})`;
       }
 
       case "Lambda": {
         const nextLocals = new Map(scope.locals);
         nextLocals.set(expr.param, { kind: "lambda" });
-        return `(${expr.param}) => ${emitExpr(expr.body, { locals: nextLocals })}`;
+        return `(${bindingName(expr.param)}) => ${emitExpr(expr.body, { locals: nextLocals })}`;
       }
 
       case "Call": {
@@ -129,11 +133,17 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
           return `rt.contains(${emitExpr(expr.callee.object, scope)}, ${emitExpr(expr.args[0], scope)})`;
         }
 
-        const calleeCode = emitExpr(expr.callee, scope);
+        const calleeCode = emitOperand(expr.callee, scope);
         const argsCode = expr.args.map((a) => emitExpr(a, scope)).join(", ");
         return `${calleeCode}(${argsCode})`;
       }
     }
+  };
+
+  /** Emits an operand or callee. Without parentheses, what follows a lambda would join its body. */
+  const emitOperand = (expr: ExprNode, scope: CodegenScope): string => {
+    const code = emitExpr(expr, scope);
+    return expr.kind === "Lambda" ? `(${code})` : code;
   };
 
   const emitAssignment = (
@@ -242,7 +252,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
         .join("\n");
 
       return [
-        `${indent}rt.mountList(app, ${parentVar}, () => ${emitExpr(node.iterable, scope)}, (${node.iterator}) => {`,
+        `${indent}rt.mountList(app, ${parentVar}, () => ${emitExpr(node.iterable, scope)}, (${bindingName(node.iterator)}) => {`,
         `${indent}  const ${containerVar} = rt.createFragment();`,
         bodyLines,
         `${indent}  return ${containerVar};`,
@@ -357,8 +367,8 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
     // Event handlers (click, enter, dblclick, drag, move...)
     for (const ev of events) {
       const evLocals = new Map(scope.locals);
-      const paramName = ev.param ?? "_ev";
-      evLocals.set(paramName, { kind: "param" });
+      if (ev.param) evLocals.set(ev.param, { kind: "param" });
+      const paramName = ev.param ? bindingName(ev.param) : "_ev";
       const body = emitStmts(ev.body, { locals: evLocals }, indent + "  ");
       lines.push(
         `${indent}rt.onEvent(${elVar}, ${JSON.stringify(ev.event)}, (${paramName}) => {\n${body}\n${indent}});`
@@ -387,15 +397,15 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
         a.params.map((p) => [p, { kind: "param" }])
       );
       const body = emitStmts(a.body, { locals: actLocals }, "      ");
-      return `    ${a.name}(${a.params.join(", ")}) {\n${body}\n    }`;
+      return `    ${a.name}(${a.params.map(bindingName).join(", ")}) {\n${body}\n    }`;
     })
     .join(",\n");
 
   const viewHooksCode = (program.view?.hooks ?? [])
     .map((hook) => {
       const hookLocals = new Map<string, { kind: "param" }>();
-      const paramName = hook.param ?? "_ev";
-      hookLocals.set(paramName, { kind: "param" });
+      if (hook.param) hookLocals.set(hook.param, { kind: "param" });
+      const paramName = hook.param ? bindingName(hook.param) : "_ev";
       const body = emitStmts(hook.body, { locals: hookLocals }, "      ");
       return `    rt.onEvent(shell, ${JSON.stringify(hook.event)}, (${paramName}) => {\n${body}\n    });`;
     })
