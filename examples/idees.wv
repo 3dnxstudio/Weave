@@ -1,0 +1,46 @@
+app "Idées en direct" room "brainstorm-1"
+
+shared titre = "Brainstorming Produit"
+shared notes = []
+presence curseur = { x: 0, y: 0 }
+local brouillon = ""
+local filtre = ""
+
+computed notesFiltrees = notes.filter(n -> n.texte.contains(filtre))
+
+action ajouter() {
+  if brouillon.trim() != "" {
+    notes.push({ texte: brouillon.trim(), votes: 0, auteur: me.name })
+    brouillon = ""
+  }
+}
+
+view on move(e) -> curseur = { x: e.x, y: e.y } {
+  header {
+    input(bind: titre)
+    badge("${peers.count + 1} en ligne")
+    status_bar()
+  }
+
+  row {
+    input(bind: brouillon, placeholder: "Proposer une idée...", on enter: ajouter)
+    button("Ajouter", on click: ajouter)
+  }
+
+  input(bind: filtre, placeholder: "Filtrer localement (privé)...")
+
+  for note in notesFiltrees {
+    card {
+      text(note.texte)
+      badge("par ${note.auteur}")
+      row {
+        button("▲ ${note.votes}", on click: note.votes += 1)
+        button("✕", on click: notes.remove(note))
+      }
+    }
+  }
+
+  for p in peers {
+    cursor(x: p.curseur.x, y: p.curseur.y, color: p.color, label: p.name)
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "weave-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Weave (.wv) — Langage web multijoueur et offline-first par défaut",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "tsc --build",
+    "typecheck": "tsc --build --emitDeclarationOnly",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "node -e \"const fs=require('fs'); for (const p of ['packages/crdt','packages/compiler','packages/runtime','packages/relay','packages/cli','packages/playground']) { fs.rmSync(p+'/dist',{recursive:true,force:true}); fs.rmSync(p+'/tsconfig.tsbuildinfo',{force:true}); }\""
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  }
+}

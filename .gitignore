@@ -1,0 +1,24 @@
+# Dépendances
+node_modules/
+
+# Builds & artefacts
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Environnement & logs
+.env
+.env.*
+*.log
+npm-debug.log*
+
+# OS & éditeurs
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.claude/*
+!.claude/launch.json

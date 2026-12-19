@@ -1,0 +1,11 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/crdt" },
+    { "path": "./packages/compiler" },
+    { "path": "./packages/runtime" },
+    { "path": "./packages/relay" },
+    { "path": "./packages/cli" },
+    { "path": "./packages/playground" }
+  ]
+}

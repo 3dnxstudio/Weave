@@ -1,0 +1,30 @@
+app "Post-its Live" room "atelier"
+
+shared postits = []
+presence curseur = { x: 0, y: 0 }
+local selection = null
+
+action creer(e) {
+  postits.push({ x: e.x, y: e.y, texte: "Nouvelle note", couleur: me.color })
+}
+
+view on move(e) -> curseur = { x: e.x, y: e.y } {
+  header {
+    title("Double-cliquez pour poser un post-it")
+    badge("${postits.count} notes • ${peers.count + 1} présents")
+  }
+
+  canvas(on dblclick(e): creer(e)) {
+    for note in postits {
+      card(x: note.x, y: note.y, color: note.couleur,
+           on drag(e): { note.x = e.x; note.y = e.y }) {
+        textarea(bind: note.texte)
+        button("✕", on click: postits.remove(note))
+      }
+    }
+
+    for p in peers {
+      cursor(x: p.curseur.x, y: p.curseur.y, color: p.color, label: p.name)
+    }
+  }
+}
