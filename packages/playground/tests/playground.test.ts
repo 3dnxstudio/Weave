@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PlaygroundNetwork, type PacketLogEntry } from "../src/network-sim.js";
-import { compileAndLoad } from "../src/runner.js";
+import { compileSource } from "../src/runner.js";
+import { loadProgram } from "../src/sandbox/program.js";
 import { decodeShareHash, encodeShareHash } from "../src/share.js";
 import { TEMPLATES } from "../src/templates.js";
 
@@ -8,16 +9,15 @@ describe("@weave/playground", () => {
   it("compiles and loads all 3 application templates cleanly", () => {
     for (const id of ["ideas", "groceries", "stickies"]) {
       const tpl = TEMPLATES.find((t) => t.id === id)!;
-      const res = compileAndLoad(tpl.source);
-      expect(res.compileResult.ok, `Template '${id}' must compile`).toBe(true);
-      expect(res.module).toBeDefined();
-      expect(res.runtimeError).toBeUndefined();
+      const { compileResult, room } = compileSource(tpl.source);
+      expect(compileResult.ok, `Template '${id}' must compile`).toBe(true);
+      expect(loadProgram(compileResult.code).appMeta.room).toBe(room);
     }
   });
 
   it("triggers E001, E002, and W002 on the diagnostics demo template", () => {
     const tpl = TEMPLATES.find((t) => t.id === "diagnostics")!;
-    const res = compileAndLoad(tpl.source);
+    const res = compileSource(tpl.source);
     expect(res.compileResult.ok).toBe(false);
     const codes = new Set(res.compileResult.diagnostics.map((d) => d.code));
     expect(codes.has("E001")).toBe(true);
@@ -31,15 +31,14 @@ describe("@weave/playground", () => {
     net.onPacketLog((entry) => logs.push(entry));
 
     const tpl = TEMPLATES.find((t) => t.id === "ideas")!;
-    const loaded = compileAndLoad(tpl.source);
-    expect(loaded.module).toBeDefined();
+    const program = loadProgram(compileSource(tpl.source).compileResult.code);
 
-    const alice = loaded.module!.mount(null, {
+    const alice = program.mount(null, {
       nodeId: "alice",
       userName: "Alice",
       transport: net.createTransport("alice")
     });
-    const bob = loaded.module!.mount(null, {
+    const bob = program.mount(null, {
       nodeId: "bob",
       userName: "Bob",
       transport: net.createTransport("bob")

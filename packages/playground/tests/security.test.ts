@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ALLOWED_NAMED_ARGS, compile, isForbiddenName } from "@weave/compiler";
 import * as rt from "@weave/runtime";
-import { compileAndLoad } from "../src/runner.js";
+import { loadProgram } from "../src/sandbox/program.js";
 import { TEMPLATES } from "../src/templates.js";
 
 /** Error codes reported for a program that must not produce any code. */
@@ -16,10 +16,9 @@ function rejectedWith(source: string): string[] {
 
 /** Compiles and mounts `source` headless, as a shared link does. */
 function load(source: string) {
-  const loaded = compileAndLoad(source);
-  expect(loaded.compileResult.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-  expect(loaded.runtimeError).toBeUndefined();
-  return loaded.module!.mount(null, { nodeId: "alice" });
+  const compiled = compile(source);
+  expect(compiled.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  return loadProgram(compiled.code).mount(null, { nodeId: "alice" });
 }
 
 describe("`.wv` programs cannot run arbitrary JavaScript", () => {

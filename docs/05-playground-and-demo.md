@@ -1,6 +1,6 @@
 # 05 — Interactive Playground and 3-Minute Demo Script
 
-The split-screen Playground (`packages/playground`) is already implemented and ships as a **22.3 kB gzipped** standalone web bundle (`npm run playground` for dev, `npm run build:playground` for static production output).
+The split-screen Playground (`packages/playground`) is already implemented and ships as a standalone web bundle of about **31 kB gzipped** (`npm run playground` for dev, `npm run build:playground` for static production output).
 
 ## 1. Playground Architecture
 
@@ -29,6 +29,16 @@ The split-screen Playground (`packages/playground`) is already implemented and s
 3. **Network Chaos Controls:** adjustable latency (`0`–`2000 ms`) + optional packet reordering jitter + dynamic 3rd peer (`+ Charlie`).
 4. **3-Tab Live Inspector:** real-time packet stream (with byte count and `Hide PRESENCE` filter), visual cards for the inferred CRDT schema, and full emitted JS + Rust/Elm diagnostics.
 5. **Standalone Real-Tab Mode (`Real Tab ↗`):** opens `?standalone=1` in a real browser tab backed by `BroadcastChannelTransport` so you can sync across separate browser windows with zero server.
+
+### Isolation of Programs
+A shared link runs code written by someone else, so the Playground page compiles programs but never executes them:
+
+- Each client runs in an iframe with `sandbox="allow-scripts"` (`public/frame.html`). Its origin is opaque: it cannot read the page's URL (including the `#...` fragment), DOM, cookies or storage.
+- The two sides only share a `MessagePort` (`src/sandbox/`). The page keeps the real transport, and drops any message from a frame that is malformed or speaks for another client or room.
+- `unsafe-eval` is only allowed inside the frame, whose Content Security Policy blocks every network request. The page's own policy stops the frame from navigating to another site.
+- `frame.html` refuses to start without an opaque origin. Otherwise another site could open it directly and run code on the Playground's origin.
+
+Never add `allow-same-origin` to the frame: it would cancel this isolation. The host must serve `frame.html` and `frame.js` next to `index.html`.
 
 ## 2. Scripted 3-Minute Live Demo
 

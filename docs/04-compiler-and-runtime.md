@@ -71,6 +71,8 @@ A Playground link compiles and runs its source as soon as the page opens, so a `
 
 When adding a runtime function, component argument or built-in, never hand `.wv` code a DOM node, a DOM event, or a function that evaluates strings.
 
+The Playground does not rely on these rules alone: it runs every program in a sandboxed frame (see [05](05-playground-and-demo.md)). An app built with `weave build` runs its own code directly in its page.
+
 ## 4. Actual Emitted JavaScript Structure
 
 For a minimal `.wv` app:

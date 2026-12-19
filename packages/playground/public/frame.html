@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Isolated page that runs one client (see src/sandbox). 'unsafe-eval' is only allowed here, and
+         everything else is blocked: the program cannot load a resource or contact a server. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Weave client</title>
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+        margin: 0;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: #f8fafc;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="frame.js"></script>
+  </body>
+</html>

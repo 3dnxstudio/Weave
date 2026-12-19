@@ -3,11 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <!-- Second layer behind the compiler: blocks inline handlers, injected scripts and foreign hosts.
-         'unsafe-eval' is required by `new Function` in runner.ts, so this does not replace E007 / E008. -->
+    <!-- This page never evaluates code: programs run in the sandboxed frame.html, which is the only
+         page that a frame may display (frame-src). -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'self'; script-src 'self'; frame-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <title>Weave Playground (.wv) — Multiplayer-First Web Language</title>
   </head>
