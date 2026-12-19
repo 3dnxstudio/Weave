@@ -242,3 +242,35 @@ describe("WeaveDoc + VirtualNetwork (offline ideas.wv scenario)", () => {
     expect(notes.some((n) => n.text === "From Bob")).toBe(true);
   });
 });
+
+describe("WeaveDoc clock after restoring a snapshot", () => {
+  const T = 1_700_000_000_000;
+
+  it("lets local writes win over a restored write from a peer whose clock runs ahead", () => {
+    const schema: Record<string, CRDTFieldSchema> = { title: { kind: "lww", initial: "" } };
+    const ahead = new WeaveDoc({ nodeId: "bob", room: "r", schema, now: () => T + 60_000 });
+    ahead.set("title", "from Bob");
+
+    const restored = new WeaveDoc({ nodeId: "alice", room: "r", schema, now: () => T });
+    restored.mergeState(ahead.state());
+    expect(restored.set("title", "from Alice")).toBe(true);
+    expect(restored.value().title).toBe("from Alice");
+  });
+
+  it("finds the latest timestamp inside list items and tombstones", () => {
+    const schema: Record<string, CRDTFieldSchema> = {
+      notes: { kind: "or-list", item: { kind: "crdt-map", fields: { text: { kind: "lww", initial: "" } } } }
+    };
+    let now = T + 60_000;
+    const ahead = new WeaveDoc({ nodeId: "bob", room: "r", schema, now: () => now });
+    const kept = ahead.listPush("notes", { text: "a" });
+    const removed = ahead.listPush("notes", { text: "b" });
+    now += 1000;
+    ahead.listRemove("notes", removed);
+
+    const restored = new WeaveDoc({ nodeId: "alice", room: "r", schema, now: () => T });
+    restored.mergeState(ahead.state());
+    expect(restored.getClock().ts).toBe(now);
+    expect(restored.listSetItemField("notes", kept, "text", "edited")).toBe(true);
+  });
+});

@@ -24,6 +24,7 @@ export interface HLC {
 
 - **Strict total order (`compareHLC`)**: compares `ts`, then `count`, then `node` lexicographically. Concurrent events never tie, so every peer resolves conflicts identically without coordination.
 - **Zero sentinel (`ZERO_HLC`)**: `{ ts: 0, count: 0, node: "" }` initializes default LWW fields so out-of-order partial deltas always merge cleanly.
+- **Snapshot restore (`mergeState`)**: merging a state moves the local clock past every timestamp it contains, so local writes still win after restoring data written by a peer whose clock runs ahead.
 - **Sortable key formatting (`formatHLC`)**: formats `HLC` into fixed-width lexicographical IDs (`000000000010060-000000-alice`) used as immutable item IDs.
 
 ## 3. Four Inferred CRDT Primitives
@@ -58,7 +59,7 @@ export type WireMessage =
 - **Reconnect / Join (1-RTT bidirectional sync):** calling `requestSync()` sends `SYNC_REQ` carrying the peer's current state. Every online peer immediately merges that state (pulling the reconnecting peer's offline changes in 0 extra hops) and replies with `SYNC_RES` carrying its own state. Both sides converge in **one round-trip**.
 
 ### Ephemeral Presence Protocol (`PresenceManager`)
-- **Throttled broadcast:** max ~30 Hz (`33 ms` default) to prevent flooding on mouse moves.
+- **Throttled broadcast:** max ~30 Hz (`33 ms` default) to prevent flooding on mouse moves. The last update of a burst is always sent when the window ends.
 - **Heartbeat & TTL:** periodic heartbeat every `2 s`; peers silent for `6 s` are automatically pruned.
 - **Clean disconnect:** `destroy()` emits `PRESENCE_BYE` so remote cursors disappear immediately.
 

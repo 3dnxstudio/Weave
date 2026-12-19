@@ -100,7 +100,7 @@ view {
   });
 });
 
-describe("@weave/compiler — Static rules and diagnostics (E001–E005, W001–W002)", () => {
+describe("@weave/compiler — Static rules and diagnostics (E001–E006, W001–W002)", () => {
   it("E001: forbids mutating a peer from `peers`", () => {
     const source = `
 app "Test E001"
@@ -173,6 +173,50 @@ view {
     const result = compile(source);
     expect(result.ok).toBe(false);
     expect(result.diagnostics.some((d) => d.code === "E005")).toBe(true);
+  });
+
+  it.each([
+    ["nested field of a shared object", `shared s = { pos: { x: 0 } }`, `s.pos.x = 1`],
+    ["field of a shared scalar", `shared s = null`, `s.x = 1`],
+    ["whole list element", `shared s = []`, `s[0] = 1`],
+    ["reordered list", `shared s = []`, `s = s.sort()`],
+    ["reordered list through computed", `shared s = []\ncomputed r = s.reverse()`, `s = r`],
+    ["+= on a list", `shared s = []`, `s += 1`],
+    ["computed value", `shared s = 0\ncomputed r = s + 1`, `r = 1`],
+    ["call result", `shared s = []`, `s.slice(0).x = 1`]
+  ])("E006: rejects an assignment that cannot be synced (%s)", (_label, decls, stmt) => {
+    const result = compile(`${decls}\naction go() { ${stmt} }\nview { text("\${s}") }`);
+    expect(result.diagnostics.filter((d) => d.severity === "error").map((d) => d.code)).toEqual(["E006"]);
+  });
+
+  it("E006: rejects mutating a parameter that is not always an item of one shared list", () => {
+    const source = (call: string) => `
+shared a = []
+shared b = []
+action up(item) { item.v += 1 }
+action add() { a.push({ v: 0 })
+  b.push({ v: 0 }) }
+view {
+  for x in a { button("a", on click: up(x)) }
+  for y in b { button("b", on click: ${call}) }
+}
+`;
+    const codes = (src: string) => compile(src).diagnostics.map((d) => d.code);
+    expect(codes(source("b.remove(y)"))).toEqual([]);
+    expect(codes(source("up(y)"))).toEqual(["E006"]);
+    expect(codes(source("up(3)"))).toEqual(["E006"]);
+  });
+
+  it("E004: detects writes to undeclared fields of a shared object", () => {
+    const result = compile(`shared s = { theme: "a" }\naction go() { s.thme = "b" }\nview { text(s.theme) }`);
+    expect(result.diagnostics.map((d) => d.code)).toEqual(["E004"]);
+  });
+
+  it("E002: detects mixed operators on a shared object field", () => {
+    const result = compile(
+      `shared s = { n: 0 }\naction inc() { s.n += 1 }\naction reset() { s = { n: 0 } }\nview { text(s.n) }`
+    );
+    expect(result.diagnostics.map((d) => d.code)).toEqual(["E002"]);
   });
 
   it("W001: warns when a shared variable is never read", () => {

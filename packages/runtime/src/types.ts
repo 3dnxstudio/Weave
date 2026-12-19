@@ -53,8 +53,14 @@ export interface WeaveAppInstance {
   readonly effectCount: number;
 
   getShared(key: string): unknown;
+  /**
+   * Assigns a whole shared variable, whatever its CRDT: overwrites an LWW-Register, moves a
+   * PN-Counter by the difference, writes the given CRDT-Map fields, or replaces an OR-List content.
+   */
   setShared(key: string, value: unknown): void;
   addShared(key: string, amount: number): void;
+  setSharedField(key: string, field: string, value: unknown): void;
+  addSharedField(key: string, field: string, amount: number): void;
   getSharedList(key: string): SharedListItem[];
   pushShared(key: string, item: unknown): string;
   insertShared(key: string, index: number, item: unknown): string;

@@ -1,4 +1,4 @@
-import type { HLC, NodeId } from "./types.js";
+import type { CRDTState, HLC, NodeId } from "./types.js";
 
 /** Minimum sentinel strictly less than any real HLC timestamp. */
 export const ZERO_HLC: Readonly<HLC> = Object.freeze({ ts: 0, count: 0, node: "" });
@@ -45,6 +45,29 @@ export function compareHLC(a: HLC, b: HLC): number {
 /** Returns the greater of two HLC timestamps. */
 export function maxHLC(a: HLC, b: HLC): HLC {
   return compareHLC(a, b) >= 0 ? a : b;
+}
+
+/** Returns the greatest HLC recorded anywhere inside a CRDT state or delta (`ZERO_HLC` if none). */
+export function maxStateHLC(state: CRDTState): HLC {
+  switch (state.kind) {
+    case "lww":
+      return state.clock;
+    case "pn-counter":
+      return ZERO_HLC;
+    case "crdt-map": {
+      let max: HLC = ZERO_HLC;
+      for (const field of Object.values(state.fields)) max = maxHLC(max, maxStateHLC(field));
+      return max;
+    }
+    case "or-list": {
+      let max: HLC = ZERO_HLC;
+      for (const entry of Object.values(state.entries)) {
+        max = maxHLC(max, maxStateHLC(entry.item));
+        if (entry.deletedAt) max = maxHLC(max, entry.deletedAt);
+      }
+      return max;
+    }
+  }
 }
 
 /** Formats an HLC timestamp into a lexicographically sortable string key. */

@@ -33,7 +33,7 @@ Source (.wv)
    ▼
 3. analyzer.ts    → Symbol table (local / shared / presence / computed / action)
    │                List provenance tracking (e.g., filteredNotes -> notes)
-   │                Static checks (E001–E005, W001–W002)
+   │                Static checks (E001–E006, W001–W002)
    │                CRDT schema inference (AppSchema)
    ▼
 4. codegen.ts     → Clean ES Module exporting { appMeta, schema, createProgram, mount }
@@ -54,6 +54,10 @@ view {
 }
 ```
 `analyzer.ts` resolves `filteredNotes` back to `shared notes`, attaches provenance to the `for` node, infers `notes.item.fields.votes` as `pn-counter`, and lets `codegen.ts` emit `app.addItemField("notes", note.$id, "votes", 1)`.
+
+Action parameters get the same treatment from their call sites: in `on click: upvote(note)`, the `note` parameter of `upvote` is known to be an item of `notes`, so the action can mutate its fields.
+
+Every assignment target is resolved once by `analyzer.ts` (`AnalysisResult.mutationTargets`) and emitted from there by `codegen.ts`. A target that cannot be synced is an `E006` error, never a silent no-op.
 
 ## 4. Actual Emitted JavaScript Structure
 

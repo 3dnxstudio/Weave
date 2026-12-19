@@ -33,6 +33,7 @@ export class PresenceManager {
   private lastBroadcastAt = 0;
   private unsubscribeTransport: (() => void) | undefined;
   private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+  private trailingTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: PresenceManagerOptions) {
     this.room = options.room;
@@ -78,7 +79,13 @@ export class PresenceManager {
   broadcast(force: boolean): void {
     if (!this.transport) return;
     const t = this.now();
-    if (!force && t - this.lastBroadcastAt < this.throttleMs) return;
+    const elapsed = t - this.lastBroadcastAt;
+    if (!force && elapsed < this.throttleMs) {
+      // Trailing edge: the last update of a burst must still reach peers without waiting for a heartbeat
+      this.scheduleTrailing(Math.min(this.throttleMs, this.throttleMs - elapsed));
+      return;
+    }
+    this.clearTrailing();
     this.lastBroadcastAt = t;
 
     this.transport.send({
@@ -99,6 +106,7 @@ export class PresenceManager {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = undefined;
     }
+    this.clearTrailing();
     this.transport?.send({
       type: "PRESENCE_BYE",
       room: this.room,
@@ -106,6 +114,22 @@ export class PresenceManager {
     });
     this.unsubscribeTransport?.();
     this.unsubscribeTransport = undefined;
+  }
+
+  private scheduleTrailing(delayMs: number): void {
+    if (this.trailingTimer !== undefined) return;
+    this.trailingTimer = setTimeout(() => {
+      this.trailingTimer = undefined;
+      this.broadcast(true);
+    }, delayMs);
+    const maybeNodeTimer = this.trailingTimer as unknown as { unref?: () => void };
+    maybeNodeTimer?.unref?.();
+  }
+
+  private clearTrailing(): void {
+    if (this.trailingTimer === undefined) return;
+    clearTimeout(this.trailingTimer);
+    this.trailingTimer = undefined;
   }
 
   private handleMessage(msg: WireMessage): void {

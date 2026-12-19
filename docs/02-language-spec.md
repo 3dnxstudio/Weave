@@ -33,7 +33,20 @@ When the compiler's automatic inference needs an explicit override, annotate a `
 - `@text` *(planned V1)* — character-level collaborative text CRDT.
 - `@unique` *(planned V1)* — observed-remove set semantics without duplicates.
 
-## 3. Compile-Time Diagnostics (`E000`–`E005`, `W001`–`W002`)
+### Assigning `shared` State
+
+| Declaration | Assignment | Effect |
+|---|---|---|
+| `shared title = ""` | `title = "x"`, `title += "!"` | Overwrites the whole value (LWW). `+=` on text concatenates |
+| `shared n @counter = 0` | `n = 5` | Adds the difference with the value seen locally. Concurrent `+=` are kept, but two peers resetting the same counter offline both apply their difference |
+| `shared s = { theme: "a", clicks: 0 }` | `s.theme = "b"`, `s.clicks += 1` | Syncs that field only. Fields must be declared in the initial value |
+| | `s = { theme: "b" }` | Writes the given fields and leaves the others untouched |
+| `shared items = []` | `items = []` | Removes the items seen locally. Items pushed concurrently by other peers survive |
+| | `items = items.filter(i -> !i.done)` | Removes the items filtered out. Reordering is not supported |
+
+Actions can mutate the fields of a parameter when every call passes an item of the same shared list: `action upvote(note) { note.votes += 1 }`.
+
+## 3. Compile-Time Diagnostics (`E000`–`E006`, `W001`–`W002`)
 
 All diagnostics below are implemented in `packages/compiler/src/analyzer.ts` and `parser.ts`, formatted with source excerpts and hints by `packages/compiler/src/diagnostics.ts`:
 
@@ -45,6 +58,7 @@ All diagnostics below are implemented in `packages/compiler/src/analyzer.ts` and
 | `E003` | Error | Direct state mutation inside `view` | `view { count += 1 }` | Mutations are only allowed inside `action`, `on`, or `bind:` |
 | `E004` | Error | Unknown identifier or duplicate declaration | `text(missingVar)` | Symbol not found in current scope |
 | `E005` | Error | Non-deterministic call in `computed` | `computed r = random()` | `computed` expressions must be pure (`random`, `now`, `uid` forbidden) |
+| `E006` | Error | Assignment that cannot be synced | `settings.pos.x = 1`, `notes = notes.sort()` | Nested fields, list reordering, or a parameter that is not always an item of one shared list |
 | `W001` | Warning | Unused `shared` variable | `shared ghost = 0` never read | Variable is synced over the network but never read |
 | `W002` | Warning | High-frequency `shared` mutation in `on move` | `view on move(e) -> sharedPos = ...` | `on move` fires at 60 Hz; use `presence` instead of `shared` |
 
