@@ -1,5 +1,8 @@
 import type { HLC, NodeId } from "./types.js";
 
+/** Sentinelle minimale strictement inférieure à toute horloge réelle */
+export const ZERO_HLC: Readonly<HLC> = Object.freeze({ ts: 0, count: 0, node: "" });
+
 /** Crée une horloge logique hybride initiale pour un pair donné. */
 export function createHLC(node: NodeId, now: number = Date.now()): HLC {
   return { ts: now, count: 0, node };
@@ -37,4 +40,16 @@ export function compareHLC(a: HLC, b: HLC): number {
   if (a.count !== b.count) return a.count - b.count;
   if (a.node === b.node) return 0;
   return a.node < b.node ? -1 : 1;
+}
+
+/** Retourne la plus grande des deux horloges HLC. */
+export function maxHLC(a: HLC, b: HLC): HLC {
+  return compareHLC(a, b) >= 0 ? a : b;
+}
+
+/** Formate une horloge HLC en chaîne lexicographiquement ordonnée (ex. clé d'item). */
+export function formatHLC(hlc: HLC): string {
+  const ts = String(Math.max(0, Math.trunc(hlc.ts))).padStart(15, "0");
+  const count = String(Math.max(0, Math.trunc(hlc.count))).padStart(6, "0");
+  return `${ts}-${count}-${hlc.node}`;
 }

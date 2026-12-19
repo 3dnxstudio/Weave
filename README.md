@@ -5,7 +5,8 @@
 
 [![Node >= 20](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript Strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![Status](https://img.shields.io/badge/statut-J0%20Fondations-f59e0b)](docs/06_mvp_et_feuille_de_route.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Status](https://img.shields.io/badge/statut-J0%20valid%C3%A9%20%E2%86%92%20J1%20Compilateur-10b981)](docs/06_mvp_et_feuille_de_route.md)
 [![Offline-First](https://img.shields.io/badge/architecture-CRDT%20%2B%20Local--First-8b5cf6)](docs/03_modele_crdt_et_reseau.md)
 
 ---
@@ -129,7 +130,7 @@ npm run build
 
 ## Feuille de route
 
-- [ ] **J0 — Noyau CRDT & Convergence** : HLC (fait), `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList` + fuzzing 1 000 scénarios chaotiques (100 % convergence)
+- [x] **J0 — Noyau CRDT & Convergence** : HLC, `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList`, `WeaveDoc`, `VirtualNetwork` + fuzzing 1 000 scénarios chaotiques (100 % convergence prouvée)
 - [ ] **J1 — Compilateur & Runtime v0** : Lexer, Parser, inférence CRDT, diagnostics `E001`–`E005` / `W001`–`W002`, codegen JS et DOM réactif
 - [ ] **J2 — Playground Challenge** : Éditeur `.wv` live + 2 clients synchronisés côte à côte + bouton « Couper le réseau » + inspecteur de deltas
 - [ ] **J3 — CLI & Vrai réseau** : `weave dev` / `weave build`, `BroadcastChannel`, IndexedDB et relais WebSocket pour tester PC ↔ téléphone
