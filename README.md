@@ -3,11 +3,15 @@
 > **A multiplayer-first, offline-first web programming language.**  
 > Write your web app as if it were 100% local: the compiler infers the CRDTs, wires real-time presence, handles offline merges without conflict, and emits fine-grained reactive DOM code.
 
+[![CI](https://github.com/3dnxstudio/Weave/actions/workflows/ci.yml/badge.svg)](https://github.com/3dnxstudio/Weave/actions/workflows/ci.yml)
+[![Live Playground](https://img.shields.io/badge/Live%20Playground-Try%20in%20Browser-6366f1?logo=googlechrome&logoColor=white)](https://3dnxstudio.github.io/Weave/)
+[![Release](https://img.shields.io/badge/release-v0.1.0-0ea5e9)](https://github.com/3dnxstudio/Weave/releases/tag/v0.1.0)
 [![Node >= 20](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript Strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Status](https://img.shields.io/badge/status-M0--M2%20complete%20%E2%86%92%20M3%20CLI%20%26%20Relay-10b981)](docs/06-roadmap-and-scope.md)
-[![Offline-First](https://img.shields.io/badge/architecture-CRDT%20%2B%20Local--First-8b5cf6)](docs/03-crdt-and-sync-model.md)
+
+> **Try it right now with zero install:** [**Open the Live Split-Screen Playground →**](https://3dnxstudio.github.io/Weave/)  
+> Edit `.wv` code on the left, toggle **Airplane Mode** on Alice or Bob on the right, and watch offline CRDT votes & cursors converge in real time.
 
 ---
 
@@ -171,6 +175,7 @@ npm run playground
 | [docs/06-roadmap-and-scope.md](docs/06-roadmap-and-scope.md) | Scope triage (Core / V1 / Later / Out of Scope), milestones M0–M3, and risks |
 | [docs/07-dev-plan-m3.md](docs/07-dev-plan-m3.md) | **Contributor execution plan**: package readiness matrix + parallel tickets (`M3-A1`–`M3-B3`) |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Two-developer parallel workflow (Track A / Track B) and coding conventions |
+| [CHANGELOG.md](CHANGELOG.md) | Version history and release notes |
 
 ## License
 
