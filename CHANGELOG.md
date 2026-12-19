@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 - The Playground showed an empty client when a program failed while starting. It now displays the error.
 - Cards on a `canvas` ignored their `x` and `y`, and dragging them reported positions relative to the window.
+- In the Stickies example, the cursors of other peers were displayed too low.
 - A lambda called directly (`(n -> n + 1)(2)`) compiled to the wrong expression.
 - Parameters and loop variables named like a JavaScript reserved word produced invalid code.
 - Writes to `shared` objects (`s.theme = "b"`, `s = { ... }`) were lost or threw. Fields now sync separately, with `+=`/`-=` on numeric fields inferred as PN-Counters.
