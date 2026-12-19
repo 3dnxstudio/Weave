@@ -10,7 +10,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Diagnostic `E006` for assignments that cannot be synced (nested fields, list reordering, computed values, unresolved action parameters). These used to be dropped silently or to fail at runtime.
 - Actions can mutate the fields of a shared list item received as a parameter (`action upvote(note) { note.votes += 1 }`).
 
+### Security
+- A `.wv` program, including one opened from a Playground `#code=` link, could run arbitrary JavaScript. Four paths are closed: property access to `constructor` and `__proto__` (written or computed), component arguments such as `onclick:`, the DOM event exposed as `e.raw`, and loop variables named like a generated variable.
+- Diagnostics `E007` (reserved names: `constructor`, `prototype`, and names starting with `__`) and `E008` (unsupported component arguments). Programs using them no longer compile.
+- A `cursor` color can no longer load a remote URL.
+- The Playground runs each program in a sandboxed iframe with an opaque origin and no network access, so a shared link cannot reach the page's URL, DOM or storage. Both pages have a Content Security Policy.
+
 ### Fixed
+- The Playground showed an empty client when a program failed while starting. It now displays the error.
+- Cards on a `canvas` ignored their `x` and `y`, and dragging them reported positions relative to the window.
+- In the Stickies example, the cursors of other peers were displayed too low.
+- A lambda called directly (`(n -> n + 1)(2)`) compiled to the wrong expression.
+- Parameters and loop variables named like a JavaScript reserved word produced invalid code.
 - Writes to `shared` objects (`s.theme = "b"`, `s = { ... }`) were lost or threw. Fields now sync separately, with `+=`/`-=` on numeric fields inferred as PN-Counters.
 - `=` on a `@counter` variable added the value instead of assigning it.
 - `items = []` and `items = items.filter(...)` on a shared list threw at runtime.

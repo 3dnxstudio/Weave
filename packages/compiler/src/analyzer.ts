@@ -8,6 +8,7 @@ import type {
   StmtNode,
   ViewNode
 } from "./ast.js";
+import { checkSecurity } from "./security.js";
 import type { Diagnostic, ScopeKind, SourceSpan } from "./types.js";
 
 export interface SymbolInfo {
@@ -839,6 +840,8 @@ export function analyze(program: ProgramNode): AnalysisResult {
       };
     }
   }
+
+  diagnostics.push(...checkSecurity(program));
 
   return {
     schema: {

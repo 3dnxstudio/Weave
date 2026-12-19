@@ -69,11 +69,11 @@ const KEYWORDS = new Set([
 ]);
 
 function isIdentStart(ch: string): boolean {
-  return /[A-Za-z_\u00C0-\u024F]/.test(ch);
+  return /[A-Za-z_\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F]/.test(ch);
 }
 
 function isIdentPart(ch: string): boolean {
-  return /[A-Za-z0-9_\u00C0-\u024F]/.test(ch);
+  return /[A-Za-z0-9_\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F]/.test(ch);
 }
 
 function isDigit(ch: string): boolean {

@@ -93,7 +93,7 @@ The compiler inspects every write site for each `shared` variable (including lis
 | Increments `+=` / `-=` | **PN-Counter** | Commutative & idempotent — never loses offline votes |
 | `push` / `insert` / `remove` | **OR-List** (fractional base-62 order keys) | Concurrent inserts & removes converge deterministically |
 | Nested object `{ ... }` | **CRDT-Map** | Field-by-field merge (edit text + upvote concurrently) |
-| Invalid distributed ops (`peers` write, mixed `=` & `+=`) | **Diagnostics `E001`–`E006`, `W001`–`W002`** | Caught **at compile time** with Rust/Elm-style hints |
+| Invalid distributed ops (`peers` write, mixed `=` & `+=`) | **Diagnostics `E001`–`E008`, `W001`–`W002`** | Caught **at compile time** with Rust/Elm-style hints |
 
 ---
 
