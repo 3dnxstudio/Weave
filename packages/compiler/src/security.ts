@@ -1,0 +1,188 @@
+import type { ElementArg, ExprNode, ProgramNode, StmtNode, ViewNode } from "./ast.js";
+import type { Diagnostic, SourceSpan } from "./types.js";
+
+/**
+ * Named arguments accepted by UI components. Everything else is refused: most are written to the DOM
+ * with `setAttribute`, where a name such as `onclick` or `srcdoc` would turn a string into code.
+ * Keep in sync with `SAFE_PROPS` in `@weave/runtime` (checked by `security.test.ts`).
+ */
+export const ALLOWED_NAMED_ARGS: ReadonlySet<string> = new Set([
+  "bind",
+  "placeholder",
+  "options",
+  "min",
+  "max",
+  "step",
+  "x",
+  "y",
+  "color",
+  "label",
+  "title",
+  "disabled",
+  "readonly",
+  "hidden",
+  "maxlength",
+  "rows",
+  "cols",
+  "role"
+]);
+
+/**
+ * Names leading from any value to its prototype or constructor, and from there to `Function`, which
+ * evaluates strings as code. Names starting with `__` cover `__proto__` and `__defineGetter__`.
+ * Same rule as `isForbiddenKey` in `@weave/runtime`, which checks keys computed at runtime.
+ */
+export function isForbiddenName(name: string): boolean {
+  return name === "constructor" || name === "prototype" || name.startsWith("__");
+}
+
+/**
+ * Refuses the programs that could escape the language and run arbitrary JavaScript.
+ * Works on the whole AST, independently of name resolution, so that no expression is skipped.
+ */
+export function checkSecurity(program: ProgramNode): Diagnostic[] {
+  const diagnostics: Diagnostic[] = [];
+
+  const checkName = (name: string, span: SourceSpan): void => {
+    if (!isForbiddenName(name)) return;
+    diagnostics.push({
+      code: "E007",
+      severity: "error",
+      message: `The name '${name}' is reserved: it could give access to JavaScript internals.`,
+      hint: "Use another name. 'constructor', 'prototype' and names starting with '__' are not allowed.",
+      span
+    });
+  };
+
+  const visitExpr = (expr: ExprNode): void => {
+    switch (expr.kind) {
+      case "Literal":
+      case "Ident":
+        return;
+      case "Template":
+        for (const part of expr.parts) {
+          if (part.kind === "expr") visitExpr(part.expr);
+        }
+        return;
+      case "Array":
+        expr.elements.forEach(visitExpr);
+        return;
+      case "Object":
+        for (const prop of expr.properties) {
+          checkName(prop.key, prop.span);
+          visitExpr(prop.value);
+        }
+        return;
+      case "Member":
+        visitExpr(expr.object);
+        checkName(expr.property, expr.span);
+        return;
+      case "Index":
+        visitExpr(expr.object);
+        visitExpr(expr.index);
+        if (expr.index.kind === "Literal") checkName(String(expr.index.value), expr.index.span);
+        return;
+      case "Unary":
+        visitExpr(expr.operand);
+        return;
+      case "Binary":
+        visitExpr(expr.left);
+        visitExpr(expr.right);
+        return;
+      case "Lambda":
+        visitExpr(expr.body);
+        return;
+      case "Call":
+        visitExpr(expr.callee);
+        expr.args.forEach(visitExpr);
+        return;
+      default:
+        expr satisfies never;
+    }
+  };
+
+  const visitStmt = (stmt: StmtNode): void => {
+    switch (stmt.kind) {
+      case "AssignStmt":
+        visitExpr(stmt.target);
+        visitExpr(stmt.value);
+        return;
+      case "IfStmt":
+        visitExpr(stmt.condition);
+        stmt.consequent.forEach(visitStmt);
+        stmt.alternate?.forEach(visitStmt);
+        return;
+      case "ExprStmt":
+        visitExpr(stmt.expr);
+        return;
+      default:
+        stmt satisfies never;
+    }
+  };
+
+  const visitArg = (arg: ElementArg): void => {
+    switch (arg.kind) {
+      case "PositionalArg":
+        visitExpr(arg.expr);
+        return;
+      case "NamedArg":
+        if (!ALLOWED_NAMED_ARGS.has(arg.name)) {
+          diagnostics.push({
+            code: "E008",
+            severity: "error",
+            message: `Unknown argument '${arg.name}:'.`,
+            hint: /^on/i.test(arg.name)
+              ? "Use an event handler instead (e.g. on click: ...)."
+              : `Supported arguments: ${Array.from(ALLOWED_NAMED_ARGS).join(", ")}.`,
+            span: arg.span
+          });
+        }
+        visitExpr(arg.expr);
+        return;
+      case "EventArg":
+        arg.body.forEach(visitStmt);
+        return;
+      default:
+        arg satisfies never;
+    }
+  };
+
+  const visitView = (node: ViewNode): void => {
+    switch (node.kind) {
+      case "For":
+        visitExpr(node.iterable);
+        node.children.forEach(visitView);
+        return;
+      case "If":
+        visitExpr(node.condition);
+        node.consequent.forEach(visitView);
+        node.alternate?.forEach(visitView);
+        return;
+      case "Element":
+        node.args.forEach(visitArg);
+        node.children.forEach(visitView);
+        return;
+      default:
+        node satisfies never;
+    }
+  };
+
+  // Top-level names become keys of the schema, `actions` and `computeds` objects.
+  // Parameters and loop variables need no check: codegen emits them as `$name` bindings.
+  for (const state of program.states) {
+    checkName(state.name, state.span);
+    visitExpr(state.init);
+  }
+  for (const computed of program.computeds) {
+    checkName(computed.name, computed.span);
+    visitExpr(computed.expr);
+  }
+  for (const action of program.actions) {
+    checkName(action.name, action.span);
+    action.body.forEach(visitStmt);
+  }
+  for (const hook of program.view?.hooks ?? []) hook.body.forEach(visitStmt);
+  program.view?.children.forEach(visitView);
+
+  return diagnostics;
+}

@@ -33,7 +33,7 @@ Source (.wv)
    ▼
 3. analyzer.ts    → Symbol table (local / shared / presence / computed / action)
    │                List provenance tracking (e.g., filteredNotes -> notes)
-   │                Static checks (E001–E006, W001–W002)
+   │                Static checks (E001–E008, W001–W002)
    │                CRDT schema inference (AppSchema)
    ▼
 4. codegen.ts     → Clean ES Module exporting { appMeta, schema, createProgram, mount }
@@ -53,11 +53,25 @@ view {
   }
 }
 ```
-`analyzer.ts` resolves `filteredNotes` back to `shared notes`, attaches provenance to the `for` node, infers `notes.item.fields.votes` as `pn-counter`, and lets `codegen.ts` emit `app.addItemField("notes", note.$id, "votes", 1)`.
+`analyzer.ts` resolves `filteredNotes` back to `shared notes`, attaches provenance to the `for` node, infers `notes.item.fields.votes` as `pn-counter`, and lets `codegen.ts` emit `app.addItemField("notes", $note.$id, "votes", 1)`.
 
 Action parameters get the same treatment from their call sites: in `on click: upvote(note)`, the `note` parameter of `upvote` is known to be an item of `notes`, so the action can mutate its fields.
 
 Every assignment target is resolved once by `analyzer.ts` (`AnalysisResult.mutationTargets`) and emitted from there by `codegen.ts`. A target that cannot be synced is an `E006` error, never a silent no-op.
+
+### Keeping `.wv` Programs Inside the Language
+A Playground link compiles and runs its source as soon as the page opens, so a `.wv` program must not be able to run arbitrary JavaScript. These rules enforce it:
+
+| Path to JavaScript | Compiler | Runtime (`@weave/runtime`) |
+|---|---|---|
+| `constructor`, `prototype`, `__proto__`... lead to `Function`, which evaluates strings | `E007` on every property, object key and top-level name (`security.ts`) | `rt.key()` checks computed keys (`obj[expr]`), including in `rt.setPath()` |
+| Attributes such as `onclick` | `E008`: arguments are an allowlist | `bindProp` applies the same allowlist |
+| DOM objects lead to `window` | Parameters and loop variables are emitted as `$name`, which cannot match a generated variable | `onEvent` passes `{ x, y }`, never the DOM event |
+| Global names such as `eval` | Unknown names are `E004` errors, and codegen refuses to emit an unresolved name | |
+
+When adding a runtime function, component argument or built-in, never hand `.wv` code a DOM node, a DOM event, or a function that evaluates strings.
+
+The Playground does not rely on these rules alone: it runs every program in a sandboxed frame (see [05](05-playground-and-demo.md)). An app built with `weave build` runs its own code directly in its page.
 
 ## 4. Actual Emitted JavaScript Structure
 
@@ -130,4 +144,4 @@ export function mount(root, options = {}) {
   - Zero Virtual DOM: `bindText`, `bindValue`, `bindCheckbox`, `bindProp`, `mountIf`, `mountCursor`, and `mountStatusBar` mutate only the target DOM node.
   - **Keyed Proxy list reconciliation (`mountList`)**: each item wrapper is keyed by its stable CRDT `$id` (or peer `id`) and receives a live `Proxy` pointing to a mutable `{ current }` box. When a remote vote or text edit arrives, `box.current` updates in place so child bindings refresh **without recreating DOM elements or losing input focus**.
   - **Built-in drag & canvas support (`onEvent`)**: pointer capture dragging (`on drag(e)`), element-relative coordinates for `on move(e)` and `on dblclick(e)`, and `on enter` keyboard handling.
-  - **Safe by default**: all text rendering uses `textContent` (never `innerHTML`).
+  - **Safe by default**: all text rendering uses `textContent` (never `innerHTML`), and attributes are limited to an allowlist (`SAFE_PROPS`).

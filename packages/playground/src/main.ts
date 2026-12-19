@@ -1,9 +1,10 @@
 import "./styles.css";
 import { formatDiagnostics } from "@weave/compiler";
-import type { AppSchema, CRDTFieldSchema, CRDTMapState } from "@weave/crdt";
+import type { AppSchema, CRDTFieldSchema } from "@weave/crdt";
 import { BroadcastChannelTransport } from "@weave/runtime";
 import { PlaygroundNetwork, type PacketLogEntry } from "./network-sim.js";
-import { compileAndLoad, type CompileAndLoadResult } from "./runner.js";
+import { compileSource, type TimedCompileResult } from "./runner.js";
+import { mountSandbox, type SandboxedClient } from "./sandbox/host.js";
 import { decodeShareHash, encodeShareHash } from "./share.js";
 import { TEMPLATES } from "./templates.js";
 
@@ -78,7 +79,7 @@ function escapeHtml(text: string): string {
 
 function bootStandaloneTab(root: HTMLElement): void {
   const saved = localStorage.getItem(STORAGE_KEY) ?? TEMPLATES[0]!.source;
-  const loaded = compileAndLoad(saved);
+  const { compileResult, room } = compileSource(saved);
   const peerSuffix = Math.random().toString(36).slice(2, 6).toUpperCase();
 
   root.innerHTML = `
@@ -96,18 +97,22 @@ function bootStandaloneTab(root: HTMLElement): void {
   });
 
   const mountEl = document.getElementById("standalone-mount")!;
-  if (!loaded.module) {
-    mountEl.innerHTML = `<pre class="pg-code-pre" style="padding:16px;color:#fca5a5">${escapeHtml(
-      formatDiagnostics(saved, loaded.compileResult.diagnostics)
-    )}</pre>`;
+  const showError = (text: string): void => {
+    mountEl.innerHTML = `<pre class="pg-code-pre" style="padding:16px;color:#fca5a5">${escapeHtml(text)}</pre>`;
+  };
+  if (!compileResult.ok) {
+    showError(formatDiagnostics(saved, compileResult.diagnostics));
     return;
   }
 
-  const transport = new BroadcastChannelTransport();
-  loaded.module.mount(mountEl, {
+  mountSandbox(mountEl, {
+    code: compileResult.code,
+    room,
     nodeId: `tab-${peerSuffix.toLowerCase()}`,
     userName: `Tab ${peerSuffix}`,
-    transport
+    state: null,
+    transport: new BroadcastChannelTransport(),
+    onError: (message) => showError(`Runtime error: ${message}`)
   });
 }
 
@@ -121,15 +126,10 @@ function bootSplitPlayground(root: HTMLElement): void {
   let inspectorCollapsed = false;
 
   let network = new PlaygroundNetwork();
-  let mountedClients: Array<{
-    spec: ClientSpec;
-    destroy: () => void;
-    setOnline: (on: boolean) => void;
-    getState: () => CRDTMapState;
-    hydrateState: (state: CRDTMapState) => void;
-  }> = [];
+  let mountedClients: SandboxedClient[] = [];
+  let rebuildSeq = 0;
   let packetLogs: PacketLogEntry[] = [];
-  let lastResult: CompileAndLoadResult | undefined;
+  let lastResult: TimedCompileResult | undefined;
 
   root.innerHTML = `
     <div class="pg-shell">
@@ -242,7 +242,7 @@ function bootSplitPlayground(root: HTMLElement): void {
         editor.value = currentSource;
         updateGutter();
         renderTemplates();
-        rebuildAll(true);
+        void rebuildAll(true);
       });
     });
   };
@@ -298,10 +298,18 @@ function bootSplitPlayground(root: HTMLElement): void {
     mountedClients = [];
   };
 
-  const rebuildAll = (resetState: boolean) => {
+  const showRuntimeError = (message: string) => {
+    compilePill.className = "pg-compile-pill has-error";
+    compilePill.textContent = "✕ Runtime error";
+    diagBanner.className = "pg-diag-banner";
+    diagBanner.textContent = `Runtime error: ${message}`;
+  };
+
+  const rebuildAll = async (resetState: boolean) => {
+    const seq = ++rebuildSeq;
     // Preserve compatible CRDT state across live code edits unless explicitly resetting
-    const previousSnapshot: CRDTMapState | null =
-      !resetState && mountedClients.length > 0 ? mountedClients[0]!.getState() : null;
+    const previousSnapshot = resetState ? null : ((await mountedClients[0]?.getState()) ?? null);
+    if (seq !== rebuildSeq) return; // A newer rebuild started while the client was answering
 
     unmountClients();
     network.destroy();
@@ -322,14 +330,14 @@ function bootSplitPlayground(root: HTMLElement): void {
       }
     });
 
-    const result = compileAndLoad(currentSource);
+    const result = compileSource(currentSource);
     lastResult = result;
 
     const errors = result.compileResult.diagnostics.filter((d) => d.severity === "error");
     const warnings = result.compileResult.diagnostics.filter((d) => d.severity === "warning");
 
     compilePill.className = "pg-compile-pill";
-    if (!result.compileResult.ok || result.runtimeError) {
+    if (!result.compileResult.ok) {
       compilePill.classList.add("has-error");
       compilePill.textContent = `✕ ${errors.length || 1} error${errors.length === 1 ? "" : "s"}`;
     } else if (warnings.length > 0) {
@@ -343,8 +351,6 @@ function bootSplitPlayground(root: HTMLElement): void {
     diagBanner.className = "pg-diag-banner";
     if (!result.compileResult.ok) {
       diagBanner.textContent = formattedDiags;
-    } else if (result.runtimeError) {
-      diagBanner.textContent = `Runtime error: ${result.runtimeError}`;
     } else if (warnings.length > 0) {
       diagBanner.classList.add("is-warning");
       diagBanner.textContent = formattedDiags;
@@ -354,7 +360,7 @@ function bootSplitPlayground(root: HTMLElement): void {
 
     clientsGrid.innerHTML = "";
 
-    if (!result.module) {
+    if (!result.compileResult.ok) {
       clientsGrid.innerHTML = `
         <div style="padding:24px;color:#fca5a5;font-family:var(--mono);font-size:0.86rem;line-height:1.5">
           <div style="font-weight:700;margin-bottom:8px;color:#ffffff">Compilation blocked by Weave static analyzer</div>
@@ -365,7 +371,7 @@ function bootSplitPlayground(root: HTMLElement): void {
     }
 
     const activeClients = ALL_CLIENTS.slice(0, clientCount);
-    for (const spec of activeClients) {
+    for (const [index, spec] of activeClients.entries()) {
       const frame = document.createElement("div");
       frame.className = "pg-client-frame";
 
@@ -388,19 +394,23 @@ function bootSplitPlayground(root: HTMLElement): void {
       frame.append(bar, mountEl);
       clientsGrid.appendChild(frame);
 
-      const transport = network.createTransport(spec.id);
-      const mounted = result.module.mount(mountEl, {
+      const client = mountSandbox(mountEl, {
+        code: result.compileResult.code,
+        room: result.room,
         nodeId: spec.id,
         userName: spec.name,
         userColor: spec.color,
-        transport
+        // Restored into the first client, which then syncs the others
+        state: index === 0 ? previousSnapshot : null,
+        transport: network.createTransport(spec.id),
+        onError: showRuntimeError
       });
 
       let online = true;
       const setOnline = (nextOnline: boolean) => {
         online = nextOnline;
         network.setOnline(spec.id, online);
-        mounted.app.setOnline(online);
+        client.setOnline(online);
         frame.classList.toggle("is-offline", !online);
         offlineBtn.classList.toggle("is-offline", !online);
         offlineBtn.textContent = online ? "● Online" : "✈ Airplane Mode (offline)";
@@ -408,20 +418,7 @@ function bootSplitPlayground(root: HTMLElement): void {
 
       offlineBtn.addEventListener("click", () => setOnline(!online));
 
-      mountedClients.push({
-        spec,
-        destroy: () => mounted.destroy(),
-        setOnline,
-        getState: () => mounted.app.doc.state(),
-        hydrateState: (state) => {
-          mounted.app.doc.mergeState(state);
-          mounted.app.requestSync();
-        }
-      });
-    }
-
-    if (previousSnapshot && mountedClients.length > 0) {
-      mountedClients[0]!.hydrateState(previousSnapshot);
+      mountedClients.push(client);
     }
 
     renderInspector();
@@ -451,7 +448,7 @@ function bootSplitPlayground(root: HTMLElement): void {
     currentSource = editor.value;
     updateGutter();
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => rebuildAll(false), 180);
+    debounceTimer = setTimeout(() => void rebuildAll(false), 180);
   });
 
   latencySlider.addEventListener("input", () => {
@@ -467,10 +464,10 @@ function bootSplitPlayground(root: HTMLElement): void {
   toggleCharlieBtn.addEventListener("click", () => {
     clientCount = clientCount === 2 ? 3 : 2;
     toggleCharlieBtn.textContent = clientCount === 3 ? "− Charlie" : "+ Charlie";
-    rebuildAll(false);
+    void rebuildAll(false);
   });
 
-  resetBtn.addEventListener("click", () => rebuildAll(true));
+  resetBtn.addEventListener("click", () => void rebuildAll(true));
 
   shareBtn.addEventListener("click", () => {
     const hash = encodeShareHash(currentSource);
@@ -523,7 +520,7 @@ function bootSplitPlayground(root: HTMLElement): void {
   });
 
   renderTemplates();
-  rebuildAll(true);
+  void rebuildAll(true);
 }
 
 const rootEl = document.getElementById("root");

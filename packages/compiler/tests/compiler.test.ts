@@ -37,9 +37,9 @@ describe("@weave/compiler — Reference examples", () => {
       }
     });
 
-    expect(result.code).toContain('app.addItemField("notes", note.$id, "votes", 1)');
+    expect(result.code).toContain('app.addItemField("notes", $note.$id, "votes", 1)');
     expect(result.code).toContain('app.setPresence("cursor"');
-    expect(result.code).toContain('app.removeShared("notes", note)');
+    expect(result.code).toContain('app.removeShared("notes", $note)');
   });
 
   it("compiles examples/groceries.wv and infers qty -> pn-counter (initial = 1)", () => {

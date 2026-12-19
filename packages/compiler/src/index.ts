@@ -10,6 +10,7 @@ export * from "./lexer.js";
 export * from "./parser.js";
 export * from "./analyzer.js";
 export * from "./codegen.js";
+export * from "./security.js";
 export * from "./diagnostics.js";
 
 /**
