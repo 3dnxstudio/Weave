@@ -28,7 +28,8 @@ const DEFAULT_CSS = `
 .wv-input, .wv-textarea, .wv-select { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; background: #ffffff; color: #0f172a; flex: 1; min-width: 120px; }
 .wv-slider { accent-color: #6366f1; cursor: pointer; min-width: 120px; }
 .wv-canvas { position: relative; min-height: 360px; flex: 1; border: 1px dashed #cbd5e1; border-radius: 12px; background: radial-gradient(#cbd5e1 1px, transparent 1px) 0 0 / 18px 18px #ffffff; overflow: hidden; }
-.wv-canvas > .wv-card { position: absolute; width: 190px; cursor: grab; user-select: none; }
+/* Top-level cards of a canvas: for and if blocks wrap them in <div>s without a class, so ">" would miss them */
+.wv-canvas .wv-card:not(.wv-canvas [class] .wv-card) { position: absolute; width: 190px; cursor: grab; user-select: none; }
 .wv-cursor { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 50; transition: transform 45ms linear; display: flex; align-items: center; gap: 4px; }
 .wv-cursor-dot { width: 10px; height: 10px; border-radius: 999px; border: 2px solid #ffffff; box-shadow: 0 1px 4px rgba(0,0,0,0.25); }
 .wv-cursor-label { padding: 2px 6px; border-radius: 6px; color: #ffffff; font-size: 0.72rem; font-weight: 600; white-space: nowrap; }
@@ -277,11 +278,13 @@ export function onEvent(
     el.addEventListener("pointermove", (raw) => {
       if (!dragging) return;
       const pe = raw as PointerEvent;
-      const parentRect = el.parentElement?.getBoundingClientRect();
-      if (!parentRect) return;
+      // offsetParent, not parentElement: the wrapper added by mountList has no box of its own
+      const origin = el.offsetParent;
+      if (!origin) return;
+      const originRect = origin.getBoundingClientRect();
       handler({
-        x: Math.max(0, pe.clientX - parentRect.left - offsetX),
-        y: Math.max(0, pe.clientY - parentRect.top - offsetY)
+        x: Math.max(0, pe.clientX - originRect.left - origin.clientLeft - offsetX),
+        y: Math.max(0, pe.clientY - originRect.top - origin.clientTop - offsetY)
       });
     });
 

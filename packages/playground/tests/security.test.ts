@@ -162,7 +162,7 @@ describe("runtime guards behind the compiler", () => {
     const el = {
       addEventListener: (name: string, fn: (raw: unknown) => void) => listeners.set(name, fn),
       getBoundingClientRect: () => rect,
-      parentElement: { getBoundingClientRect: () => rect }
+      offsetParent: { getBoundingClientRect: () => rect, clientLeft: 0, clientTop: 0 }
     } as unknown as HTMLElement;
     const payloads: object[] = [];
     rt.onEvent(el, event, (payload) => payloads.push(payload));
