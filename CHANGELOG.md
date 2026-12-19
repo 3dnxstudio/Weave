@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- **List order keys no longer grow with every append:** sequential inserts now count instead of halving the remaining key space. After 2,000 pushes the longest key is 6 characters instead of about 400. Keys saved or sent by earlier versions remain valid.
+- Inserting between two items whose order keys collide now lands right after them instead of possibly past later items.
+
 ### Planned (M4 / V1+)
 - Character-level collaborative `@text` CRDT (RGA/YATA)
 - Pure P2P `WebRTCTransport` (WebSocket used for signaling only)

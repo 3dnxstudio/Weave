@@ -38,8 +38,20 @@ export interface HLC {
 ### Base-62 Fractional Order Keys (`order-key.ts`)
 `ORList` assigns every inserted item a base-62 ASCII-ordered fractional `orderKey` strictly between its left and right neighbors (`generateOrderKey(before, after, itemId)`), suffixed with a 3-character deterministic FNV-1a tie-breaker (never ending in `'0'`). This enables:
 - Arbitrary `push` and `insert(index, item)` without reindexing the list.
-- Deterministic, identical ordering even when two offline peers insert at the exact same index.
+- Deterministic, identical ordering even when two offline peers insert at the exact same index. If two keys collide entirely, the item ID decides, and a later insert between the tied items lands right after them.
 - Out-of-order delta resilience: if a vote delta arrives *before* the item's creation delta, `ORList.merge` instantiates the entry from the item schema (`ZERO_HLC` defaults) and converges cleanly once the creation delta arrives.
+
+**Key length.** Keys travel in every `SYNC_REQ`/`SYNC_RES`, so sequential inserts count instead of halving the remaining space. The leading digits of a key form a counter: a run of `r` extreme digits (`z` when appending, `0` when prepending) gives the magnitude, followed by `1 + min(r, 4)` digits that move by one per insert:
+
+| Appends | Key shape (before the 3-character suffix) | Total length |
+|---|---|---|
+| first 30 | `V`, `W`, … `y` | 4 |
+| next 3,782 | `z00`, `z01`, … `zyz` | 6 |
+| next ~234,000 | `zz000`, … `zzyzz` | 8 |
+
+- Prepending mirrors this downwards (`V` … `1`, then `0zz` … `010`). A run of inserts at one spot inside the list uses the same counter below the shared prefix.
+- Between two other neighbors, the key takes the middle digit. Inserts at random positions stay short; the worst case, always inserting between the two most recent items, still grows linearly.
+- **Compatibility:** the counter only decides which key is picked. Any base-62 string is a valid neighbor, so keys stored or sent by v0.2.0 and earlier (which halved the space on every append) sort and mix with new ones, and older peers can insert around new keys. Keys already stored are never rewritten: appending after an old 400-character key still yields a key of about 400 characters, but the length stops growing.
 
 ## 4. Wire Protocol (`WeaveDoc` — 1-RTT Bidirectional Anti-Entropy)
 
