@@ -29,6 +29,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `+=`/`-=` on `presence` overwrote the value, and field writes on `presence` and `local` objects were not broadcast or re-rendered.
 - The last presence update of a burst could wait for the next heartbeat (up to 2 s).
 - Local writes were ignored after restoring a snapshot containing writes from a peer whose clock runs ahead.
+- **List order keys no longer grow with every append:** sequential inserts now count instead of halving the remaining key space. After 2,000 pushes the longest key is 6 characters instead of about 400. Keys saved or sent by earlier versions remain valid.
+- Inserting between two items whose order keys collide now lands right after them instead of possibly past later items.
 
 ### Planned (M4 / V1+)
 - Character-level collaborative `@text` CRDT (RGA/YATA)

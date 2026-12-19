@@ -107,7 +107,11 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
     const active = this.sortedActiveEntries();
     const clamped = Math.max(0, Math.min(index, active.length));
     const before = clamped > 0 ? active[clamped - 1]!.orderKey : null;
-    const after = clamped < active.length ? active[clamped]!.orderKey : null;
+    // Concurrent inserts can collide on the same key (their order then comes from the item ID).
+    // Nothing fits inside such a group, so land right after it rather than past later items.
+    let next = clamped;
+    while (next < active.length && active[next]!.orderKey === before) next++;
+    const after = next < active.length ? active[next]!.orderKey : null;
 
     const id = formatHLC(clock);
     const orderKey = generateOrderKey(before, after, id);
