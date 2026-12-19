@@ -1,0 +1,109 @@
+# 02 — Weave Language Specification (`.wv`)
+
+> **Design goal:** any web developer should read a `.wv` file and understand 90% of it immediately, while gaining distributed guarantees that plain HTML + JavaScript cannot express statically.
+
+## 1. Program Structure
+
+A `.wv` file describes a complete collaborative app in up to five top-level sections (all optional except `view` for visual apps):
+
+1. **`app`** — Application title and optional default room (`app "Live Ideas" room "brainstorm-1"`).
+2. **State declarations** — `local`, `shared`, and `presence`.
+3. **`computed`** — Pure, deterministic derived values automatically recomputed on state changes.
+4. **`action`** — Named functions that mutate `local`, `shared`, or `presence` state.
+5. **`view`** — Declarative UI tree with optional top-level event hooks (`on move(e) -> ...`).
+
+## 2. State Scopes
+
+| Keyword | Lifetime | Visibility | Persistence | Example |
+|---|---|---|---|---|
+| `local` | Current browser tab | Self only | Memory | `local filter = ""` |
+| `shared` | Room / Session | All peers in room | Local + CRDT network sync | `shared notes = []` |
+| `presence` | While connected | Self (write), remote via `peers` (read-only) | Ephemeral (never persisted) | `presence cursor = { x: 0, y: 0 }` |
+
+### Built-in Read-Only Globals
+- **`me`**: `{ id: string, name: string, color: string, online: boolean }` — current peer identity.
+- **`peers`**: reactive list of **remote** peers currently active in the room. Each peer `p` exposes `p.id`, `p.name`, `p.color`, plus every declared `presence` field (e.g., `p.cursor`).
+- **`peers.count`**: number of connected remote peers.
+- **`network`**: `{ online: boolean, latencyMs: number, pendingOps: number }`.
+
+### Explicit CRDT Annotations (Optional)
+When the compiler's automatic inference needs an explicit override, annotate a `shared` declaration:
+- `@counter` — force a `PNCounter` (`shared score @counter = 0`).
+- `@lww` — force a `LWWRegister` (`shared score @lww = 0`).
+- `@text` *(planned V1)* — character-level collaborative text CRDT.
+- `@unique` *(planned V1)* — observed-remove set semantics without duplicates.
+
+## 3. Compile-Time Diagnostics (`E000`–`E005`, `W001`–`W002`)
+
+All diagnostics below are implemented in `packages/compiler/src/analyzer.ts` and `parser.ts`, formatted with source excerpts and hints by `packages/compiler/src/diagnostics.ts`:
+
+| Code | Severity | Rule | Forbidden Example | Compiler Message Summary |
+|---|---|---|---|---|
+| `E000` | Error | Lexical or syntax error | Unterminated `"string`, unexpected token | Pinpoints exact line/column and expected token |
+| `E001` | Error | `peers`, `me`, and `network` are strictly read-only | `p.cursor.x = 0` inside `for p in peers` | Cannot mutate read-only peer/built-in state |
+| `E002` | Error | Mixed CRDT mutation operators without annotation | `shared n = 0` mutated with both `n += 1` and `n = 0` | Conflicting CRDT inference (`@counter` vs `@lww`) |
+| `E003` | Error | Direct state mutation inside `view` | `view { count += 1 }` | Mutations are only allowed inside `action`, `on`, or `bind:` |
+| `E004` | Error | Unknown identifier or duplicate declaration | `text(missingVar)` | Symbol not found in current scope |
+| `E005` | Error | Non-deterministic call in `computed` | `computed r = random()` | `computed` expressions must be pure (`random`, `now`, `uid` forbidden) |
+| `W001` | Warning | Unused `shared` variable | `shared ghost = 0` never read | Variable is synced over the network but never read |
+| `W002` | Warning | High-frequency `shared` mutation in `on move` | `view on move(e) -> sharedPos = ...` | `on move` fires at 60 Hz; use `presence` instead of `shared` |
+
+## 4. Grammar (EBNF — Implemented V0)
+
+```ebnf
+Program       = AppDecl? (StateDecl | ComputedDecl | ActionDecl)* ViewDecl? ;
+
+AppDecl       = "app" STRING ("room" STRING)? ;
+
+StateDecl     = ("local" | "shared" | "presence") IDENT Annotation? "=" Expr ";"? ;
+Annotation    = "@" ("counter" | "lww" | "text" | "unique") ;
+
+ComputedDecl  = "computed" IDENT "=" Expr ";"? ;
+
+ActionDecl    = "action" IDENT "(" ParamList? ")" StmtBlock ;
+ParamList     = IDENT ("," IDENT)* ;
+
+StmtBlock     = "{" (Stmt ";"?)* "}" ;
+Stmt          = IfStmt | AssignStmt | ExprStmt ;
+IfStmt        = "if" Expr StmtBlock ("else" (IfStmt | StmtBlock))? ;
+AssignStmt    = Expr ("=" | "+=" | "-=") Expr ;
+
+ViewDecl      = "view" ViewHook* ViewBlock ;
+ViewHook      = "on" IDENT ("(" IDENT ")")? "->" (StmtBlock | Stmt) ;
+ViewBlock     = "{" ViewNode* "}" ;
+ViewNode      = ForNode | IfNode | ElementNode ;
+ForNode       = "for" IDENT "in" Expr ViewBlock ;
+IfNode        = "if" Expr ViewBlock ("else" (IfNode | ViewBlock))? ;
+ElementNode   = IDENT ("(" ArgList? ")")? ViewBlock? ;
+
+ArgList       = ElementArg ("," ElementArg)* ;
+ElementArg    = "on" IDENT ("(" IDENT ")")? ":" (StmtBlock | Stmt)
+              | IDENT ":" Expr
+              | Expr ;
+
+Expr          = Lambda | OrExpr ;
+Lambda        = IDENT "->" Expr ;
+(* Precedence: ||, &&, == !=, < <= > >=, + -, * /, unary ! -,
+   postfix .prop / [idx] / (args), literals, [...], { k: v },
+   and interpolated strings "Hello ${me.name}" *)
+```
+
+## 5. Built-in UI Components (V0)
+
+Every compiled app ships with a clean default stylesheet (`injectDefaultStyles()`):
+
+- **Layout:** `header`, `main`, `section`, `row`, `col`, `grid`, `card`, `canvas`, `divider`, `spacer`, `empty`
+- **Display:** `title`, `text`, `badge`
+- **Inputs & Interactions:** `button`, `input` (supports `bind:`, `placeholder:`, `on enter:`), `textarea` (`bind:`), `checkbox` (`bind:`)
+- **Events:** `on click`, `on dblclick(e)`, `on enter`, `on move(e)`, `on drag(e)` (with element-relative `e.x`, `e.y`)
+- **Collaborative Primitives:**
+  - `cursor(x:, y:, color:, label:)` — smoothly transformed remote cursor with colored name pill.
+  - `status_bar()` — live Online/Offline indicator with peer count and pending offline operation counter.
+
+## 6. Reference Examples
+
+All three runnable reference files live in `examples/` and are compiled and executed in CI:
+
+- [examples/ideas.wv](../examples/ideas.wv) — Collaborative brainstorming board (`LWWRegister` title, `ORList` of `CRDTMap` notes with inferred `PNCounter` votes, private `local filter`, `computed filteredNotes` preserving list provenance, and live `presence cursor`).
+- [examples/groceries.wv](../examples/groceries.wv) — Offline-first grocery checklist (`ORList` items with `PNCounter` `qty` starting at `1`, `checkbox(bind: item.done)`, and `computed remaining`).
+- [examples/stickies.wv](../examples/stickies.wv) — Interactive shared whiteboard (`canvas` with `on dblclick(e)`, draggable `card`s via `on drag(e)`, live `textarea(bind: note.text)`, and remote cursors).

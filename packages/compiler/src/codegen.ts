@@ -9,11 +9,11 @@ import type {
 import type { AnalysisResult } from "./analyzer.js";
 
 interface CodegenScope {
-  /** Variables locales JS (params, lambdas, iterateurs de boucle) */
+  /** Local JS bindings (action params, lambdas, loop iterators). */
   locals: Map<string, { kind: "param" | "lambda" | "peer" | "local-item" | "shared-list-item"; listName?: string }>;
 }
 
-/** Génère un module ES JavaScript lisible ciblant `@weave/runtime`. */
+/** Generates a readable ES module targeting `@weave/runtime`. */
 export function generateJS(program: ProgramNode, analysis: AnalysisResult): string {
   const { schema, symbols, forProvenance } = analysis;
   const appName = program.app?.name ?? "Weave App";
@@ -71,11 +71,11 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
 
       case "Member": {
         const objCode = emitExpr(expr.object, scope);
-        // .count est supporté sur les listes, tableaux et peers
+        // .count works uniformly on lists, arrays, strings, and peers
         if (expr.property === "count") {
           return `rt.count(${objCode})`;
         }
-        // Sur un pair `p` issu de `for p in peers`, les propriétés presence sont sous p.presence
+        // On a peer `p` from `for p in peers`, custom presence fields live under p.presence
         if (
           expr.object.kind === "Ident" &&
           scope.locals.get(expr.object.name)?.kind === "peer" &&
@@ -106,7 +106,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
       }
 
       case "Call": {
-        // Méthodes spéciales sur listes shared : notes.push(...) / notes.remove(note)
+        // Shared list methods: push / insert / remove
         if (expr.callee.kind === "Member" && expr.callee.object.kind === "Ident") {
           const objName = expr.callee.object.name;
           const sym = symbols.get(objName);
@@ -124,7 +124,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
           }
         }
 
-        // Méthode .contains(x) -> rt.contains(obj, x)
+        // .contains(x) -> rt.contains(obj, x)
         if (expr.callee.kind === "Member" && expr.callee.property === "contains" && expr.args[0]) {
           return `rt.contains(${emitExpr(expr.callee.object, scope)}, ${emitExpr(expr.args[0], scope)})`;
         }
@@ -142,7 +142,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
     valueCode: string,
     scope: CodegenScope
   ): string => {
-    // 1. Variable racine simple : titre = ..., score += 1, filtre = ..., curseur = ...
+    // 1. Root state variable: title = ..., score += 1, filter = ..., cursor = ...
     if (target.kind === "Ident") {
       const sym = symbols.get(target.name);
       if (sym?.kind === "local") {
@@ -167,7 +167,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
       }
     }
 
-    // 2. Champ d'un item dans une liste shared : note.votes += 1, note.texte = ...
+    // 2. Field on a shared list item: note.votes += 1, note.text = ...
     if (target.kind === "Member" && target.object.kind === "Ident") {
       const iterInfo = scope.locals.get(target.object.name);
       if (iterInfo?.kind === "shared-list-item" && iterInfo.listName) {
@@ -203,7 +203,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
         }
         lines.push(`${indent}}`);
       } else {
-        // Si dans un gestionnaire on écrit `on click: ajouter` (Ident d'une action), on l'appelle !
+        // Bare action reference inside an event handler (e.g. `on click: addNote`) invokes the action
         if (stmt.expr.kind === "Ident" && symbols.get(stmt.expr.name)?.kind === "action") {
           lines.push(`${indent}actions.${stmt.expr.name}();`);
         } else {
@@ -276,7 +276,9 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
     const elVar = nextVar(node.tag);
     const lines: string[] = [];
 
-    const positional = node.args.filter((a): a is Extract<ElementArg, { kind: "PositionalArg" }> => a.kind === "PositionalArg");
+    const positional = node.args.filter(
+      (a): a is Extract<ElementArg, { kind: "PositionalArg" }> => a.kind === "PositionalArg"
+    );
     const named = new Map<string, Extract<ElementArg, { kind: "NamedArg" }>>();
     const events: Extract<ElementArg, { kind: "EventArg" }>[] = [];
 
@@ -285,7 +287,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
       if (arg.kind === "EventArg") events.push(arg);
     }
 
-    // Composants collaboratifs natifs
+    // Built-in collaborative components
     if (node.tag === "status_bar") {
       lines.push(`${indent}rt.mountStatusBar(app, ${parentVar});`);
       return lines.join("\n");
@@ -304,14 +306,14 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
 
     lines.push(`${indent}const ${elVar} = rt.createElement(${JSON.stringify(node.tag)});`);
 
-    // Contenu textuel positionnel (ex: text(note.texte), button("Ajouter"), title(...))
+    // Positional text content (e.g. text(note.text), button("Add"), title(...))
     if (positional[0]) {
       lines.push(
         `${indent}rt.bindText(app, ${elVar}, () => ${emitExpr(positional[0].expr, scope)});`
       );
     }
 
-    // Attributs nommés
+    // Named attributes
     for (const [key, arg] of named.entries()) {
       if (key === "bind") {
         const setter = emitAssignment(arg.expr, "=", "val", scope);
@@ -326,10 +328,6 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
         }
       } else if (key === "placeholder") {
         lines.push(`${indent}${elVar}.placeholder = String(${emitExpr(arg.expr, scope)});`);
-      } else if (key === "x" || key === "y" || key === "color") {
-        lines.push(
-          `${indent}rt.bindProp(app, ${elVar}, ${JSON.stringify(key)}, () => ${emitExpr(arg.expr, scope)});`
-        );
       } else {
         lines.push(
           `${indent}rt.bindProp(app, ${elVar}, ${JSON.stringify(key)}, () => ${emitExpr(arg.expr, scope)});`
@@ -337,7 +335,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
       }
     }
 
-    // Événements (click, enter, dblclick, drag, move...)
+    // Event handlers (click, enter, dblclick, drag, move...)
     for (const ev of events) {
       const evLocals = new Map(scope.locals);
       const paramName = ev.param ?? "_ev";
@@ -348,7 +346,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
       );
     }
 
-    // Enfants
+    // Children
     for (const child of node.children) {
       lines.push(emitViewNode(child, elVar, scope, indent));
     }
@@ -357,7 +355,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
     return lines.join("\n");
   };
 
-  // --- Assemblage du module JS final ---
+  // --- Assemble emitted ES module ---
   const baseScope: CodegenScope = { locals: new Map() };
 
   const computedDefs = program.computeds
@@ -396,7 +394,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
     .map((c) => `  const computed_${c.name} = computeds.${c.name};`)
     .join("\n");
 
-  return `// Code généré automatiquement par @weave/compiler
+  return `// Automatically generated by @weave/compiler
 import * as rt from "@weave/runtime";
 
 export const appMeta = ${JSON.stringify({ name: appName, room: appRoom })};

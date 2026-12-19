@@ -7,44 +7,44 @@ export interface PlaygroundTemplate {
 
 export const TEMPLATES: PlaygroundTemplate[] = [
   {
-    id: "idees",
-    label: "Idées en direct",
-    description: "Votes PN-Counter, filtre local privé et curseurs presence",
-    source: `app "Idées en direct" room "brainstorm-1"
+    id: "ideas",
+    label: "Live Ideas",
+    description: "PN-Counter votes, private local filter, and live presence cursors",
+    source: `app "Live Ideas" room "brainstorm-1"
 
-shared titre = "Brainstorming Produit"
+shared title = "Product Brainstorm"
 shared notes = []
-presence curseur = { x: 0, y: 0 }
-local brouillon = ""
-local filtre = ""
+presence cursor = { x: 0, y: 0 }
+local draft = ""
+local filter = ""
 
-computed notesFiltrees = notes.filter(n -> n.texte.contains(filtre))
+computed filteredNotes = notes.filter(n -> n.text.contains(filter))
 
-action ajouter() {
-  if brouillon.trim() != "" {
-    notes.push({ texte: brouillon.trim(), votes: 0, auteur: me.name })
-    brouillon = ""
+action addNote() {
+  if draft.trim() != "" {
+    notes.push({ text: draft.trim(), votes: 0, author: me.name })
+    draft = ""
   }
 }
 
-view on move(e) -> curseur = { x: e.x, y: e.y } {
+view on move(e) -> cursor = { x: e.x, y: e.y } {
   header {
-    input(bind: titre)
-    badge("\${peers.count + 1} en ligne")
+    input(bind: title)
+    badge("\${peers.count + 1} online")
     status_bar()
   }
 
   row {
-    input(bind: brouillon, placeholder: "Proposer une idée...", on enter: ajouter)
-    button("Ajouter", on click: ajouter)
+    input(bind: draft, placeholder: "Share an idea...", on enter: addNote)
+    button("Add", on click: addNote)
   }
 
-  input(bind: filtre, placeholder: "Filtrer localement (privé)...")
+  input(bind: filter, placeholder: "Filter locally (private)...")
 
-  for note in notesFiltrees {
+  for note in filteredNotes {
     card {
-      text(note.texte)
-      badge("par \${note.auteur}")
+      text(note.text)
+      badge("by \${note.author}")
       row {
         button("▲ \${note.votes}", on click: note.votes += 1)
         button("✕", on click: notes.remove(note))
@@ -53,85 +53,85 @@ view on move(e) -> curseur = { x: e.x, y: e.y } {
   }
 
   for p in peers {
-    cursor(x: p.curseur.x, y: p.curseur.y, color: p.color, label: p.name)
+    cursor(x: p.cursor.x, y: p.cursor.y, color: p.color, label: p.name)
   }
 }
 `
   },
   {
-    id: "courses",
-    label: "Courses hors-ligne",
-    description: "Liste collaborative avec quantités PN-Counter (initial = 1)",
-    source: `app "Courses Famille" room "maison"
+    id: "groceries",
+    label: "Offline Groceries",
+    description: "Collaborative grocery checklist with PN-Counter quantities (initial = 1)",
+    source: `app "Family Groceries" room "home"
 
-shared articles = []
-local nouvelArticle = ""
+shared items = []
+local newItem = ""
 
-computed restants = articles.filter(a -> !a.pris).count
+computed remaining = items.filter(a -> !a.done).count
 
-action ajouter() {
-  if nouvelArticle.trim() != "" {
-    articles.push({ nom: nouvelArticle.trim(), qte: 1, pris: false })
-    nouvelArticle = ""
+action addItem() {
+  if newItem.trim() != "" {
+    items.push({ name: newItem.trim(), qty: 1, done: false })
+    newItem = ""
   }
 }
 
 view {
   header {
-    title("Courses (\${restants} restants)")
+    title("Groceries (\${remaining} left)")
     status_bar()
   }
 
   row {
-    input(bind: nouvelArticle, placeholder: "Ajouter un produit...", on enter: ajouter)
-    button("+", on click: ajouter)
+    input(bind: newItem, placeholder: "Add a grocery item...", on enter: addItem)
+    button("+", on click: addItem)
   }
 
-  for item in articles {
+  for item in items {
     row {
-      checkbox(bind: item.pris)
-      text(item.nom)
-      button("-", on click: item.qte -= 1)
-      badge("\${item.qte}")
-      button("+", on click: item.qte += 1)
-      button("Suppr", on click: articles.remove(item))
+      checkbox(bind: item.done)
+      text(item.name)
+      button("-", on click: item.qty -= 1)
+      badge("\${item.qty}")
+      button("+", on click: item.qty += 1)
+      button("Remove", on click: items.remove(item))
     }
   }
 }
 `
   },
   {
-    id: "postits",
-    label: "Post-its Live",
-    description: "Canvas partagé avec double-clic, drag & drop et curseurs",
-    source: `app "Post-its Live" room "atelier"
+    id: "stickies",
+    label: "Live Stickies",
+    description: "Shared whiteboard canvas with double-click, drag & drop, and cursors",
+    source: `app "Live Stickies" room "workshop"
 
-shared postits = []
-presence curseur = { x: 0, y: 0 }
+shared stickies = []
+presence cursor = { x: 0, y: 0 }
 local selection = null
 
-action creer(e) {
-  postits.push({ x: e.x, y: e.y, texte: "Nouvelle note", couleur: me.color })
+action createSticky(e) {
+  stickies.push({ x: e.x, y: e.y, text: "New note", color: me.color })
 }
 
-view on move(e) -> curseur = { x: e.x, y: e.y } {
+view on move(e) -> cursor = { x: e.x, y: e.y } {
   header {
-    title("Double-cliquez pour poser un post-it")
-    badge("\${postits.count} notes • \${peers.count + 1} présents")
+    title("Double-click to place a sticky note")
+    badge("\${stickies.count} notes • \${peers.count + 1} online")
     status_bar()
   }
 
-  canvas(on dblclick(e): creer(e)) {
-    for note in postits {
-      card(x: note.x, y: note.y, color: note.couleur,
+  canvas(on dblclick(e): createSticky(e)) {
+    for note in stickies {
+      card(x: note.x, y: note.y, color: note.color,
            on drag(e): { note.x = e.x; note.y = e.y }) {
-        textarea(bind: note.texte)
-        button("✕", on click: postits.remove(note))
+        textarea(bind: note.text)
+        button("✕", on click: stickies.remove(note))
       }
     }
 
     for p in peers {
-      cursor(x: p.curseur.x, y: p.curseur.y, color: p.color, label: p.name)
+      cursor(x: p.cursor.x, y: p.cursor.y, color: p.color, label: p.name)
     }
   }
 }
@@ -139,21 +139,21 @@ view on move(e) -> curseur = { x: e.x, y: e.y } {
   },
   {
     id: "diagnostics",
-    label: "Démo Erreurs (E001/E002)",
-    description: "Montre les vérifications statiques du compilateur distribué",
-    source: `app "Test Diagnostics"
+    label: "Errors Demo (E001/E002)",
+    description: "Demonstrates compile-time distributed safety checks",
+    source: `app "Diagnostics Demo"
 
 shared score = 0
-presence curseur = { x: 0, y: 0 }
+presence cursor = { x: 0, y: 0 }
 
-action voter() { score += 1 }
+action upvote() { score += 1 }
 action reset() { score = 0 }
 
 view on move(e) -> score += 1 {
   for p in peers {
-    button("Muter pair", on click: p.curseur.x = 0)
+    button("Mutate peer", on click: p.cursor.x = 0)
   }
-  text("Score : \${score}")
+  text("Score: \${score}")
 }
 `
   }

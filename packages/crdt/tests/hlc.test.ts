@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compareHLC, createHLC, receiveHLC, tickHLC } from "../src/hlc.js";
 
 describe("HLC (Hybrid Logical Clock)", () => {
-  it("est strictement monotone même si l'horloge système recule", () => {
+  it("stays strictly monotonic even when the physical clock moves backward", () => {
     const c0 = createHLC("alice", 1000);
     const c1 = tickHLC(c0, 1000);
     const c2 = tickHLC(c1, 900);
@@ -12,7 +12,7 @@ describe("HLC (Hybrid Logical Clock)", () => {
     expect(c2).toEqual({ ts: 1000, count: 2, node: "alice" });
   });
 
-  it("rattrape une horloge distante en avance lors d'un receive", () => {
+  it("catches up to an ahead remote clock on receive", () => {
     const local = createHLC("alice", 1000);
     const remote = { ts: 5000, count: 3, node: "bob" };
     const merged = receiveHLC(local, remote, 1010);
@@ -21,7 +21,7 @@ describe("HLC (Hybrid Logical Clock)", () => {
     expect(compareHLC(remote, merged)).toBeLessThan(0);
   });
 
-  it("départage deux événements strictement simultanés par nodeId", () => {
+  it("breaks simultaneous ties deterministically by nodeId", () => {
     const a = { ts: 2000, count: 0, node: "alice" };
     const b = { ts: 2000, count: 0, node: "bob" };
 

@@ -88,7 +88,7 @@ export function lex(source: string): LexResult {
   let line = 1;
   let column = 1;
 
-  // Pile de profondeur d'accolades pour les interpolations "${ ... }"
+  // Stack tracking brace nesting depth inside "${ ... }" string interpolations
   const templateBraceDepths: number[] = [];
 
   const peek = (delta = 0): string => source[offset + delta] ?? "";
@@ -159,7 +159,7 @@ export function lex(source: string): LexResult {
     diagnostics.push({
       code: "E000",
       severity: "error",
-      message: "Chaîne de caractères non terminée (guillemet '\"' manquant).",
+      message: "Unterminated string literal (missing closing '\"').",
       span: makeSpan(startLine, startCol, startOffset)
     });
   };
@@ -167,13 +167,13 @@ export function lex(source: string): LexResult {
   while (offset < source.length) {
     const ch = peek();
 
-    // Espaces blancs
+    // Whitespace
     if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
       advance();
       continue;
     }
 
-    // Commentaires // et /* */
+    // Line and block comments
     if (ch === "/" && peek(1) === "/") {
       while (offset < source.length && peek() !== "\n") advance();
       continue;
@@ -198,7 +198,7 @@ export function lex(source: string): LexResult {
         diagnostics.push({
           code: "E000",
           severity: "error",
-          message: "Commentaire bloc '/*' non fermé.",
+          message: "Unterminated block comment '/*'.",
           span: makeSpan(sl, sc, so)
         });
       }
@@ -209,7 +209,7 @@ export function lex(source: string): LexResult {
     const startCol = column;
     const startOffset = offset;
 
-    // Fermeture d'interpolation "${ ... }"
+    // Closing brace of a "${ ... }" interpolation
     if (ch === "}" && templateBraceDepths.length > 0) {
       const top = templateBraceDepths[templateBraceDepths.length - 1]!;
       if (top === 0) {
@@ -231,14 +231,14 @@ export function lex(source: string): LexResult {
       continue;
     }
 
-    // Chaînes et templates
+    // Strings and interpolated templates
     if (ch === '"') {
       advance();
       scanStringContinuation(startLine, startCol, startOffset, false);
       continue;
     }
 
-    // Nombres
+    // Numbers
     if (isDigit(ch)) {
       let raw = "";
       while (isDigit(peek())) raw += advance();
@@ -250,7 +250,7 @@ export function lex(source: string): LexResult {
       continue;
     }
 
-    // Identifiants & mots-clés
+    // Identifiers and keywords
     if (isIdentStart(ch)) {
       let raw = "";
       while (isIdentPart(peek())) raw += advance();
@@ -259,7 +259,7 @@ export function lex(source: string): LexResult {
       continue;
     }
 
-    // Opérateurs à 2 caractères
+    // Two-character operators
     const two = ch + peek(1);
     const twoMap: Record<string, TokenKind> = {
       "->": "ARROW",
@@ -279,7 +279,7 @@ export function lex(source: string): LexResult {
       continue;
     }
 
-    // Opérateurs & ponctuation à 1 caractère
+    // Single-character operators and punctuation
     const oneMap: Record<string, TokenKind> = {
       "(": "LPAREN",
       ")": "RPAREN",
@@ -307,12 +307,12 @@ export function lex(source: string): LexResult {
       continue;
     }
 
-    // Caractère inattendu
+    // Unexpected character
     advance();
     diagnostics.push({
       code: "E000",
       severity: "error",
-      message: `Caractère inattendu '${ch}'.`,
+      message: `Unexpected character '${ch}'.`,
       span: makeSpan(startLine, startCol, startOffset)
     });
   }

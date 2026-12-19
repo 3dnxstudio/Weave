@@ -2,7 +2,7 @@ import type { CRDTNode, NodeId, PNCounterState } from "./types.js";
 
 /**
  * Positive-Negative Counter CRDT.
- * Supporte += et -= de façon commutative, associative et idempotente.
+ * Supports += and -= with full commutativity, associativity, and idempotence.
  */
 export class PNCounter implements CRDTNode<number, PNCounterState> {
   readonly kind = "pn-counter" as const;
@@ -37,8 +37,8 @@ export class PNCounter implements CRDTNode<number, PNCounterState> {
   }
 
   /**
-   * Ajoute un delta signé (positif ou négatif) pour `node`.
-   * Retourne un delta minimal contenant uniquement le compteur mis à jour pour ce pair.
+   * Adds a signed delta for `node`.
+   * Returns a minimal delta containing only the updated entry for this peer.
    */
   add(delta: number, node: NodeId): PNCounterState | null {
     if (delta === 0 || !Number.isFinite(delta)) return null;
@@ -70,7 +70,7 @@ export class PNCounter implements CRDTNode<number, PNCounterState> {
     return this.add(-Math.abs(by), node);
   }
 
-  /** Fusionne un état ou delta distant par max point-à-point. */
+  /** Merges a remote state or delta via pointwise max per node. */
   merge(remote: PNCounterState): boolean {
     let changed = false;
     for (const [node, remoteVal] of Object.entries(remote.pos)) {

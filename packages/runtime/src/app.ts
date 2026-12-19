@@ -16,7 +16,7 @@ function pickColor(seed: string): string {
   return PALETTE[Math.abs(h) % PALETTE.length]!;
 }
 
-/** Crée une instance d'application Weave complète (CRDT + local + présence + réactivité). */
+/** Creates a complete Weave application instance (CRDT + local + presence + reactivity). */
 export function createApp(options: CreateAppOptions): WeaveAppInstance {
   const nodeId = options.nodeId ?? `peer-${Math.random().toString(36).slice(2, 8)}`;
   const userName = options.userName ?? nodeId;
@@ -30,7 +30,7 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
   const notifyAll = (): void => {
     if (notifyScheduled) return;
     notifyScheduled = true;
-    // Exécution synchrone simple pour une réactivité déterministe (DOM + tests)
+    // Synchronous flush for deterministic reactivity across DOM and headless tests
     try {
       for (const fn of effects) {
         fn();

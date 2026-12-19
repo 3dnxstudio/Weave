@@ -54,17 +54,17 @@ function renderSchemaHtml(schema: AppSchema): string {
   }
   for (const [k, v] of Object.entries(schema.presence)) {
     cards.push(
-      `<div class="pg-schema-card"><div class="pg-schema-title">${escapeHtml(k)} <span class="pg-kind-badge presence">presence (30 Hz)</span></div><div style="color:#94a3b8">éphémère • ${escapeHtml(JSON.stringify(v))}</div></div>`
+      `<div class="pg-schema-card"><div class="pg-schema-title">${escapeHtml(k)} <span class="pg-kind-badge presence">presence (30 Hz)</span></div><div style="color:#94a3b8">ephemeral • ${escapeHtml(JSON.stringify(v))}</div></div>`
     );
   }
   for (const [k, v] of Object.entries(schema.local)) {
     cards.push(
-      `<div class="pg-schema-card"><div class="pg-schema-title">${escapeHtml(k)} <span class="pg-kind-badge local">local (privé)</span></div><div style="color:#94a3b8">jamais synchronisé • ${escapeHtml(JSON.stringify(v))}</div></div>`
+      `<div class="pg-schema-card"><div class="pg-schema-title">${escapeHtml(k)} <span class="pg-kind-badge local">local (private)</span></div><div style="color:#94a3b8">never synced • ${escapeHtml(JSON.stringify(v))}</div></div>`
     );
   }
   return cards.length > 0
     ? `<div class="pg-schema-grid">${cards.join("")}</div>`
-    : `<div style="color:#94a3b8">Aucune variable d'état déclarée.</div>`;
+    : `<div style="color:#94a3b8">No state variables declared.</div>`;
 }
 
 function escapeHtml(text: string): string {
@@ -83,8 +83,8 @@ function bootStandaloneTab(root: HTMLElement): void {
   root.innerHTML = `
     <div class="pg-standalone">
       <div class="pg-standalone-bar">
-        <div><strong>Weave (.wv)</strong> — Onglet autonome synchronisé via <code>BroadcastChannel</code> (pair <strong>Tab-${peerSuffix}</strong>)</div>
-        <button class="pg-btn" id="open-another">+ Ouvrir un autre onglet</button>
+        <div><strong>Weave (.wv)</strong> — Standalone tab synced over <code>BroadcastChannel</code> (peer <strong>Tab-${peerSuffix}</strong>)</div>
+        <button class="pg-btn" id="open-another">+ Open another tab</button>
       </div>
       <div class="pg-standalone-mount" id="standalone-mount"></div>
     </div>
@@ -105,7 +105,7 @@ function bootStandaloneTab(root: HTMLElement): void {
   const transport = new BroadcastChannelTransport();
   loaded.module.mount(mountEl, {
     nodeId: `tab-${peerSuffix.toLowerCase()}`,
-    userName: `Onglet ${peerSuffix}`,
+    userName: `Tab ${peerSuffix}`,
     transport
   });
 }
@@ -128,30 +128,30 @@ function bootSplitPlayground(root: HTMLElement): void {
       <header class="pg-topbar">
         <div class="pg-brand">
           <span class="pg-logo">Weave <span class="pg-logo-ext">.wv</span></span>
-          <span class="pg-compile-pill" id="compile-pill">Prêt</span>
+          <span class="pg-compile-pill" id="compile-pill">Ready</span>
         </div>
 
         <div class="pg-templates" id="template-bar"></div>
 
         <div class="pg-chaos">
           <label>
-            Latence : <strong id="latency-label">0 ms</strong>
+            Latency: <strong id="latency-label">0 ms</strong>
             <input type="range" id="latency-slider" min="0" max="2000" step="50" value="0" />
           </label>
           <label>
             <input type="checkbox" id="reorder-toggle" />
-            Désordre
+            Reorder
           </label>
           <button class="pg-btn" id="toggle-charlie">+ Charlie</button>
-          <button class="pg-btn" id="reset-btn">Reset état</button>
-          <button class="pg-btn" id="standalone-btn">Vrai onglet ↗</button>
+          <button class="pg-btn" id="reset-btn">Reset state</button>
+          <button class="pg-btn" id="standalone-btn">Real tab ↗</button>
         </div>
       </header>
 
       <main class="pg-main">
         <section class="pg-editor-pane">
           <div class="pg-pane-header">
-            <span>Code source Weave (.wv)</span>
+            <span>Weave Source (.wv)</span>
             <span id="editor-meta"></span>
           </div>
           <div class="pg-editor-wrap">
@@ -163,8 +163,8 @@ function bootSplitPlayground(root: HTMLElement): void {
 
         <section class="pg-clients-pane">
           <div class="pg-pane-header">
-            <span>Clients synchronisés en direct (VirtualNetwork)</span>
-            <span>Cliquez « En ligne » sur un client pour tester le mode avion</span>
+            <span>Live Synced Clients (VirtualNetwork)</span>
+            <span>Click "Online" on any client to toggle Airplane Mode</span>
           </div>
           <div class="pg-clients-grid" id="clients-grid"></div>
         </section>
@@ -173,16 +173,16 @@ function bootSplitPlayground(root: HTMLElement): void {
       <footer class="pg-inspector" id="inspector">
         <div class="pg-inspector-bar">
           <div class="pg-tabs">
-            <button class="pg-tab is-active" data-tab="deltas">Deltas réseau (<span id="pkt-count">0</span>)</button>
-            <button class="pg-tab" data-tab="schema">Schéma CRDT inféré</button>
-            <button class="pg-tab" data-tab="js">JS généré &amp; Diagnostics</button>
+            <button class="pg-tab is-active" data-tab="deltas">Network Deltas (<span id="pkt-count">0</span>)</button>
+            <button class="pg-tab" data-tab="schema">Inferred CRDT Schema</button>
+            <button class="pg-tab" data-tab="js">Generated JS &amp; Diagnostics</button>
           </div>
           <div class="pg-chaos">
             <label id="presence-filter-wrap">
               <input type="checkbox" id="hide-presence" checked />
-              Masquer PRESENCE
+              Hide PRESENCE
             </label>
-            <button class="pg-btn" id="clear-logs">Vider</button>
+            <button class="pg-btn" id="clear-logs">Clear</button>
             <button class="pg-btn" id="toggle-inspector">▾</button>
           </div>
         </div>
@@ -215,7 +215,7 @@ function bootSplitPlayground(root: HTMLElement): void {
   const updateGutter = () => {
     const lineCount = editor.value.split("\n").length;
     gutter.innerHTML = Array.from({ length: lineCount }, (_, i) => String(i + 1)).join("<br/>");
-    editorMeta.textContent = `${lineCount} lignes`;
+    editorMeta.textContent = `${lineCount} lines`;
   };
 
   const renderTemplates = () => {
@@ -247,7 +247,7 @@ function bootSplitPlayground(root: HTMLElement): void {
 
     if (activeTab === "deltas") {
       if (visibleLogs.length === 0) {
-        inspectorBody.innerHTML = `<div style="color:#94a3b8">Interagissez dans Alice ou Bob (ou coupez puis reconnectez le réseau) pour observer les paquets CRDT en direct.</div>`;
+        inspectorBody.innerHTML = `<div style="color:#94a3b8">Interact with Alice or Bob (or toggle Airplane Mode off and on) to watch live CRDT delta packets here.</div>`;
         return;
       }
       inspectorBody.innerHTML = visibleLogs
@@ -260,7 +260,7 @@ function bootSplitPlayground(root: HTMLElement): void {
             <span><strong>${escapeHtml(p.from)}</strong> → <strong>${escapeHtml(p.to)}</strong></span>
             <span><span class="pg-pkt-tag ${p.type}">${p.type}</span></span>
             <span>${escapeHtml(p.summary)}${p.delayMs > 0 ? ` <span style="color:#f59e0b">(+${p.delayMs} ms)</span>` : ""}</span>
-            <span style="text-align:right;color:#94a3b8">${p.bytes} o</span>
+            <span style="text-align:right;color:#94a3b8">${p.bytes} B</span>
           </div>`
         )
         .join("");
@@ -317,12 +317,12 @@ function bootSplitPlayground(root: HTMLElement): void {
     compilePill.className = "pg-compile-pill";
     if (!result.compileResult.ok || result.runtimeError) {
       compilePill.classList.add("has-error");
-      compilePill.textContent = `✕ ${errors.length || 1} erreur${errors.length > 1 ? "s" : ""}`;
+      compilePill.textContent = `✕ ${errors.length || 1} error${errors.length === 1 ? "" : "s"}`;
     } else if (warnings.length > 0) {
       compilePill.classList.add("has-warn");
-      compilePill.textContent = `⚠ Compilé en ${result.compileMs} ms (${warnings.length} avert.)`;
+      compilePill.textContent = `⚠ Compiled in ${result.compileMs} ms (${warnings.length} warn)`;
     } else {
-      compilePill.textContent = `✓ Compilé en ${result.compileMs} ms`;
+      compilePill.textContent = `✓ Compiled in ${result.compileMs} ms`;
     }
 
     const formattedDiags = formatDiagnostics(currentSource, result.compileResult.diagnostics, `${activeTemplateId}.wv`);
@@ -330,7 +330,7 @@ function bootSplitPlayground(root: HTMLElement): void {
     if (!result.compileResult.ok) {
       diagBanner.textContent = formattedDiags;
     } else if (result.runtimeError) {
-      diagBanner.textContent = `Erreur runtime : ${result.runtimeError}`;
+      diagBanner.textContent = `Runtime error: ${result.runtimeError}`;
     } else if (warnings.length > 0) {
       diagBanner.classList.add("is-warning");
       diagBanner.textContent = formattedDiags;
@@ -343,8 +343,8 @@ function bootSplitPlayground(root: HTMLElement): void {
     if (!result.module) {
       clientsGrid.innerHTML = `
         <div style="padding:24px;color:#fca5a5;font-family:var(--mono);font-size:0.86rem;line-height:1.5">
-          <div style="font-weight:700;margin-bottom:8px;color:#ffffff">Compilation bloquée par l'analyseur statique Weave</div>
-          Corrigez les diagnostics ci-contre pour relancer la synchronisation en direct.
+          <div style="font-weight:700;margin-bottom:8px;color:#ffffff">Compilation blocked by Weave static analyzer</div>
+          Fix the diagnostics in the editor to resume live synchronization.
         </div>`;
       renderInspector();
       return;
@@ -364,7 +364,7 @@ function bootSplitPlayground(root: HTMLElement): void {
 
       const offlineBtn = document.createElement("button");
       offlineBtn.className = "pg-offline-btn";
-      offlineBtn.textContent = "● En ligne";
+      offlineBtn.textContent = "● Online";
 
       bar.append(idEl, offlineBtn);
 
@@ -389,7 +389,7 @@ function bootSplitPlayground(root: HTMLElement): void {
         mounted.app.setOnline(online);
         frame.classList.toggle("is-offline", !online);
         offlineBtn.classList.toggle("is-offline", !online);
-        offlineBtn.textContent = online ? "● En ligne" : "✈ Mode avion (hors-ligne)";
+        offlineBtn.textContent = online ? "● Online" : "✈ Airplane Mode (offline)";
       };
 
       offlineBtn.addEventListener("click", () => setOnline(!online));
@@ -404,7 +404,7 @@ function bootSplitPlayground(root: HTMLElement): void {
     renderInspector();
   };
 
-  // --- Événements UI ---
+  // --- UI event wiring ---
   editor.value = currentSource;
   updateGutter();
 

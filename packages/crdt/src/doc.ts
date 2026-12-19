@@ -16,15 +16,15 @@ export interface WeaveDocOptions {
   room: string;
   schema: Record<string, CRDTFieldSchema>;
   transport?: SyncTransport;
-  /** Horloge physique injectable (permet de simuler des dérives d'horloge en test). */
+  /** Injectable physical clock (useful for simulating clock skew in tests). */
   now?: () => number;
 }
 
 export type DocListener = (source: "local" | "remote") => void;
 
 /**
- * Document partagé Weave : orchestre la CRDTMap racine, l'horloge HLC,
- * l'émission de deltas et la resynchronisation anti-entropie sur un SyncTransport.
+ * Shared Weave document: coordinates the root CRDTMap, Hybrid Logical Clock,
+ * minimal delta emission, and 1-RTT bidirectional anti-entropy over a SyncTransport.
  */
 export class WeaveDoc {
   readonly nodeId: NodeId;
@@ -49,7 +49,7 @@ export class WeaveDoc {
     }
   }
 
-  /** Attache (ou remplace) le transport réseau et lance une demande de synchro. */
+  /** Attaches (or replaces) the network transport and initiates a sync handshake. */
   attachTransport(transport: SyncTransport): void {
     this.detachTransport();
     this.transport = transport;
@@ -84,7 +84,7 @@ export class WeaveDoc {
     return this.root.state();
   }
 
-  /** Déclenche une synchronisation anti-entropie bidirectionnelle (ex. au retour en ligne). */
+  /** Triggers 1-RTT bidirectional anti-entropy sync (e.g. when coming back online). */
   requestSync(): void {
     if (!this.transport) return;
     const hlc = this.tick();
@@ -97,7 +97,7 @@ export class WeaveDoc {
     });
   }
 
-  /** Écrit un champ racine LWW. */
+  /** Writes a root LWW field. */
   set(field: string, value: unknown): boolean {
     const hlc = this.tick();
     const delta = this.root.setField(field, value, hlc);
@@ -106,7 +106,7 @@ export class WeaveDoc {
     return true;
   }
 
-  /** Incrémente/décrémente un champ racine PN-Counter. */
+  /** Increments or decrements a root PN-Counter field. */
   add(field: string, amount: number): boolean {
     const hlc = this.tick();
     const delta = this.root.addField(field, amount, this.nodeId);
@@ -115,7 +115,7 @@ export class WeaveDoc {
     return true;
   }
 
-  /** Ajoute un élément en fin d'une ORList racine et retourne son identifiant stable. */
+  /** Appends an item to a root ORList and returns its stable ID. */
   listPush<T>(field: string, item: T): string {
     const list = this.getList<T>(field);
     const hlc = this.tick();
@@ -124,7 +124,7 @@ export class WeaveDoc {
     return id;
   }
 
-  /** Insère un élément à un index donné d'une ORList racine. */
+  /** Inserts an item at the specified index of a root ORList. */
   listInsert<T>(field: string, index: number, item: T): string {
     const list = this.getList<T>(field);
     const hlc = this.tick();
@@ -133,7 +133,7 @@ export class WeaveDoc {
     return id;
   }
 
-  /** Supprime un élément d'une ORList racine par son `itemId`. */
+  /** Removes an item from a root ORList by its `itemId`. */
   listRemove(field: string, itemId: string): boolean {
     const list = this.getList(field);
     const hlc = this.tick();
@@ -143,7 +143,7 @@ export class WeaveDoc {
     return true;
   }
 
-  /** Modifie un champ LWW d'un objet contenu dans une ORList racine. */
+  /** Updates an LWW field on an object item inside a root ORList. */
   listSetItemField(field: string, itemId: string, itemField: string, value: unknown): boolean {
     const list = this.getList(field);
     const itemNode = list.getEntryNode(itemId);
@@ -160,7 +160,7 @@ export class WeaveDoc {
     return true;
   }
 
-  /** Incrémente/décrémente un champ PN-Counter d'un objet contenu dans une ORList racine. */
+  /** Increments or decrements a PN-Counter field on an object item inside a root ORList. */
   listAddItemField(field: string, itemId: string, itemField: string, amount: number): boolean {
     const list = this.getList(field);
     const itemNode = list.getEntryNode(itemId);
@@ -177,7 +177,7 @@ export class WeaveDoc {
     return true;
   }
 
-  /** Fusionne un état ou un delta distant directement dans le document. */
+  /** Merges a remote state snapshot or delta directly into the document. */
   mergeState(remote: CRDTMapState): boolean {
     const changed = this.root.merge(remote);
     if (changed) {
@@ -189,7 +189,7 @@ export class WeaveDoc {
   getList<T = unknown>(field: string): ORList<T> {
     const node = this.root.get(field);
     if (!(node instanceof ORList)) {
-      throw new Error(`Le champ '${field}' n'est pas une ORList (kind='${node.kind}')`);
+      throw new Error(`Field '${field}' is not an ORList (kind='${node.kind}')`);
     }
     return node as ORList<T>;
   }

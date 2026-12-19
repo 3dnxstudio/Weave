@@ -1,0 +1,91 @@
+# 03 — CRDT, Synchronization, and Network Model
+
+## 1. Strong Eventual Consistency (SEC)
+
+Every `shared` structure in Weave is a **Delta-State CRDT** whose merge function `merge(A, B)` is mathematically guaranteed to be:
+
+1. **Commutative:** `merge(A, B) == merge(B, A)` — packet arrival order never matters.
+2. **Associative:** `merge(merge(A, B), C) == merge(A, merge(B, C))` — network topology (mesh, star, relay, multi-tab) never matters.
+3. **Idempotent:** `merge(A, A) == A` — duplicate packets never corrupt state (e.g., retransmitting a `+1` delta still counts once).
+
+This property is verified continuously by `packages/crdt/tests/convergence.fuzz.test.ts` across **1,000 randomized chaotic scenarios** (3–5 peers, ±60 s physical clock drift, Airplane Mode disconnects, packet reordering, duplication, and packet loss).
+
+## 2. Hybrid Logical Clock (HLC)
+
+Device wall clocks (`Date.now()`) can drift by tens of seconds. `packages/crdt/src/hlc.ts` implements a strict **Hybrid Logical Clock**:
+
+```ts
+export interface HLC {
+  ts: number;     // Max observed physical timestamp (ms)
+  count: number;  // Logical counter when physical ms ties
+  node: NodeId;   // Unique peer ID for deterministic tie-breaking
+}
+```
+
+- **Strict total order (`compareHLC`)**: compares `ts`, then `count`, then `node` lexicographically. Concurrent events never tie, so every peer resolves conflicts identically without coordination.
+- **Zero sentinel (`ZERO_HLC`)**: `{ ts: 0, count: 0, node: "" }` initializes default LWW fields so out-of-order partial deltas always merge cleanly.
+- **Sortable key formatting (`formatHLC`)**: formats `HLC` into fixed-width lexicographical IDs (`000000000010060-000000-alice`) used as immutable item IDs.
+
+## 3. Four Inferred CRDT Primitives
+
+| Primitive | File | Inferred For | State Representation | Merge Rule |
+|---|---|---|---|---|
+| **`LWWRegister<T>`** | `lww.ts` | Scalars mutated via `=` | `{ kind: "lww", value, clock }` | Keep entry with greater `compareHLC(clock)` |
+| **`PNCounter`** | `pn-counter.ts` | Numbers mutated via `+=`/`-=` (or `@counter`) | `{ kind: "pn-counter", initial, pos, neg }` | Pointwise `Math.max` per `nodeId` in `pos` and `neg`; value is `initial + sum(pos) - sum(neg)` |
+| **`CRDTMap`** | `crdt-map.ts` | Structured objects (`{ text, votes, done }`) | `{ kind: "crdt-map", fields }` | Recursive field-by-field merge (sibling edits never overwrite each other) |
+| **`ORList<T>`** | `or-list.ts` | Arrays (`push`, `insert`, `remove`) | `{ kind: "or-list", entries }` keyed by `itemId` | Recursive item merge + monotonic **Remove-Wins** tombstones (`deleted \|\| remote.deleted`) |
+
+### Base-62 Fractional Order Keys (`order-key.ts`)
+`ORList` assigns every inserted item a base-62 ASCII-ordered fractional `orderKey` strictly between its left and right neighbors (`generateOrderKey(before, after, itemId)`), suffixed with a 3-character deterministic FNV-1a tie-breaker (never ending in `'0'`). This enables:
+- Arbitrary `push` and `insert(index, item)` without reindexing the list.
+- Deterministic, identical ordering even when two offline peers insert at the exact same index.
+- Out-of-order delta resilience: if a vote delta arrives *before* the item's creation delta, `ORList.merge` instantiates the entry from the item schema (`ZERO_HLC` defaults) and converges cleanly once the creation delta arrives.
+
+## 4. Wire Protocol (`WeaveDoc` — 1-RTT Bidirectional Anti-Entropy)
+
+Defined in `packages/crdt/src/types.ts` and implemented in `packages/crdt/src/doc.ts`:
+
+```ts
+export type WireMessage =
+  | { type: "DELTA"; room: string; from: NodeId; hlc: HLC; patch: CRDTMapState }
+  | { type: "SYNC_REQ"; room: string; from: NodeId; hlc: HLC; state: CRDTMapState }
+  | { type: "SYNC_RES"; room: string; from: NodeId; to: NodeId; hlc: HLC; state: CRDTMapState }
+  | { type: "PRESENCE"; room: string; from: NodeId; data: Record<string, unknown>; ttlMs: number }
+  | { type: "PRESENCE_BYE"; room: string; from: NodeId };
+```
+
+- **Normal online operation:** every local mutation emits a minimal `DELTA` patch containing only the modified path.
+- **Reconnect / Join (1-RTT bidirectional sync):** calling `requestSync()` sends `SYNC_REQ` carrying the peer's current state. Every online peer immediately merges that state (pulling the reconnecting peer's offline changes in 0 extra hops) and replies with `SYNC_RES` carrying its own state. Both sides converge in **one round-trip**.
+
+### Ephemeral Presence Protocol (`PresenceManager`)
+- **Throttled broadcast:** max ~30 Hz (`33 ms` default) to prevent flooding on mouse moves.
+- **Heartbeat & TTL:** periodic heartbeat every `2 s`; peers silent for `6 s` are automatically pruned.
+- **Clean disconnect:** `destroy()` emits `PRESENCE_BYE` so remote cursors disappear immediately.
+
+## 5. Pluggable Transport Layer
+
+`WeaveDoc` and `PresenceManager` depend only on a 4-method `SyncTransport` interface:
+
+```ts
+export interface SyncTransport {
+  connect(room: string, nodeId: NodeId): void;
+  send(message: WireMessage): void;
+  onMessage(handler: (message: WireMessage) => void): () => void;
+  disconnect(): void;
+}
+```
+
+| Transport | Status | Use Case |
+|---|---|---|
+| `VirtualNetwork` (`@weave/crdt`) | **Implemented (M0)** | Deterministic unit tests & 1,000-scenario chaos fuzzing |
+| `PlaygroundNetwork` (`@weave/playground`) | **Implemented (M2)** | Live browser split-screen with latency slider, jitter, Airplane Mode & byte logs |
+| `BroadcastChannelTransport` (`@weave/runtime`) | **Implemented (M1)** | Zero-server synchronization across real browser tabs on the same origin |
+| `WebSocketRelayTransport` (`@weave/runtime`) | **Planned (M3-A2)** | Cross-device collaboration (PC ↔ phone) via schema-blind `@weave/relay` |
+| `WebRTCTransport` | **Later** | True browser-to-browser P2P after initial signaling |
+
+## 6. Honest Limits & Security Boundaries
+
+Weave is explicit about where CRDTs are **not** the right tool:
+- **Strict global invariants** (bank balances, single-seat ticketing, globally unique usernames): CRDTs provide eventual consistency, not linearizable transactions. Those domains require an authoritative backend.
+- **Untrusted write authorization:** in a pure client-to-client room, a malicious client could craft arbitrary deltas. Production deployments should use signed room tokens and optional E2E encryption keys carried in the URL fragment (`#key=...`).
+- **Large collaborative rich-text documents:** V0 uses `LWWRegister` for `input`/`textarea` bindings (ideal for titles, sticky notes, and forms). Character-level `@text` CRDT (RGA/YATA) is deferred to V1.

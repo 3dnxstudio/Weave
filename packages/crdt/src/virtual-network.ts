@@ -6,7 +6,7 @@ export interface InFlightPacket {
 }
 
 export interface VirtualNetworkOptions {
-  /** Si true, les paquets sont livrés immédiatement (pratique hors chaos). Par défaut false (file contrôlée). */
+  /** If true, packets are delivered immediately instead of queued for manual chaos control. */
   immediate?: boolean;
   onPacket?: (packet: InFlightPacket) => void;
 }
@@ -22,8 +22,8 @@ function cloneWireMessage(message: WireMessage): WireMessage {
 }
 
 /**
- * Réseau virtuel en mémoire permettant de simuler coupures, réordonnancement,
- * duplication et perte de paquets. Utilisé par le fuzzer J0 et le Playground J2.
+ * In-memory deterministic network simulator supporting per-peer disconnects,
+ * packet reordering, duplication, and packet loss. Used by tests and the M0 fuzzer.
  */
 export class VirtualNetwork {
   private readonly peers = new Map<NodeId, PeerSlot>();
@@ -40,7 +40,7 @@ export class VirtualNetwork {
     return new VirtualBusTransport(this, nodeId);
   }
 
-  /** Coupe ou rétablit la connexion réseau d'un pair spécifique. */
+  /** Cuts or restores network connectivity for a single peer. */
   setOnline(nodeId: NodeId, online: boolean): void {
     const slot = this.peers.get(nodeId);
     if (slot) {
@@ -56,7 +56,7 @@ export class VirtualNetwork {
     return this.queue.length;
   }
 
-  /** Livre le premier paquet de la file (ignore si le destinataire est hors-ligne). */
+  /** Delivers the first queued packet (dropped if the recipient is offline). */
   deliverNext(): boolean {
     const packet = this.queue.shift();
     if (!packet) return false;
@@ -64,7 +64,7 @@ export class VirtualNetwork {
     return true;
   }
 
-  /** Livre un paquet aléatoire de la file (simule un réseau qui réordonne les paquets). */
+  /** Delivers a random queued packet (simulates out-of-order network delivery). */
   deliverRandom(rng: () => number): boolean {
     if (this.queue.length === 0) return false;
     const idx = Math.floor(rng() * this.queue.length);
@@ -74,7 +74,7 @@ export class VirtualNetwork {
     return true;
   }
 
-  /** Duplique un paquet en vol (simule les retransmissions réseau). */
+  /** Duplicates an in-flight packet (simulates network retransmissions). */
   duplicateRandom(rng: () => number): boolean {
     if (this.queue.length === 0) return false;
     const idx = Math.floor(rng() * this.queue.length);
@@ -87,7 +87,7 @@ export class VirtualNetwork {
     return true;
   }
 
-  /** Supprime un paquet en vol (simule une perte de paquet). */
+  /** Drops an in-flight packet (simulates packet loss). */
   dropRandom(rng: () => number): boolean {
     if (this.queue.length === 0) return false;
     const idx = Math.floor(rng() * this.queue.length);
@@ -95,7 +95,7 @@ export class VirtualNetwork {
     return true;
   }
 
-  /** Vide toute la file en livrant tous les paquets en attente. */
+  /** Drains the entire queue, delivering all pending packets. */
   deliverAll(): number {
     let delivered = 0;
     while (this.queue.length > 0) {
@@ -126,7 +126,7 @@ export class VirtualNetwork {
   enqueue(from: NodeId, message: WireMessage): void {
     const sender = this.peers.get(from);
     if (!sender || !sender.online) {
-      // Hors-ligne : le paquet ne quitte jamais la machine
+      // Offline: packets never leave the device
       return;
     }
 

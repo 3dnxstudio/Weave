@@ -15,14 +15,14 @@ export interface SymbolInfo {
   kind: ScopeKind | "computed" | "action";
   annotation?: CRDTAnnotation;
   span: SourceSpan;
-  /** Pour un `computed` qui filtre/trie une liste `shared`, nom de la liste source. */
+  /** For a `computed` expression deriving from a `shared` list (e.g. `notes.filter(...)`). */
   sourceSharedList?: string;
 }
 
 export interface AnalysisResult {
   schema: AppSchema;
   symbols: Map<string, SymbolInfo>;
-  /** Associe chaque nœud `For` à la liste partagée source (ou `"peers"`). */
+  /** Maps each `For` view node to its backing source (`shared` list, `peers`, or `local`). */
   forProvenance: Map<ViewNode, { kind: "shared-list"; listName: string } | { kind: "peers" } | { kind: "local" }>;
   diagnostics: Diagnostic[];
 }
@@ -88,14 +88,14 @@ export function analyze(program: ProgramNode): AnalysisResult {
     { kind: "shared-list"; listName: string } | { kind: "peers" } | { kind: "local" }
   >();
 
-  // 1. Enregistrement de tous les symboles racine
+  // 1. Register top-level declarations
   const stateDecls = new Map<string, StateDeclNode>();
   for (const st of program.states) {
     if (symbols.has(st.name)) {
       diagnostics.push({
         code: "E004",
         severity: "error",
-        message: `La variable '${st.name}' est déjà déclarée.`,
+        message: `Variable '${st.name}' is already declared.`,
         span: st.span
       });
       continue;
@@ -116,7 +116,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
     symbols.set(act.name, { name: act.name, kind: "action", span: act.span });
   }
 
-  // Provenance des computed qui dérivent d'une liste shared (ex: notes.filter(...))
+  // Trace list provenance through computed filters/sorts (e.g., notes.filter(...))
   const resolveListOrigin = (expr: ExprNode): string | undefined => {
     if (expr.kind === "Ident") {
       const sym = symbols.get(expr.name);
@@ -145,7 +145,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
     }
   }
 
-  // Suivi des lectures et mutations pour inférence CRDT + avertissements
+  // Track reads and mutations for CRDT inference and static warnings
   const readShared = new Set<string>();
   const rootMutations = new Map<string, MutationRecord>();
   const listItemFields = new Map<string, Map<string, ListItemFieldInfo>>();
@@ -216,7 +216,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
           diagnostics.push({
             code: "E004",
             severity: "error",
-            message: `Variable ou symbole introuvable : '${expr.name}'.`,
+            message: `Unknown variable or symbol '${expr.name}'.`,
             span: expr.span
           });
           return;
@@ -258,27 +258,27 @@ export function analyze(program: ProgramNode): AnalysisResult {
       }
 
       case "Call": {
-        // E005 : appels non déterministes interdits dans computed
+        // E005: forbid non-deterministic calls inside computed expressions
         if (inComputed) {
           if (expr.callee.kind === "Ident" && NON_DETERMINISTIC.has(expr.callee.name)) {
             diagnostics.push({
               code: "E005",
               severity: "error",
-              message: `Un bloc 'computed' doit être pur et déterministe : appel à '${expr.callee.name}()' interdit.`,
-              hint: "Calculez cette valeur dans une action et stockez-la dans un état.",
+              message: `'computed' expressions must be pure and deterministic: calling '${expr.callee.name}()' is forbidden.`,
+              hint: "Compute this value inside an action and store it in state instead.",
               span: expr.span
             });
           } else if (expr.callee.kind === "Member" && NON_DETERMINISTIC.has(expr.callee.property)) {
             diagnostics.push({
               code: "E005",
               severity: "error",
-              message: `Un bloc 'computed' doit être pur et déterministe : appel à '.${expr.callee.property}()' interdit.`,
+              message: `'computed' expressions must be pure and deterministic: calling '.${expr.callee.property}()' is forbidden.`,
               span: expr.span
             });
           }
         }
 
-        // Détection des push/insert sur une liste shared pour inférer le schéma des items
+        // Inspect push/insert object literals on shared lists to infer item field schemas
         if (expr.callee.kind === "Member" && expr.callee.object.kind === "Ident") {
           const targetName = expr.callee.object.name;
           const method = expr.callee.property;
@@ -313,19 +313,19 @@ export function analyze(program: ProgramNode): AnalysisResult {
 
     const scoped = lookupLocalScope(scopes, rootName);
 
-    // E001 : interdiction stricte de muter `peers`, un élément de `peers`, `me` ou `network`
+    // E001: peers, peer loop items, me, and network are strictly read-only
     if (rootName === "peers" || rootName === "me" || rootName === "network" || scoped?.kind === "peer-item") {
       diagnostics.push({
         code: "E001",
         severity: "error",
-        message: `Impossible de muter '${rootName}' : les états '${scoped?.kind === "peer-item" ? "peers" : rootName}' sont en lecture seule.`,
-        hint: "Déclarez votre propre variable 'presence' ou 'shared' pour modifier un état.",
+        message: `Cannot mutate '${rootName}': '${scoped?.kind === "peer-item" ? "peers" : rootName}' state is read-only.`,
+        hint: "Declare your own 'presence' or 'shared' variable to modify state.",
         span
       });
       return;
     }
 
-    // Mutation d'un champ d'item dans une liste partagée (ex: note.votes += 1)
+    // Mutation of a field on a shared list item (e.g. note.votes += 1)
     if (scoped?.kind === "shared-list-item" && scoped.listName) {
       if (target.kind === "Member" && target.object.kind === "Ident") {
         const info = getListFieldInfo(scoped.listName, target.property);
@@ -335,8 +335,8 @@ export function analyze(program: ProgramNode): AnalysisResult {
         diagnostics.push({
           code: "W002",
           severity: "warning",
-          message: `Mutation de la liste partagée '${scoped.listName}' dans un événement haute fréquence ('on move').`,
-          hint: "Utilisez 'presence' au lieu de 'shared' pour les curseurs ou mouvements à 60 Hz.",
+          message: `Mutating shared list '${scoped.listName}' inside a high-frequency 'on move' handler.`,
+          hint: "Use 'presence' instead of 'shared' for 60 Hz pointer or cursor updates.",
           span
         });
       }
@@ -348,7 +348,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
       diagnostics.push({
         code: "E004",
         severity: "error",
-        message: `Variable introuvable : '${rootName}'.`,
+        message: `Unknown variable '${rootName}'.`,
         span
       });
       return;
@@ -360,8 +360,8 @@ export function analyze(program: ProgramNode): AnalysisResult {
         diagnostics.push({
           code: "W002",
           severity: "warning",
-          message: `Mutation de la variable partagée '${rootName}' dans 'on move' (60 Hz).`,
-          hint: "Utilisez 'presence' au lieu de 'shared' pour éviter de saturer l'historique CRDT.",
+          message: `Mutating shared variable '${rootName}' inside 'on move' (60 Hz).`,
+          hint: "Use 'presence' instead of 'shared' to avoid flooding the CRDT history.",
           span
         });
       }
@@ -387,7 +387,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
     }
   };
 
-  // 2. Analyse des initialisateurs d'état, computeds, actions
+  // 2. Analyze state initializers, computeds, and actions
   for (const st of program.states) {
     checkExpr(st.init, [], false);
   }
@@ -401,7 +401,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
     checkStmts(act.body, [paramScope], false);
   }
 
-  // 3. Analyse de la view
+  // 3. Analyze the view tree
   const checkViewNodes = (nodes: ViewNode[], scopes: Map<string, ScopeEntry>[]): void => {
     for (const node of nodes) {
       if (node.kind === "For") {
@@ -456,7 +456,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
     checkViewNodes(program.view.children, []);
   }
 
-  // 4. Inférence du schéma CRDT + détection E002 & W001
+  // 4. Infer CRDT schema and emit E002 & W001 diagnostics
   const sharedSchema: Record<string, CRDTFieldSchema> = {};
   const localSchema: Record<string, unknown> = {};
   const presenceSchema: Record<string, unknown> = {};
@@ -474,9 +474,8 @@ export function analyze(program: ProgramNode): AnalysisResult {
       continue;
     }
 
-    // W001 : shared jamais lue
+    // W001: unused shared variable
     if (!readShared.has(st.name)) {
-      // Vérifie aussi si elle est lue indirectement via un computed utilisé dans la view
       const usedViaComputed = program.computeds.some(
         (c) => symbols.get(c.name)?.sourceSharedList === st.name
       );
@@ -484,14 +483,14 @@ export function analyze(program: ProgramNode): AnalysisResult {
         diagnostics.push({
           code: "W001",
           severity: "warning",
-          message: `La variable partagée '${st.name}' est synchronisée sur le réseau mais jamais lue.`,
-          hint: "Affichez-la dans la 'view' ou supprimez-la si elle est inutile.",
+          message: `Shared variable '${st.name}' is synced over the network but never read.`,
+          hint: "Display it in 'view' or remove it if unused.",
           span: st.span
         });
       }
     }
 
-    // Liste partagée -> ORList
+    // Shared array -> ORList
     if (st.init.kind === "Array") {
       const fieldsMap = listItemFields.get(st.name);
       if (fieldsMap && fieldsMap.size > 0) {
@@ -501,8 +500,8 @@ export function analyze(program: ProgramNode): AnalysisResult {
             diagnostics.push({
               code: "E002",
               severity: "error",
-              message: `Conflit d'inférence CRDT sur '${st.name}[].${fName}' : '=' et '+='/'-=' sont mélangés.`,
-              hint: "Utilisez uniquement '+='/'-=' pour un compteur distribué, ou '=' pour un registre LWW.",
+              message: `Conflicting CRDT inference on '${st.name}[].${fName}': '=' and '+='/'-=' are mixed.`,
+              hint: "Use only '+='/'-=' for a distributed counter, or '=' for an LWW register.",
               span: fInfo.mutations.assignSpan ?? st.span
             });
           }
@@ -528,7 +527,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
       continue;
     }
 
-    // Objet partagé -> CRDTMap
+    // Shared object -> CRDTMap
     if (st.init.kind === "Object") {
       const fields: Record<string, CRDTFieldSchema> = {};
       for (const prop of st.init.properties) {
@@ -538,14 +537,14 @@ export function analyze(program: ProgramNode): AnalysisResult {
       continue;
     }
 
-    // Scalaire partagé -> PN-Counter ou LWW-Register
+    // Shared scalar -> PN-Counter or LWW-Register
     const mut = getRootMut(st.name);
     if (mut.hasAssign && mut.hasAddSub && !st.annotation) {
       diagnostics.push({
         code: "E002",
         severity: "error",
-        message: `Conflit d'inférence CRDT sur la variable partagée '${st.name}' : '=' et '+='/'-=' sont mélangés.`,
-        hint: "Ajoutez '@lww' pour un écrasement simple ou '@counter' si vous souhaitez un compteur commutatif.",
+        message: `Conflicting CRDT inference on shared variable '${st.name}': '=' and '+='/'-=' are mixed.`,
+        hint: "Add '@lww' for Last-Write-Wins overwrites or '@counter' for a commutative counter.",
         span: mut.assignSpan ?? st.span
       });
     }

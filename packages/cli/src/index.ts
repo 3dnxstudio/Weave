@@ -14,8 +14,8 @@ export function checkSource(source: string, fileName = "app.wv"): { ok: boolean;
     .join("\n");
 
   const lines = [
-    `✓ ${fileName} compilé avec succès.`,
-    sharedSummary ? `Schéma CRDT inféré :\n${sharedSummary}` : "Aucun état shared déclaré."
+    `✓ ${fileName} compiled successfully.`,
+    sharedSummary ? `Inferred CRDT schema:\n${sharedSummary}` : "No shared state declared."
   ];
   if (formatted) {
     lines.push("", formatted);
@@ -23,10 +23,13 @@ export function checkSource(source: string, fileName = "app.wv"): { ok: boolean;
   return { ok: true, output: lines.join("\n") };
 }
 
+/**
+ * CLI entry point (see ticket M3-B1 in docs/07-dev-plan-m3.md for file-based check/dev/build).
+ */
 export function runCli(argv: string[]): number {
   const [command, source] = argv;
   if (!command || command === "--help" || command === "-h") {
-    console.log("Usage: weave <check|dev|build> <fichier.wv>");
+    console.log("Usage: weave <check|dev|build> <file.wv>");
     return 0;
   }
 
@@ -36,6 +39,6 @@ export function runCli(argv: string[]): number {
     return res.ok ? 0 : 1;
   }
 
-  console.log(`Commande '${command}' prévue au jalon J3.`);
+  console.log(`Command '${command}' is scheduled for M3 (see docs/07-dev-plan-m3.md).`);
   return 0;
 }

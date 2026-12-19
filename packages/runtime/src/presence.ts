@@ -14,8 +14,8 @@ export interface PresenceManagerOptions {
 }
 
 /**
- * Gère l'état éphémère `presence` et la liste des pairs distants (`peers`).
- * Throttling intégré (30 Hz par défaut), expiration TTL et nettoyage à la déconnexion.
+ * Manages ephemeral `presence` state and the list of active remote `peers`.
+ * Includes rate throttling (30 Hz default), heartbeat, TTL expiry, and bye cleanup.
  */
 export class PresenceManager {
   private readonly room: string;
@@ -54,7 +54,7 @@ export class PresenceManager {
           this.pruneExpired();
           this.broadcast(true);
         }, 2000);
-        // Évite de bloquer la sortie d'un processus Node.js en test
+        // Prevent the heartbeat interval from keeping Node.js test processes alive
         const maybeNodeTimer = this.heartbeatTimer as unknown as { unref?: () => void };
         maybeNodeTimer?.unref?.();
       }

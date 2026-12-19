@@ -5,11 +5,10 @@ import { compile } from "@weave/compiler";
 import { VirtualNetwork } from "@weave/crdt";
 import * as rt from "../src/index.js";
 
-/** Évalue le module JS généré par le compilateur avec `@weave/runtime` injecté (sans accès DOM). */
+/** Evaluates a compiled ES module against `@weave/runtime` in headless mode (no DOM required). */
 function loadCompiledProgram(wvSource: string) {
   const compiled = compile(wvSource);
   expect(compiled.ok).toBe(true);
-  // Remplace l'import ESM par un paramètre `rt` pour l'exécution directe en test
   const body = compiled.code
     .replace(/^import \* as rt from "@weave\/runtime";/m, "")
     .replaceAll("export const ", "const ")
@@ -30,9 +29,9 @@ function loadCompiledProgram(wvSource: string) {
   };
 }
 
-describe("Exécution bout-en-bout (.wv compilé -> @weave/runtime -> VirtualNetwork)", () => {
-  it("exécute examples/idees.wv compilé sur 2 pairs (local, shared, presence, mode avion)", () => {
-    const source = readFileSync(resolve(process.cwd(), "examples/idees.wv"), "utf8");
+describe("End-to-end execution (.wv compiled -> @weave/runtime -> VirtualNetwork)", () => {
+  it("runs compiled examples/ideas.wv across 2 peers (local, shared, presence, Airplane Mode)", () => {
+    const source = readFileSync(resolve(process.cwd(), "examples/ideas.wv"), "utf8");
     const mod = loadCompiledProgram(source);
     const net = new VirtualNetwork({ immediate: true });
 
@@ -63,27 +62,27 @@ describe("Exécution bout-en-bout (.wv compilé -> @weave/runtime -> VirtualNetw
     const alice = mod.createProgram(aliceApp);
     const bob = mod.createProgram(bobApp);
 
-    // 1. Présence temps réel : Alice bouge son curseur -> Bob le reçoit
-    aliceApp.setPresence("curseur", { x: 120, y: 240 });
+    // 1. Live presence: Alice moves her cursor -> Bob receives it
+    aliceApp.setPresence("cursor", { x: 120, y: 240 });
     expect(bobApp.peers.count).toBe(1);
     expect(bobApp.peers[0]?.name).toBe("Alice");
-    expect(bobApp.peers[0]?.presence.curseur).toEqual({ x: 120, y: 240 });
+    expect(bobApp.peers[0]?.presence.cursor).toEqual({ x: 120, y: 240 });
 
-    // 2. Action compilée `ajouter()` : Alice ajoute 2 idées
-    aliceApp.setLocal("brouillon", "Mode avion natif");
-    alice.actions.ajouter!();
-    aliceApp.setLocal("brouillon", "Curseurs 60 FPS");
-    alice.actions.ajouter!();
+    // 2. Compiled action `addNote()`: Alice adds 2 ideas
+    aliceApp.setLocal("draft", "Native Airplane Mode");
+    alice.actions.addNote!();
+    aliceApp.setLocal("draft", "60 FPS Cursors");
+    alice.actions.addNote!();
 
-    expect(aliceApp.getLocal("brouillon")).toBe("");
+    expect(aliceApp.getLocal("draft")).toBe("");
     expect(bobApp.getSharedList("notes")).toHaveLength(2);
 
-    // 3. `local filtre` reste strictement privé à Bob
-    bobApp.setLocal("filtre", "avion");
-    expect(bob.computeds.notesFiltrees!()).toHaveLength(1);
-    expect(alice.computeds.notesFiltrees!()).toHaveLength(2);
+    // 3. `local filter` stays strictly private to Bob
+    bobApp.setLocal("filter", "airplane");
+    expect(bob.computeds.filteredNotes!()).toHaveLength(1);
+    expect(alice.computeds.filteredNotes!()).toHaveLength(2);
 
-    // 4. Mode avion + votes concurrents sur la même note
+    // 4. Airplane Mode + concurrent upvotes on the same note
     const targetId = aliceApp.getSharedList("notes")[0]!.$id;
     net.setOnline("alice", false);
     aliceApp.setOnline(false);
@@ -91,22 +90,22 @@ describe("Exécution bout-en-bout (.wv compilé -> @weave/runtime -> VirtualNetw
     aliceApp.addItemField("notes", targetId, "votes", 1);
     bobApp.addItemField("notes", targetId, "votes", 1);
 
-    // Reconnexion d'Alice -> convergence vers 2 votes
+    // Alice reconnects -> converges cleanly to 2 votes
     net.setOnline("alice", true);
     aliceApp.setOnline(true);
 
     expect(aliceApp.getSharedList("notes")[0]?.votes).toBe(2);
     expect(bobApp.getSharedList("notes")[0]?.votes).toBe(2);
 
-    // 5. Déconnexion propre : Bob quitte -> effacé de `peers` chez Alice
+    // 5. Clean disconnect: Bob leaves -> removed from Alice's `peers`
     bobApp.destroy();
     expect(aliceApp.peers.count).toBe(0);
 
     aliceApp.destroy();
   });
 
-  it("exécute examples/courses.wv compilé avec compteur initial = 1 et computed restants", () => {
-    const source = readFileSync(resolve(process.cwd(), "examples/courses.wv"), "utf8");
+  it("runs compiled examples/groceries.wv with initial qty = 1 and computed remaining", () => {
+    const source = readFileSync(resolve(process.cwd(), "examples/groceries.wv"), "utf8");
     const mod = loadCompiledProgram(source);
     const net = new VirtualNetwork({ immediate: true });
 
@@ -130,31 +129,31 @@ describe("Exécution bout-en-bout (.wv compilé -> @weave/runtime -> VirtualNetw
     const alice = mod.createProgram(aliceApp);
     const bob = mod.createProgram(bobApp);
 
-    aliceApp.setLocal("nouvelArticle", "Pommes");
-    alice.actions.ajouter!();
-    bobApp.setLocal("nouvelArticle", "Lait");
-    bob.actions.ajouter!();
+    aliceApp.setLocal("newItem", "Apples");
+    alice.actions.addItem!();
+    bobApp.setLocal("newItem", "Milk");
+    bob.actions.addItem!();
 
-    expect(alice.computeds.restants!()).toBe(2);
-    expect(bob.computeds.restants!()).toBe(2);
+    expect(alice.computeds.remaining!()).toBe(2);
+    expect(bob.computeds.remaining!()).toBe(2);
 
-    // Hors-ligne : Alice coche le lait et fait +2 pommes ; Bob fait +1 pommes
-    const pommesId = aliceApp.getSharedList("articles").find((a) => a.nom === "Pommes")!.$id;
-    const laitId = aliceApp.getSharedList("articles").find((a) => a.nom === "Lait")!.$id;
+    // Offline: Alice checks off Milk and adds +2 Apples; Bob adds +1 Apple
+    const applesId = aliceApp.getSharedList("items").find((a) => a.name === "Apples")!.$id;
+    const milkId = aliceApp.getSharedList("items").find((a) => a.name === "Milk")!.$id;
 
     net.setOnline("alice", false);
     aliceApp.setOnline(false);
 
-    aliceApp.setItemField("articles", laitId, "pris", true);
-    aliceApp.addItemField("articles", pommesId, "qte", 2);
-    bobApp.addItemField("articles", pommesId, "qte", 1);
+    aliceApp.setItemField("items", milkId, "done", true);
+    aliceApp.addItemField("items", applesId, "qty", 2);
+    bobApp.addItemField("items", applesId, "qty", 1);
 
     net.setOnline("alice", true);
     aliceApp.setOnline(true);
 
-    expect(bob.computeds.restants!()).toBe(1);
-    const pommes = bobApp.getSharedList("articles").find((a) => a.nom === "Pommes");
-    expect(pommes?.qte).toBe(4); // 1 initial + 2 (Alice) + 1 (Bob)
+    expect(bob.computeds.remaining!()).toBe(1);
+    const apples = bobApp.getSharedList("items").find((a) => a.name === "Apples");
+    expect(apples?.qty).toBe(4); // 1 initial + 2 (Alice) + 1 (Bob)
 
     aliceApp.destroy();
     bobApp.destroy();

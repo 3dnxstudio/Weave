@@ -4,7 +4,7 @@ import { ORList } from "./or-list.js";
 import { PNCounter } from "./pn-counter.js";
 import type { CRDTFieldSchema, CRDTNode } from "./types.js";
 
-/** Construit récursivement un arbre de primitives CRDT à partir d'un schéma compilé. */
+/** Recursively instantiates a CRDT tree from a compiled field schema. */
 export function createNodeFromSchema(schema: CRDTFieldSchema): CRDTNode {
   switch (schema.kind) {
     case "lww":

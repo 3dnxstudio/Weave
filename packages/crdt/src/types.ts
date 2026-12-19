@@ -1,21 +1,21 @@
-/** Identifiant unique d'un pair (onglet / appareil) */
+/** Unique identifier of a peer (browser tab or device). */
 export type NodeId = string;
 
-/** Horloge logique hybride (ordre total strict et déterministe) */
+/** Hybrid Logical Clock (strict, deterministic total order). */
 export interface HLC {
   ts: number;
   count: number;
   node: NodeId;
 }
 
-/** Familles de CRDT inférées par le compilateur Weave */
+/** CRDT field schema inferred by the Weave compiler. */
 export type CRDTFieldSchema =
   | { kind: "lww"; initial: unknown }
   | { kind: "pn-counter"; initial: number }
   | { kind: "crdt-map"; fields: Record<string, CRDTFieldSchema> }
   | { kind: "or-list"; item: CRDTFieldSchema };
 
-/** États sérialisables des 4 primitives CRDT (utilisés aussi comme deltas) */
+/** Serializable state (and delta) representations of the four CRDT primitives. */
 export interface LWWRegisterState<T = unknown> {
   kind: "lww";
   value: T;
@@ -53,7 +53,7 @@ export type CRDTState =
   | CRDTMapState
   | ORListState;
 
-/** Contrat commun à toute primitive CRDT */
+/** Common contract shared by every CRDT primitive. */
 export interface CRDTNode<TValue = unknown, TState extends CRDTState = CRDTState> {
   readonly kind: TState["kind"];
   value(): TValue;
@@ -61,14 +61,14 @@ export interface CRDTNode<TValue = unknown, TState extends CRDTState = CRDTState
   merge(remote: TState): boolean;
 }
 
-/** Schéma complet d'une application Weave compilée */
+/** Full state schema emitted for a compiled Weave application. */
 export interface AppSchema {
   shared: Record<string, CRDTFieldSchema>;
   local: Record<string, unknown>;
   presence: Record<string, unknown>;
 }
 
-/** État public d'un pair dans la room */
+/** Public ephemeral state of a remote peer in a room. */
 export interface PeerState {
   id: NodeId;
   name: string;
@@ -77,7 +77,7 @@ export interface PeerState {
   lastSeen: number;
 }
 
-/** Messages échangés sur le protocole réseau Weave */
+/** Messages exchanged over the Weave sync wire protocol. */
 export type WireMessage =
   | { type: "DELTA"; room: string; from: NodeId; hlc: HLC; patch: CRDTMapState }
   | { type: "SYNC_REQ"; room: string; from: NodeId; hlc: HLC; state: CRDTMapState }
@@ -85,7 +85,7 @@ export type WireMessage =
   | { type: "PRESENCE"; room: string; from: NodeId; data: Record<string, unknown>; ttlMs: number }
   | { type: "PRESENCE_BYE"; room: string; from: NodeId };
 
-/** Abstraction de transport (VirtualBus, BroadcastChannel, WebSocket, WebRTC) */
+/** Pluggable transport abstraction (VirtualNetwork, BroadcastChannel, WebSocket, WebRTC). */
 export interface SyncTransport {
   connect(room: string, nodeId: NodeId): void;
   send(message: WireMessage): void;

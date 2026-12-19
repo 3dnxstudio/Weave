@@ -1,6 +1,6 @@
 /**
- * Générateur de clés d'ordre fractionnaires en base 62 (strictement ordonnées en ASCII).
- * Permet des insertions arbitraires entre deux éléments sans jamais réindexer toute la liste.
+ * Base-62 fractional order-key generator (strictly ASCII-ordered).
+ * Enables arbitrary insertions between any two items without reindexing the list.
  */
 const ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const BASE = ALPHABET.length; // 62
@@ -8,12 +8,12 @@ const BASE = ALPHABET.length; // 62
 function charIndex(ch: string): number {
   const idx = ALPHABET.indexOf(ch);
   if (idx === -1) {
-    throw new Error(`Caractère invalide dans une orderKey: '${ch}'`);
+    throw new Error(`Invalid character in orderKey: '${ch}'`);
   }
   return idx;
 }
 
-/** Transforme un identifiant de pair en suffixe déterministe de 3 caractères (hors '0'). */
+/** Hashes a tie-breaker string into a deterministic 3-character suffix (never ending in '0'). */
 function tieBreakerSuffix(tieBreaker: string): string {
   let hash = 2166136261;
   for (let i = 0; i < tieBreaker.length; i++) {
@@ -23,7 +23,7 @@ function tieBreakerSuffix(tieBreaker: string): string {
   let n = hash >>> 0;
   let out = "";
   for (let i = 0; i < 3; i++) {
-    // 1..61 (jamais '0' en fin de clé pour préserver la densité entre clés)
+    // 1..61 (never trailing '0', preserving density between adjacent keys)
     const idx = 1 + (n % (BASE - 1));
     out += ALPHABET[idx];
     n = Math.floor(n / (BASE - 1));
@@ -32,8 +32,8 @@ function tieBreakerSuffix(tieBreaker: string): string {
 }
 
 /**
- * Calcule une clé strictement comprise entre `before` et `after` (ou au début / à la fin).
- * Si `before === after` (cas limite), étend la clé de manière déterministe.
+ * Generates an order key strictly between `before` and `after` (or at the start/end).
+ * Falls back cleanly if equal bounds are supplied.
  */
 export function generateOrderKey(
   before: string | null,
@@ -44,7 +44,6 @@ export function generateOrderKey(
   let b = after ?? "";
 
   if (a !== "" && b !== "" && a >= b) {
-    // Garde-fou si deux clés égales étaient passées : on libère la borne supérieure.
     b = "";
   }
 
@@ -68,7 +67,7 @@ export function generateOrderKey(
       continue;
     }
 
-    // ia === ib : on avance dans le préfixe commun
+    // ia === ib: continue scanning shared prefix
     prefix += ALPHABET[ia]!;
     i++;
   }

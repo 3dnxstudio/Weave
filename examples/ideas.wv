@@ -1,0 +1,46 @@
+app "Live Ideas" room "brainstorm-1"
+
+shared title = "Product Brainstorm"
+shared notes = []
+presence cursor = { x: 0, y: 0 }
+local draft = ""
+local filter = ""
+
+computed filteredNotes = notes.filter(n -> n.text.contains(filter))
+
+action addNote() {
+  if draft.trim() != "" {
+    notes.push({ text: draft.trim(), votes: 0, author: me.name })
+    draft = ""
+  }
+}
+
+view on move(e) -> cursor = { x: e.x, y: e.y } {
+  header {
+    input(bind: title)
+    badge("${peers.count + 1} online")
+    status_bar()
+  }
+
+  row {
+    input(bind: draft, placeholder: "Share an idea...", on enter: addNote)
+    button("Add", on click: addNote)
+  }
+
+  input(bind: filter, placeholder: "Filter locally (private)...")
+
+  for note in filteredNotes {
+    card {
+      text(note.text)
+      badge("by ${note.author}")
+      row {
+        button("▲ ${note.votes}", on click: note.votes += 1)
+        button("✕", on click: notes.remove(note))
+      }
+    }
+  }
+
+  for p in peers {
+    cursor(x: p.cursor.x, y: p.cursor.y, color: p.color, label: p.name)
+  }
+}

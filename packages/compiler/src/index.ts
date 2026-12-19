@@ -13,8 +13,8 @@ export * from "./codegen.js";
 export * from "./diagnostics.js";
 
 /**
- * Pipeline complet du compilateur Weave (.wv -> JS ES Module + schéma CRDT).
- * Étapes : Lexer -> Parser -> Analyseur & Inférence CRDT -> Codegen JS.
+ * Full Weave compiler pipeline (.wv -> ES Module JS + inferred CRDT schema).
+ * Stages: Lexer -> Parser -> Static Analyzer & CRDT Inferrer -> JS Codegen.
  */
 export function compile(source: string): CompileResult {
   const lexed = lex(source);

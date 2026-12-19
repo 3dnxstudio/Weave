@@ -5,9 +5,9 @@ import { compile, formatDiagnostic } from "../src/index.js";
 
 const EXAMPLES_DIR = resolve(process.cwd(), "examples");
 
-describe("@weave/compiler — Compilation des 3 exemples de référence", () => {
-  it("compile examples/idees.wv et infère le schéma CRDT exact (votes -> pn-counter)", () => {
-    const source = readFileSync(resolve(EXAMPLES_DIR, "idees.wv"), "utf8");
+describe("@weave/compiler — Reference examples", () => {
+  it("compiles examples/ideas.wv and infers exact CRDT schema (votes -> pn-counter)", () => {
+    const source = readFileSync(resolve(EXAMPLES_DIR, "ideas.wv"), "utf8");
     const result = compile(source);
 
     expect(result.ok, result.diagnostics.map((d) => formatDiagnostic(source, d)).join("\n")).toBe(true);
@@ -15,65 +15,65 @@ describe("@weave/compiler — Compilation des 3 exemples de référence", () => 
 
     expect(result.schema).toEqual({
       shared: {
-        titre: { kind: "lww", initial: "Brainstorming Produit" },
+        title: { kind: "lww", initial: "Product Brainstorm" },
         notes: {
           kind: "or-list",
           item: {
             kind: "crdt-map",
             fields: {
-              texte: { kind: "lww", initial: "" },
+              text: { kind: "lww", initial: "" },
               votes: { kind: "pn-counter", initial: 0 },
-              auteur: { kind: "lww", initial: "" }
+              author: { kind: "lww", initial: "" }
             }
           }
         }
       },
       local: {
-        brouillon: "",
-        filtre: ""
+        draft: "",
+        filter: ""
       },
       presence: {
-        curseur: { x: 0, y: 0 }
+        cursor: { x: 0, y: 0 }
       }
     });
 
     expect(result.code).toContain('app.addItemField("notes", note.$id, "votes", 1)');
-    expect(result.code).toContain('app.setPresence("curseur"');
+    expect(result.code).toContain('app.setPresence("cursor"');
     expect(result.code).toContain('app.removeShared("notes", note)');
   });
 
-  it("compile examples/courses.wv et infère qte -> pn-counter (initial 1)", () => {
-    const source = readFileSync(resolve(EXAMPLES_DIR, "courses.wv"), "utf8");
+  it("compiles examples/groceries.wv and infers qty -> pn-counter (initial = 1)", () => {
+    const source = readFileSync(resolve(EXAMPLES_DIR, "groceries.wv"), "utf8");
     const result = compile(source);
 
     expect(result.ok, result.diagnostics.map((d) => formatDiagnostic(source, d)).join("\n")).toBe(true);
-    expect(result.schema.shared.articles).toEqual({
+    expect(result.schema.shared.items).toEqual({
       kind: "or-list",
       item: {
         kind: "crdt-map",
         fields: {
-          nom: { kind: "lww", initial: "" },
-          qte: { kind: "pn-counter", initial: 1 },
-          pris: { kind: "lww", initial: false }
+          name: { kind: "lww", initial: "" },
+          qty: { kind: "pn-counter", initial: 1 },
+          done: { kind: "lww", initial: false }
         }
       }
     });
   });
 
-  it("compile examples/postits.wv avec canvas, dblclick et drag", () => {
-    const source = readFileSync(resolve(EXAMPLES_DIR, "postits.wv"), "utf8");
+  it("compiles examples/stickies.wv with canvas, dblclick, and drag handlers", () => {
+    const source = readFileSync(resolve(EXAMPLES_DIR, "stickies.wv"), "utf8");
     const result = compile(source);
 
     expect(result.ok, result.diagnostics.map((d) => formatDiagnostic(source, d)).join("\n")).toBe(true);
-    expect(result.schema.shared.postits).toEqual({
+    expect(result.schema.shared.stickies).toEqual({
       kind: "or-list",
       item: {
         kind: "crdt-map",
         fields: {
           x: { kind: "lww", initial: "" },
           y: { kind: "lww", initial: "" },
-          texte: { kind: "lww", initial: "Nouvelle note" },
-          couleur: { kind: "lww", initial: "" }
+          text: { kind: "lww", initial: "New note" },
+          color: { kind: "lww", initial: "" }
         }
       }
     });
@@ -82,14 +82,14 @@ describe("@weave/compiler — Compilation des 3 exemples de référence", () => 
   });
 });
 
-describe("@weave/compiler — Règles statiques et diagnostics (E001–E005, W001–W002)", () => {
-  it("E001 : interdit la mutation d'un pair issu de `peers`", () => {
+describe("@weave/compiler — Static rules and diagnostics (E001–E005, W001–W002)", () => {
+  it("E001: forbids mutating a peer from `peers`", () => {
     const source = `
 app "Test E001"
-presence curseur = { x: 0, y: 0 }
+presence cursor = { x: 0, y: 0 }
 view {
   for p in peers {
-    button("Hack", on click: p.curseur.x = 0)
+    button("Mutate", on click: p.cursor.x = 0)
   }
 }
 `;
@@ -97,15 +97,15 @@ view {
     expect(result.ok).toBe(false);
     expect(result.diagnostics.some((d) => d.code === "E001")).toBe(true);
     const formatted = formatDiagnostic(source, result.diagnostics[0]!, "hack.wv");
-    expect(formatted).toContain("Erreur [E001]");
+    expect(formatted).toContain("Error [E001]");
     expect(formatted).toContain("hack.wv:");
   });
 
-  it("E002 : détecte un conflit d'inférence CRDT (= et += mélangés) et accepte @lww/@counter", () => {
+  it("E002: detects conflicting CRDT inference (= mixed with +=) and accepts @lww/@counter", () => {
     const conflictSource = `
 app "Test E002"
 shared score = 0
-action plus() { score += 1 }
+action inc() { score += 1 }
 action reset() { score = 0 }
 view { text("\${score}") }
 `;
@@ -119,7 +119,7 @@ view { text("\${score}") }
     expect(ok.schema.shared.score).toEqual({ kind: "lww", initial: 0 });
   });
 
-  it("E003 : interdit les mutations directes dans la view", () => {
+  it("E003: forbids direct state mutations inside view", () => {
     const source = `
 app "Test E003"
 shared count = 0
@@ -132,11 +132,11 @@ view {
     expect(result.diagnostics.some((d) => d.code === "E003")).toBe(true);
   });
 
-  it("E004 : détecte une variable inconnue", () => {
+  it("E004: detects unknown variables", () => {
     const source = `
 app "Test E004"
 view {
-  text(inexistant)
+  text(missingVar)
 }
 `;
     const result = compile(source);
@@ -144,12 +144,12 @@ view {
     expect(result.diagnostics.some((d) => d.code === "E004")).toBe(true);
   });
 
-  it("E005 : interdit les fonctions non déterministes dans computed", () => {
+  it("E005: forbids non-deterministic calls inside computed", () => {
     const source = `
 app "Test E005"
-computed hasard = random()
+computed dice = random()
 view {
-  text("\${hasard}")
+  text("\${dice}")
 }
 `;
     const result = compile(source);
@@ -157,12 +157,12 @@ view {
     expect(result.diagnostics.some((d) => d.code === "E005")).toBe(true);
   });
 
-  it("W001 : avertit quand une variable shared n'est jamais lue", () => {
+  it("W001: warns when a shared variable is never read", () => {
     const source = `
 app "Test W001"
-shared fantome = 0
+shared ghost = 0
 view {
-  text("Bonjour")
+  text("Hello")
 }
 `;
     const result = compile(source);
@@ -170,7 +170,7 @@ view {
     expect(result.diagnostics.some((d) => d.code === "W001" && d.severity === "warning")).toBe(true);
   });
 
-  it("W002 : avertit quand une variable shared est mutée dans on move (60 Hz)", () => {
+  it("W002: warns when a shared variable is mutated inside on move (60 Hz)", () => {
     const source = `
 app "Test W002"
 shared pos = { x: 0, y: 0 }

@@ -28,8 +28,8 @@ export interface ORListItemView<T = unknown> {
 }
 
 /**
- * Observed-Remove Ordered List CRDT (politique Remove-Wins, clés d'ordre fractionnaires).
- * Supporte push, insert, remove et mutations imbriquées sans conflit.
+ * Observed-Remove Ordered List CRDT (Remove-Wins policy + base-62 fractional order keys).
+ * Supports conflict-free push, insert, remove, and nested field mutations.
  */
 export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
   readonly kind = "or-list" as const;
@@ -55,12 +55,12 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
     return active;
   }
 
-  /** Retourne les valeurs visibles dans l'ordre déterministe. */
+  /** Returns visible item values in deterministic order. */
   value(): T[] {
     return this.sortedActiveEntries().map((e) => e.item.value() as T);
   }
 
-  /** Retourne les éléments visibles avec leur `id` stable (clé de réconciliation DOM) et leur nœud CRDT. */
+  /** Returns visible items along with their stable `$id` (DOM reconciliation key) and child CRDT node. */
   items(): ORListItemView<T>[] {
     return this.sortedActiveEntries().map((e) => ({
       id: e.id,
@@ -69,7 +69,7 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
     }));
   }
 
-  /** Retourne le nombre d'éléments visibles (hors tombstones). */
+  /** Returns the number of visible items (excluding tombstones). */
   count(): number {
     let n = 0;
     for (const entry of this.entries.values()) {
@@ -78,7 +78,7 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
     return n;
   }
 
-  /** Accède au nœud CRDT interne d'un item (même s'il a été supprimé) par son `id`. */
+  /** Looks up the internal child CRDT node by item ID (even if tombstoned). */
   getEntryNode(id: string): CRDTNode | undefined {
     return this.entries.get(id)?.item;
   }
@@ -97,12 +97,12 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
     return { kind: "or-list", entries };
   }
 
-  /** Ajoute un élément en fin de liste et retourne l'id créé + le delta minimal. */
+  /** Appends an item to the list and returns its generated ID and minimal delta. */
   push(initialValue: T, clock: HLC): { id: string; delta: ORListState } {
     return this.insert(this.count(), initialValue, clock);
   }
 
-  /** Insère un élément à l'index demandé et retourne l'id créé + le delta minimal. */
+  /** Inserts an item at the given index and returns its generated ID and minimal delta. */
   insert(index: number, initialValue: T, clock: HLC): { id: string; delta: ORListState } {
     const active = this.sortedActiveEntries();
     const clamped = Math.max(0, Math.min(index, active.length));
@@ -140,7 +140,7 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
     };
   }
 
-  /** Marque un élément comme supprimé (tombstone Remove-Wins) et retourne le delta minimal. */
+  /** Marks an item as deleted (monotonic Remove-Wins tombstone) and returns the minimal delta. */
   remove(id: string, clock: HLC): ORListState | null {
     const entry = this.entries.get(id);
     if (!entry || entry.deleted) return null;
@@ -161,7 +161,7 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
     };
   }
 
-  /** Enveloppe un delta d'un item enfant dans un delta ORList valide (ex. vote sur une note). */
+  /** Wraps a child item delta into a valid ORList delta (e.g. upvoting a single note). */
   wrapItemDelta(id: string, childDelta: CRDTState): ORListState | null {
     const entry = this.entries.get(id);
     if (!entry) return null;
@@ -179,7 +179,7 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
     };
   }
 
-  /** Fusionne un état ou delta distant (supporte les deltas arrivés dans le désordre). */
+  /** Merges a remote state or delta (handles out-of-order item deltas safely). */
   merge(remote: ORListState): boolean {
     let changed = false;
 
@@ -204,7 +204,7 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
         changed = true;
       }
 
-      // Politique Remove-Wins monotone : une suppression reste supprimée
+      // Monotonic Remove-Wins policy: once deleted, stays deleted
       if (remoteEntry.deleted) {
         if (!local.deleted) {
           local.deleted = true;

@@ -1,8 +1,8 @@
 import type { NodeId, SyncTransport, WireMessage } from "@weave/crdt";
 
 /**
- * Transport navigateur zéro-serveur basé sur l'API native BroadcastChannel.
- * Synchronise automatiquement tous les onglets ouverts sur la même origine et la même room.
+ * Zero-server browser transport backed by the native BroadcastChannel API.
+ * Synchronizes all open tabs sharing the same origin and room automatically.
  */
 export class BroadcastChannelTransport implements SyncTransport {
   private channel: BroadcastChannel | undefined;

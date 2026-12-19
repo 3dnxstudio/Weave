@@ -1,38 +1,43 @@
-# Travailler à deux sur Weave
+# Contributing to Weave
 
-Ce dépôt est découpé en **packages indépendants** reliés par des contrats TypeScript explicites, afin que deux développeurs puissent avancer en parallèle sans se marcher sur les pieds.
+This monorepo is structured into **independent packages** connected by explicit TypeScript contracts so two (or more) developers can work in parallel with minimal merge friction.
 
-## Répartition naturelle du travail (en parallèle)
+> **Ready to grab a ticket right away?** Check the active parallel work board in [docs/07-dev-plan-m3.md](docs/07-dev-plan-m3.md) (`M3-A1`–`M3-B3`).
 
-| Piste | Packages principaux | Jalons |
+## Parallel Work Tracks
+
+| Track | Primary Packages | Focus Areas |
 |---|---|---|
-| **Piste A — Distribué & Réseau** | `packages/crdt`, `packages/relay`, couche transports de `packages/runtime` | J0 (CRDT + fuzzing), J3 (relais WS + IndexedDB) |
-| **Piste B — Langage & Expérience** | `packages/compiler`, moteur DOM de `packages/runtime`, `packages/cli`, `packages/playground` | J1 (compilateur + diagnostics), J2 (Playground) |
+| **Track A — Distributed Systems & Sync** | `packages/crdt`, `packages/relay`, transport & persistence layer in `packages/runtime` | M0 (CRDT core & fuzzing), M3 (IndexedDB persistence & WebSocket relay), WebRTC P2P |
+| **Track B — Language & Developer Experience** | `packages/compiler`, DOM engine in `packages/runtime`, `packages/cli`, `packages/playground` | M1 (compiler & diagnostics), M2 (Playground), M3 (`weave dev` / `weave build`), VS Code LSP |
 
-Les interfaces de frontière sont définies dès le départ dans :
-- `packages/crdt/src/types.ts` (`HLC`, `CRDTFieldSchema`, `WireMessage`, `SyncTransport`)
+Core boundary contracts live in:
+- `packages/crdt/src/types.ts` (`HLC`, `CRDTFieldSchema`, `CRDTState`, `WireMessage`, `SyncTransport`)
 - `packages/compiler/src/types.ts` (`SourceSpan`, `Diagnostic`, `CompileResult`)
+- `packages/runtime/src/types.ts` (`CreateAppOptions`, `WeaveAppInstance`)
 
-> **Règle d'or :** `packages/crdt` et `packages/compiler` restent **100 % purs** (aucun accès à `window`, `document` ou `fs`) pour tourner aussi bien en Node.js que dans le navigateur.
+> **Golden Rule:** `packages/crdt` and `packages/compiler` must stay **100% pure ES2022** (no `window`, `document`, or Node `fs` imports) so the same code runs seamlessly in Node.js CLI tools and inside browser bundles.
 
-## Workflow Git
+## Git Workflow
 
-1. Créer une branche courte par tâche depuis `main` :
-   - `feat/crdt-hlc`
-   - `feat/compiler-lexer`
-   - `fix/orlist-tombstone`
-   - `docs/spec-presence`
-2. Faire des commits atomiques au format Conventional Commits (`feat(crdt): ...`, `fix(compiler): ...`, `test(crdt): ...`, `docs: ...`).
-3. Avant d'ouvrir une PR ou de merger sur `main`, vérifier localement :
+1. Branch off `main` with short, descriptive names:
+   - `feat/relay-ws-server`
+   - `feat/runtime-indexeddb`
+   - `fix/parser-nested-if`
+   - `docs/update-spec`
+2. Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat(crdt): ...`, `fix(compiler): ...`, `test(runtime): ...`, `docs: ...`).
+3. Before opening a PR or merging into `main`, run the full verification suite:
    ```bash
+   npm run clean
    npm run typecheck
    npm test
    npm run build
+   npm run build:playground
    ```
 
-## Conventions de code
+## Coding Conventions
 
-- TypeScript strict (`"strict": true`, pas de `any` implicite).
-- Fins de ligne **LF** (gérées automatiquement par `.gitattributes` et `.editorconfig`).
-- Indentation : 2 espaces, UTF-8.
-- Tout algorithme CRDT doit être accompagné de tests de propriétés (commutativité, associativité, idempotence).
+- Strict TypeScript (`"strict": true`, `"noUncheckedIndexedAccess": true`).
+- **LF** line endings everywhere (enforced by `.gitattributes` and `.editorconfig`).
+- 2-space indentation, UTF-8, English for all code, comments, diagnostics, tests, and documentation.
+- Every CRDT change must preserve Strong Eventual Consistency (commutativity, associativity, idempotence) and pass the 1,000-scenario convergence fuzzer (`packages/crdt/tests/convergence.fuzz.test.ts`).

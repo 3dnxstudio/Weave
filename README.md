@@ -1,79 +1,95 @@
 # Weave (`.wv`)
 
-> **Un langage web multijoueur et *offline-first* par défaut.**  
-> Écrivez votre application comme si elle était 100 % locale : le compilateur s'occupe des CRDT, de la présence temps réel, du mode hors-ligne et de la fusion sans conflit.
+> **A multiplayer-first, offline-first web programming language.**  
+> Write your web app as if it were 100% local: the compiler infers the CRDTs, wires real-time presence, handles offline merges without conflict, and emits fine-grained reactive DOM code.
 
 [![Node >= 20](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript Strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Status](https://img.shields.io/badge/statut-J2%20valid%C3%A9%20%E2%86%92%20J3%20CLI%20%26%20Relais-10b981)](docs/06_mvp_et_feuille_de_route.md)
-[![Offline-First](https://img.shields.io/badge/architecture-CRDT%20%2B%20Local--First-8b5cf6)](docs/03_modele_crdt_et_reseau.md)
+[![Status](https://img.shields.io/badge/status-M0--M2%20complete%20%E2%86%92%20M3%20CLI%20%26%20Relay-10b981)](docs/06-roadmap-and-scope.md)
+[![Offline-First](https://img.shields.io/badge/architecture-CRDT%20%2B%20Local--First-8b5cf6)](docs/03-crdt-and-sync-model.md)
 
 ---
 
-## Pourquoi Weave ?
+## Why Weave?
 
-Créer un compteur local sur le Web prend 5 lignes. Le rendre **collaboratif en temps réel et utilisable hors-ligne** impose aujourd'hui 5 couches de plomberie : UI React, *optimistic updates*, API/WebSockets, backend + BDD, et résolution de conflits.
+Building a local counter on the Web takes 5 lines. Making it **real-time multiplayer and offline-capable** today requires 5 separate layers of plumbing: UI framework state, optimistic updates, HTTP/WebSockets, backend + database, and conflict resolution.
 
-**L'idée de Weave :** intégrer la portée réseau d'une donnée directement dans la **syntaxe** et le **compilateur**.
+**Weave's thesis:** make a variable's network scope a **first-class language primitive** so the compiler can infer the right mathematical CRDT, catch distributed bugs at compile time, and generate all synchronization plumbing automatically.
 
 ```weave
-app "Idées en direct" room "brainstorm-1"
+app "Live Ideas" room "brainstorm-1"
 
-shared titre = "Brainstorming Produit"
+shared title = "Product Brainstorm"
 shared notes = []
-presence curseur = { x: 0, y: 0 }
-local filtre = ""
+presence cursor = { x: 0, y: 0 }
+local draft = ""
+local filter = ""
 
-action ajouter(texte) {
-  notes.push({ texte: texte, votes: 0, auteur: me.name })
+computed filteredNotes = notes.filter(n -> n.text.contains(filter))
+
+action addNote() {
+  if draft.trim() != "" {
+    notes.push({ text: draft.trim(), votes: 0, author: me.name })
+    draft = ""
+  }
 }
 
-view on move(e) -> curseur = { x: e.x, y: e.y } {
+view on move(e) -> cursor = { x: e.x, y: e.y } {
   header {
-    input(bind: titre)
-    badge("${peers.count + 1} en ligne")
+    input(bind: title)
+    badge("${peers.count + 1} online")
     status_bar()
   }
 
-  for note in notes.filter(n -> n.texte.contains(filtre)) {
+  row {
+    input(bind: draft, placeholder: "Share an idea...", on enter: addNote)
+    button("Add", on click: addNote)
+  }
+
+  input(bind: filter, placeholder: "Filter locally (private)...")
+
+  for note in filteredNotes {
     card {
-      text(note.texte)
-      button("▲ ${note.votes}", on click: note.votes += 1)
-      button("✕", on click: notes.remove(note))
+      text(note.text)
+      badge("by ${note.author}")
+      row {
+        button("▲ ${note.votes}", on click: note.votes += 1)
+        button("✕", on click: notes.remove(note))
+      }
     }
   }
 
   for p in peers {
-    cursor(x: p.curseur.x, y: p.curseur.y, color: p.color, label: p.name)
+    cursor(x: p.cursor.x, y: p.cursor.y, color: p.color, label: p.name)
   }
 }
 ```
 
-**Zéro `fetch`, zéro WebSocket, zéro base de données, zéro `useEffect`.**  
-Si Alice et Bob passent en mode avion et votent chacun `+1` sur la même idée, le compteur converge automatiquement vers **`+2`** à la reconnexion — jamais écrasé.
+**Zero `fetch`, zero WebSockets, zero database schema, zero `useEffect`.**  
+If Alice and Bob both go into Airplane Mode and upvote the same idea (`+1` each), reconnecting cleanly converges to **`+2`** — never overwritten.
 
 ---
 
-## Les 3 niveaux de réalité
+## Three Levels of Reality
 
-| Mot-clé | Portée | Persistance | Usage typique |
+| Keyword | Scope | Persistence | Typical Use |
 |---|---|---|---|
-| `local` | Onglet courant uniquement | Mémoire locale | Filtre, saisie brouillon, onglet ouvert |
-| `shared` | Tous les utilisateurs de la *room* | IndexedDB + Réseau CRDT | Notes, votes, tâches, positions de post-its |
-| `presence` | Moi en écriture, autres via `peers` (lecture seule) | Éphémère (effacé à la déconnexion) | Curseur, avatar, « est en train d'écrire… » |
+| `local` | Current tab only | Local memory | Search filter, text draft, UI toggles |
+| `shared` | Every peer in the room | Local + CRDT delta sync | Notes, votes, tasks, sticky positions |
+| `presence` | Self write, others read-only via `peers` | Ephemeral (auto-cleaned on leave) | Cursors, avatars, typing indicators |
 
-### Inférence CRDT automatique à la compilation
+### Automatic CRDT Inference & Static Safety
 
-Le compilateur inspecte la manière dont chaque variable `shared` est mutée et choisit la structure mathématique adaptée :
+The compiler inspects every write site for each `shared` variable (including list items reached through `computed` filters) and selects the right CRDT automatically:
 
-| Opérations détectées | CRDT généré | Garantie hors-ligne |
+| Usage Pattern | Inferred CRDT | Offline Guarantee |
 |---|---|---|
-| Affectation `=` | **LWW-Register** (horloge HLC) | Convergence déterministe même avec horloges désynchronisées |
-| Incréments `+=` / `-=` | **PN-Counter** | Aucun vote/compteur perdu, idempotent face aux doublons réseau |
-| `push` / `insert` / `remove` | **OR-List** (identifiants HLC) | Ajouts & suppressions concurrents fusionnés sans corruption |
-| Champs d'objets `{ ... }` | **CRDT Map** | Fusion champ par champ (éditer un titre + voter en parallèle) |
-| Erreurs distribuées (`peers` muté, `=` mélangé à `+=`) | **Diagnostic `E001`–`E005`** | Bloqué **avant l'exécution** avec explication et suggestion |
+| Assignment `=` | **LWW-Register** (HLC clock) | Deterministic winner even with skewed device clocks |
+| Increments `+=` / `-=` | **PN-Counter** | Commutative & idempotent — never loses offline votes |
+| `push` / `insert` / `remove` | **OR-List** (fractional base-62 order keys) | Concurrent inserts & removes converge deterministically |
+| Nested object `{ ... }` | **CRDT-Map** | Field-by-field merge (edit text + upvote concurrently) |
+| Invalid distributed ops (`peers` write, mixed `=` & `+=`) | **Diagnostics `E001`–`E005`, `W001`–`W002`** | Caught **at compile time** with Rust/Elm-style hints |
 
 ---
 
@@ -82,74 +98,80 @@ Le compilateur inspecte la manière dont chaque variable `shared` est mutée et 
 ```mermaid
 flowchart LR
     WV["Source .wv"] --> C["@weave/compiler\nLexer → Parser → Analyzer → Codegen"]
-    C --> JS["Module JS + Schéma CRDT"]
-    JS --> RT["@weave/runtime\nDOM réactif fin (< 10 Ko) + IndexedDB"]
+    C --> JS["ES Module + CRDT Schema"]
+    JS --> RT["@weave/runtime\nFine-grained DOM + Presence + Transports"]
     RT <--> CRDT["@weave/crdt\nHLC • LWW • PNCounter • Map • ORList"]
-    CRDT <--> T["SyncTransport\nVirtualBus • BroadcastChannel • WebSocket"]
-    T <--> RELAY["@weave/relay\nRelais aveugle (~60 lignes)"]
+    CRDT <--> T["SyncTransport\nVirtualNetwork • BroadcastChannel • WS Relay"]
+    T <--> RELAY["@weave/relay\nSchema-blind WebSocket relay (M3)"]
 ```
 
-### Structure du monorepo
+### Monorepo Layout
 
 ```text
 Weave/
-├── docs/                   # Étude complète d'architecture et spécification du langage
-├── examples/               # Applications .wv de référence (idees, courses, postits)
+├── docs/                   # Consolidated specification, architecture, and roadmap
+├── examples/               # Reference .wv apps (ideas, groceries, stickies)
 └── packages/
-    ├── crdt/               # @weave/crdt — Horloge HLC, primitives CRDT, protocole (100 % pur)
-    ├── compiler/           # @weave/compiler — Lexer, Parser, Analyseur CRDT, Codegen JS (100 % pur)
-    ├── runtime/            # @weave/runtime — Réactivité DOM sans Virtual DOM, transports, IndexedDB
-    ├── relay/              # @weave/relay — Serveur relais WebSocket minimal sans logique métier
-    ├── cli/                # @weave/cli — Commandes weave check / dev / build
-    └── playground/         # @weave/playground — Démo split-screen + simulateur de coupure réseau
+    ├── crdt/               # @weave/crdt — Pure ES2022 HLC, CRDT primitives, WeaveDoc, VirtualNetwork
+    ├── compiler/           # @weave/compiler — Pure ES2022 Lexer, Parser, Analyzer, Diagnostics, JS Codegen
+    ├── runtime/            # @weave/runtime — Reactive DOM (keyed Proxy lists), Presence, BroadcastChannel
+    ├── playground/         # @weave/playground — Split-screen live Playground + network chaos simulator
+    ├── cli/                # @weave/cli — weave check / dev / build commands
+    └── relay/              # @weave/relay — Schema-blind WebSocket room relay
 ```
 
-> **`@weave/crdt` et `@weave/compiler` sont 100 % purs** (aucune dépendance au DOM ni à Node `fs`) : le même compilateur tourne en CLI et directement dans le navigateur pour le Playground.
+> **`@weave/crdt` and `@weave/compiler` are 100% environment-agnostic** (no `window`, `document`, or `fs`): the exact same compiler runs in the Node.js CLI and inside the browser Playground.
 
 ---
 
-## Démarrage rapide
+## Quickstart
 
-Prérequis : **Node.js ≥ 20** (`npm` inclus).
+Requires **Node.js ≥ 20** (`npm` included).
 
 ```bash
-# 1. Installer les dépendances des workspaces
+# 1. Install workspace dependencies
 npm install
 
-# 2. Vérifier les types TypeScript sur tous les packages
+# 2. Type-check all packages
 npm run typecheck
 
-# 3. Lancer la suite de tests (Vitest)
+# 3. Run unit, integration, and 1,000-scenario CRDT convergence fuzz tests
 npm test
 
-# 4. Compiler tous les packages et le Playground statique
+# 4. Build TypeScript packages and the static Playground bundle
 npm run build
 npm run build:playground
 
-# 5. Lancer le Playground interactif split-screen (http://localhost:4173)
+# 5. Launch the interactive split-screen Playground (http://localhost:4173)
 npm run playground
 ```
 
 ---
 
-## Feuille de route
+## Roadmap
 
-- [x] **J0 — Noyau CRDT & Convergence** : HLC, `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList`, `WeaveDoc`, `VirtualNetwork` + fuzzing 1 000 scénarios chaotiques (100 % convergence prouvée)
-- [x] **J1 — Compilateur & Runtime v0** : Lexer (avec `"${...}"`), Parser, inférence CRDT, diagnostics `E001`–`E005` / `W001`–`W002`, codegen JS, `@weave/runtime` (DOM réactif + `PresenceManager` + `BroadcastChannelTransport`) et `weave check`
-- [x] **J2 — Playground Challenge** : Éditeur `.wv` live + 2/3 clients synchronisés côte à côte + mode avion par client + latence/désordre + inspecteur de deltas & schéma CRDT + mode « Vrai onglet » (`BroadcastChannel`) — bundle statique **22 Ko gzip**
-- [ ] **J3 — CLI & Vrai réseau** : `weave dev` / `weave build`, `BroadcastChannel`, IndexedDB et relais WebSocket pour tester PC ↔ téléphone
+- [x] **M0 — CRDT Core & Convergence Proof**: HLC, `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList` (base-62 order keys), `WeaveDoc` (1-RTT bidirectional anti-entropy), `VirtualNetwork`, and 1,000-scenario chaotic fuzzing (100% convergence)
+- [x] **M1 — Compiler & Runtime v0**: Lexer (with `"${...}"` interpolation), Parser, CRDT inference through `computed` provenance, diagnostics `E001`–`E005` / `W001`–`W002`, ES module codegen, fine-grained DOM runtime with keyed `$id` Proxy reconciliation, `PresenceManager`, `BroadcastChannelTransport`, and `weave check`
+- [x] **M2 — Interactive Split-Screen Playground**: Live `.wv` editor (< 2 ms compile), 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, live delta/schema/JS inspector, standalone real-tab mode (`BroadcastChannel`) — static bundle **22.3 kB gzipped**
+- [ ] **M3 — Full CLI, Persistence & Cross-Device Relay**: `weave dev` / `weave build` standalone HTML output, IndexedDB offline persistence, and schema-blind WebSocket relay for live PC ↔ phone collaboration
 
 ---
 
-## Documentation complète
+## Documentation
 
-| Document | Contenu |
+| Document | Contents |
 |---|---|
-| [docs/00_synthese.md](docs/00_synthese.md) | Synthèse complète en 2 pages |
-| [docs/01_constat_et_etat_de_l_art.md](docs/01_constat_et_etat_de_l_art.md) | Comparatif (Yjs, Liveblocks, LiveView, ElectricSQL, Darklang) et rupture |
-| [docs/02_specification_langage.md](docs/02_specification_langage.md) | Grammaire EBNF, règles statiques et 3 exemples complets |
-| [docs/03_modele_crdt_et_reseau.md](docs/03_modele_crdt_et_reseau.md) | Mathématiques CRDT, horloge HLC, protocole réseau et limites assumées |
-| [docs/04_architecture_compilateur_et_runtime.md](docs/04_architecture_compilateur_et_runtime.md) | Pipeline compilateur, JS généré et budget runtime |
-| [docs/05_playground_et_demo_challenge.md](docs/05_playground_et_demo_challenge.md) | Maquette du Playground et scénario de démo en 3 minutes |
-| [docs/06_mvp_et_feuille_de_route.md](docs/06_mvp_et_feuille_de_route.md) | Périmètre CŒUR / V1 / PLUS TARD / NON, risques et jalons |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Guide pour travailler en parallèle à deux (Piste A / Piste B, conventions Git) |
+| [docs/README.md](docs/README.md) | Documentation index and reading order |
+| [docs/00-overview.md](docs/00-overview.md) | Executive summary: thesis, core design, current status |
+| [docs/01-motivation-and-prior-art.md](docs/01-motivation-and-prior-art.md) | The 5-layer tax of collaborative web apps & comparison with existing tools |
+| [docs/02-language-spec.md](docs/02-language-spec.md) | Complete syntax, EBNF grammar, static rules `E001`–`W002`, and annotated examples |
+| [docs/03-crdt-and-sync-model.md](docs/03-crdt-and-sync-model.md) | CRDT math, HLC, base-62 order keys, 1-RTT sync protocol, transports & honest limits |
+| [docs/04-compiler-and-runtime.md](docs/04-compiler-and-runtime.md) | Compiler pipeline, real generated JS output, diagnostics, and reactive DOM runtime |
+| [docs/05-playground-and-demo.md](docs/05-playground-and-demo.md) | Split-screen Playground architecture and scripted 3-minute live demo |
+| [docs/06-roadmap-and-scope.md](docs/06-roadmap-and-scope.md) | Scope triage (Core / V1 / Later / Out of Scope), milestones M0–M3, and risks |
+| [docs/07-dev-plan-m3.md](docs/07-dev-plan-m3.md) | **Contributor execution plan**: package readiness matrix + parallel tickets (`M3-A1`–`M3-B3`) |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Two-developer parallel workflow (Track A / Track B) and coding conventions |
+
+## License
+
+[MIT](LICENSE) © 2026 3dnxstudio

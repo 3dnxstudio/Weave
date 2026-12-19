@@ -1,0 +1,37 @@
+# 00 — Overview
+
+## The Problem
+
+Building a simple collaborative web app today (a brainstorming board, a shared checklist, a sticky-note canvas, a lightweight multiplayer game) requires wiring **five separate layers**: declarative UI (HTML/CSS/React), client state & optimistic updates, network transport (REST + WebSockets + reconnect queues), backend server + database, and offline conflict resolution.
+
+Libraries like Yjs, Automerge, Liveblocks, and ElectricSQL solve pieces of this stack, yet synchronization remains manual, imperative glue bolted onto JavaScript — a language that has no concept of peers, rooms, or distributed state.
+
+**Weave's thesis:** when a variable's network scope becomes a **first-class language keyword**, the compiler can infer the exact conflict-free data structure (CRDT), reject distributed footguns at compile time, and generate all real-time and offline synchronization automatically.
+
+## Core Design: Three Levels of Reality
+
+In **Weave (`.wv`)**, every state declaration explicitly chooses one of three planes:
+
+1. **`local`** — Private to the current tab (draft text, search filter, UI toggles). Never leaves the device.
+2. **`shared`** — **Replicated, conflict-free CRDT state** shared across every peer in the room, including across offline partitions. The compiler inspects every write site to infer the right CRDT automatically:
+   - Direct assignment (`=`) → **LWW-Register** (Last-Write-Wins ordered by Hybrid Logical Clock).
+   - Additive increments (`+=`, `-=`) → **PN-Counter** (two offline `+1` votes merge to `+2`, never overwritten to `+1`).
+   - Lists (`push`, `insert`, `remove`) → **OR-List** (Remove-Wins tombstones + deterministic base-62 fractional order keys).
+   - Objects (`{ ... }`) → **CRDT-Map** (field-by-field merge, never clobbering sibling properties).
+3. **`presence`** — **Ephemeral per-peer state** (cursor coordinates, avatar, typing status). Broadcast throttled at ~30 Hz without history, automatically cleaned up on disconnect (`PRESENCE_BYE` / TTL), and exposed read-only for remote peers via `peers`.
+
+## Why It Is Genuinely Useful
+
+1. **~10× less code** for collaborative apps: live brainstorm boards with votes, private filters, offline convergence, and multiplayer cursors fit in ~35 lines.
+2. **Compile-time distributed safety**: mutating `peers` (`E001`), mixing `=` and `+=` on a shared counter without an explicit annotation (`E002`), mutating state inside `view` (`E003`), or mutating `shared` inside 60 Hz `on move` (`W002`) are caught before code ever runs.
+3. **Offline-first by default**: local mutations apply in 0 ms and converge automatically via 1-RTT bidirectional anti-entropy when connectivity returns.
+4. **Transport-agnostic**: the exact same `.wv` file runs over `VirtualNetwork` (simulator), `BroadcastChannel` (zero-server multi-tab), or a schema-blind WebSocket relay (M3).
+
+## Current Implementation Status
+
+| Milestone | Scope | Status |
+|---|---|---|
+| **M0** | `@weave/crdt` (HLC, `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList`, `WeaveDoc`, `VirtualNetwork`) + 1,000-scenario chaotic fuzzer | **Done** |
+| **M1** | `@weave/compiler` (Lexer, Parser, Analyzer, CRDT inference, diagnostics `E000`–`W002`, JS codegen) + `@weave/runtime` (reactive DOM, `PresenceManager`, `BroadcastChannelTransport`) | **Done** |
+| **M2** | `@weave/playground` split-screen web app (live editor, 2–3 clients, per-client Airplane Mode, latency/reordering, delta/schema/JS inspector, standalone real-tab mode) | **Done** |
+| **M3** | IndexedDB offline persistence, `@weave/relay` WebSocket server + client transport, `@weave/cli` (`check`, `dev`, `build`) | **Next — see [07-dev-plan-m3.md](07-dev-plan-m3.md)** |

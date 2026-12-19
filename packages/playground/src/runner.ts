@@ -30,8 +30,8 @@ export interface CompileAndLoadResult {
 }
 
 /**
- * Compile une source `.wv` dans le navigateur et instancie son module
- * contre `@weave/runtime` sans aucun bundler serveur.
+ * Compiles `.wv` source directly in the browser and binds the emitted module
+ * against `@weave/runtime` with no server-side bundler.
  */
 export function compileAndLoad(source: string): CompileAndLoadResult {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();

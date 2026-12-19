@@ -4,17 +4,17 @@ import { compileAndLoad } from "../src/runner.js";
 import { TEMPLATES } from "../src/templates.js";
 
 describe("@weave/playground", () => {
-  it("compile et charge les 3 templates applicatifs sans erreur", () => {
-    for (const id of ["idees", "courses", "postits"]) {
+  it("compiles and loads all 3 application templates cleanly", () => {
+    for (const id of ["ideas", "groceries", "stickies"]) {
       const tpl = TEMPLATES.find((t) => t.id === id)!;
       const res = compileAndLoad(tpl.source);
-      expect(res.compileResult.ok, `Template ${id} doit compiler`).toBe(true);
+      expect(res.compileResult.ok, `Template '${id}' must compile`).toBe(true);
       expect(res.module).toBeDefined();
       expect(res.runtimeError).toBeUndefined();
     }
   });
 
-  it("le template diagnostics déclenche bien E001, E002 et W002", () => {
+  it("triggers E001, E002, and W002 on the diagnostics demo template", () => {
     const tpl = TEMPLATES.find((t) => t.id === "diagnostics")!;
     const res = compileAndLoad(tpl.source);
     expect(res.compileResult.ok).toBe(false);
@@ -24,12 +24,12 @@ describe("@weave/playground", () => {
     expect(codes.has("W002")).toBe(true);
   });
 
-  it("PlaygroundNetwork route les deltas, journalise les octets et respecte le mode avion", () => {
+  it("routes deltas via PlaygroundNetwork, logs byte counts, and enforces Airplane Mode", () => {
     const net = new PlaygroundNetwork();
     const logs: PacketLogEntry[] = [];
     net.onPacketLog((entry) => logs.push(entry));
 
-    const tpl = TEMPLATES.find((t) => t.id === "idees")!;
+    const tpl = TEMPLATES.find((t) => t.id === "ideas")!;
     const loaded = compileAndLoad(tpl.source);
     expect(loaded.module).toBeDefined();
 
@@ -44,12 +44,12 @@ describe("@weave/playground", () => {
       transport: net.createTransport("bob")
     });
 
-    alice.app.setLocal("brouillon", "Test Playground");
-    alice.actions.ajouter!();
+    alice.app.setLocal("draft", "Playground Test");
+    alice.actions.addNote!();
     expect(bob.app.getSharedList("notes")).toHaveLength(1);
     expect(logs.some((l) => l.type === "DELTA" && l.bytes > 0)).toBe(true);
 
-    // Mode avion sur Alice : double vote concurrent puis reconnexion
+    // Airplane Mode on Alice: concurrent upvotes then reconnect
     const noteId = alice.app.getSharedList("notes")[0]!.$id;
     net.setOnline("alice", false);
     alice.app.setOnline(false);

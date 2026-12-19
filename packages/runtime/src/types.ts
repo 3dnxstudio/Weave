@@ -8,9 +8,9 @@ export interface CreateAppOptions {
   userColor?: string;
   schema: AppSchema;
   transport?: SyncTransport;
-  /** Intervalle de throttling pour le canal presence (défaut 33 ms ≈ 30 Hz). */
+  /** Throttle interval for the presence channel (default 33 ms ≈ 30 Hz). */
   presenceThrottleMs?: number;
-  /** Horloge injectable pour les tests. */
+  /** Injectable physical clock for deterministic tests. */
   now?: () => number;
 }
 

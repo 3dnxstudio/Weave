@@ -1,14 +1,14 @@
 import type { HLC, NodeId } from "./types.js";
 
-/** Sentinelle minimale strictement inférieure à toute horloge réelle */
+/** Minimum sentinel strictly less than any real HLC timestamp. */
 export const ZERO_HLC: Readonly<HLC> = Object.freeze({ ts: 0, count: 0, node: "" });
 
-/** Crée une horloge logique hybride initiale pour un pair donné. */
+/** Creates an initial Hybrid Logical Clock for a given peer. */
 export function createHLC(node: NodeId, now: number = Date.now()): HLC {
   return { ts: now, count: 0, node };
 }
 
-/** Avance l'horloge locale lors d'un événement local (garantit la monotonie stricte). */
+/** Advances the local clock on a local event (strictly monotonic even if wall time moves backward). */
 export function tickHLC(local: HLC, now: number = Date.now()): HLC {
   if (now > local.ts) {
     return { ts: now, count: 0, node: local.node };
@@ -16,7 +16,7 @@ export function tickHLC(local: HLC, now: number = Date.now()): HLC {
   return { ts: local.ts, count: local.count + 1, node: local.node };
 }
 
-/** Met à jour l'horloge locale à la réception d'un message distant. */
+/** Advances the local clock upon receiving a remote clock value. */
 export function receiveHLC(local: HLC, remote: HLC, now: number = Date.now()): HLC {
   const maxTs = Math.max(local.ts, remote.ts, now);
   if (maxTs === local.ts && maxTs === remote.ts) {
@@ -32,8 +32,8 @@ export function receiveHLC(local: HLC, remote: HLC, now: number = Date.now()): H
 }
 
 /**
- * Comparaison totale stricte entre deux horloges HLC.
- * Retourne < 0 si a < b, > 0 si a > b, 0 uniquement si strictement identiques.
+ * Strict total order comparison between two HLC clocks.
+ * Returns < 0 if a < b, > 0 if a > b, and 0 only if strictly identical.
  */
 export function compareHLC(a: HLC, b: HLC): number {
   if (a.ts !== b.ts) return a.ts - b.ts;
@@ -42,12 +42,12 @@ export function compareHLC(a: HLC, b: HLC): number {
   return a.node < b.node ? -1 : 1;
 }
 
-/** Retourne la plus grande des deux horloges HLC. */
+/** Returns the greater of two HLC timestamps. */
 export function maxHLC(a: HLC, b: HLC): HLC {
   return compareHLC(a, b) >= 0 ? a : b;
 }
 
-/** Formate une horloge HLC en chaîne lexicographiquement ordonnée (ex. clé d'item). */
+/** Formats an HLC timestamp into a lexicographically sortable string key. */
 export function formatHLC(hlc: HLC): string {
   const ts = String(Math.max(0, Math.trunc(hlc.ts))).padStart(15, "0");
   const count = String(Math.max(0, Math.trunc(hlc.count))).padStart(6, "0");

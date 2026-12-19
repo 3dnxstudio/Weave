@@ -1,4 +1,4 @@
-/** Utilitaires purs utilisés par le code généré par @weave/compiler. */
+/** Pure helper functions called by code generated from `@weave/compiler`. */
 
 export function count(value: unknown): number {
   if (Array.isArray(value)) return value.length;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { VirtualNetwork, WeaveDoc, type CRDTFieldSchema } from "../src/index.js";
 
-/** PRNG déterministe (Mulberry32) pour rejouer exactement tout scénario de fuzzing. */
+/** Deterministic PRNG (Mulberry32) so any fuzz failure is 100% reproducible from its seed. */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -14,34 +14,34 @@ function mulberry32(seed: number): () => number {
 }
 
 const fuzzSchema: Record<string, CRDTFieldSchema> = {
-  titre: { kind: "lww", initial: "Init" },
+  title: { kind: "lww", initial: "Init" },
   score: { kind: "pn-counter", initial: 0 },
   notes: {
     kind: "or-list",
     item: {
       kind: "crdt-map",
       fields: {
-        texte: { kind: "lww", initial: "" },
+        text: { kind: "lww", initial: "" },
         votes: { kind: "pn-counter", initial: 0 },
-        fait: { kind: "lww", initial: false }
+        done: { kind: "lww", initial: false }
       }
     }
   }
 };
 
-describe("Fuzzing de convergence CRDT (critère de sortie J0)", () => {
-  it("converge à 100 % sur 1 000 scénarios chaotiques (coupures, désordre, doublons, pertes, dérive d'horloge)", () => {
+describe("CRDT Convergence Fuzzer (M0 exit criterion)", () => {
+  it("converges 100% across 1,000 chaotic scenarios (disconnects, reordering, duplicates, drops, clock skew)", () => {
     const SCENARIOS = 1000;
 
     for (let seed = 1; seed <= SCENARIOS; seed++) {
       const rng = mulberry32(seed);
       const net = new VirtualNetwork();
-      const peerCount = 3 + Math.floor(rng() * 3); // 3 à 5 pairs
+      const peerCount = 3 + Math.floor(rng() * 3); // 3 to 5 peers
       const baseTime = 1_700_000_000_000;
 
       const docs: WeaveDoc[] = [];
       for (let p = 0; p < peerCount; p++) {
-        // Dérive d'horloge volontaire entre -60s et +60s par appareil
+        // Deliberate physical clock skew between -60s and +60s per device
         let clockSkew = Math.floor((rng() - 0.5) * 120_000);
         const nodeId = `peer-${p}`;
         docs.push(
@@ -58,25 +58,25 @@ describe("Fuzzing de convergence CRDT (critère de sortie J0)", () => {
         );
       }
 
-      const steps = 25 + Math.floor(rng() * 16); // 25 à 40 actions par scénario
+      const steps = 25 + Math.floor(rng() * 16); // 25 to 40 actions per scenario
       for (let step = 0; step < steps; step++) {
         const doc = docs[Math.floor(rng() * docs.length)]!;
         const roll = rng();
 
         if (roll < 0.14) {
-          // Écriture LWW racine
-          doc.set("titre", `T-${seed}-${step}-${doc.nodeId}`);
+          // Root LWW write
+          doc.set("title", `T-${seed}-${step}-${doc.nodeId}`);
         } else if (roll < 0.28) {
-          // Incrément/décrément PN-Counter racine
+          // Root PN-Counter increment/decrement
           const delta = rng() < 0.7 ? 1 + Math.floor(rng() * 3) : -(1 + Math.floor(rng() * 2));
           doc.add("score", delta);
         } else if (roll < 0.48) {
-          // Push ou insert dans ORList
+          // Push or insert into ORList
           const list = doc.getList("notes");
           const item = {
-            texte: `Note-${step}-${doc.nodeId}`,
+            text: `Note-${step}-${doc.nodeId}`,
             votes: Math.floor(rng() * 2),
-            fait: rng() < 0.3
+            done: rng() < 0.3
           };
           if (rng() < 0.5) {
             doc.listPush("notes", item);
@@ -85,29 +85,29 @@ describe("Fuzzing de convergence CRDT (critère de sortie J0)", () => {
             doc.listInsert("notes", idx, item);
           }
         } else if (roll < 0.72) {
-          // Mutation d'un item existant (LWW ou PN-Counter)
+          // Mutate an existing item (LWW or PN-Counter)
           const items = doc.getList("notes").items();
           if (items.length > 0) {
             const target = items[Math.floor(rng() * items.length)]!;
             const fieldRoll = rng();
             if (fieldRoll < 0.4) {
-              doc.listSetItemField("notes", target.id, "texte", `Edit-${step}-${doc.nodeId}`);
+              doc.listSetItemField("notes", target.id, "text", `Edit-${step}-${doc.nodeId}`);
             } else if (fieldRoll < 0.75) {
               const delta = rng() < 0.75 ? 1 : -1;
               doc.listAddItemField("notes", target.id, "votes", delta);
             } else {
-              doc.listSetItemField("notes", target.id, "fait", rng() < 0.5);
+              doc.listSetItemField("notes", target.id, "done", rng() < 0.5);
             }
           }
         } else if (roll < 0.82) {
-          // Suppression d'un item (tombstone Remove-Wins)
+          // Remove an item (Remove-Wins tombstone)
           const items = doc.getList("notes").items();
           if (items.length > 0) {
             const target = items[Math.floor(rng() * items.length)]!;
             doc.listRemove("notes", target.id);
           }
         } else {
-          // Chaos réseau : coupure / reconnexion d'un pair
+          // Network chaos: toggle a peer offline/online
           const online = !net.isOnline(doc.nodeId);
           net.setOnline(doc.nodeId, online);
           if (online) {
@@ -115,13 +115,13 @@ describe("Fuzzing de convergence CRDT (critère de sortie J0)", () => {
           }
         }
 
-        // Chaos sur les paquets en vol : désordre, duplication, perte
+        // In-flight chaos: reordering, duplication, packet drops
         if (rng() < 0.6) net.deliverRandom(rng);
         if (rng() < 0.25) net.duplicateRandom(rng);
         if (rng() < 0.15) net.dropRandom(rng);
       }
 
-      // Phase de guérison : tous les pairs reviennent en ligne et synchronisent
+      // Healing phase: bring all peers back online and exchange anti-entropy syncs
       for (const doc of docs) {
         net.setOnline(doc.nodeId, true);
       }
@@ -130,13 +130,13 @@ describe("Fuzzing de convergence CRDT (critère de sortie J0)", () => {
       }
       net.deliverAll();
 
-      // Vérification stricte : 100 % des pairs convergent vers exactement le même état et la même valeur
+      // Strict check: 100% of peers converge to identical value() AND internal state()
       const refValue = docs[0]!.value();
       const refState = docs[0]!.state();
 
       for (let p = 1; p < docs.length; p++) {
-        expect(docs[p]!.value(), `Divergence de value() sur seed=${seed}, peer=${p}`).toEqual(refValue);
-        expect(docs[p]!.state(), `Divergence de state() sur seed=${seed}, peer=${p}`).toEqual(refState);
+        expect(docs[p]!.value(), `value() divergence on seed=${seed}, peer=${p}`).toEqual(refValue);
+        expect(docs[p]!.state(), `state() divergence on seed=${seed}, peer=${p}`).toEqual(refState);
       }
     }
   });

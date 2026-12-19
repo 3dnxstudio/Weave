@@ -2,7 +2,7 @@
   "name": "weave-monorepo",
   "private": true,
   "version": "0.1.0",
-  "description": "Weave (.wv) — Langage web multijoueur et offline-first par défaut",
+  "description": "Weave (.wv) — A multiplayer-first, offline-first web programming language",
   "type": "module",
   "engines": {
     "node": ">=20.0.0"

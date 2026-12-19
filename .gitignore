@@ -1,20 +1,20 @@
-# Dépendances
+# Dependencies
 node_modules/
 
-# Builds & artefacts
+# Build outputs & artifacts
 dist/
 dist-web/
 build/
 coverage/
 *.tsbuildinfo
 
-# Environnement & logs
+# Environment & logs
 .env
 .env.*
 *.log
 npm-debug.log*
 
-# OS & éditeurs
+# OS & editor files
 .DS_Store
 Thumbs.db
 .idea/

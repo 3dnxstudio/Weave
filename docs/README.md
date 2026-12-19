@@ -1,23 +1,21 @@
-# Étude Langage Web Multijoueur par défaut — Nom de code « Weave »
+# Weave Documentation Index
 
-Étude du 2026-12-19 pour concevoir un **nouveau langage de programmation web *sync-native* et *local-first*** dans le cadre du challenge « inventer un nouveau langage ou protocole à la fois audacieux et réellement utile ».
+Technical documentation for **Weave (`.wv`)**, a multiplayer-first, offline-first web programming language where state synchronization and ephemeral presence are native language primitives (`local`, `shared`, `presence`).
 
-L'ambition : faire disparaître la plomberie réseau (API REST, WebSockets, gestion de conflits, synchronisation hors-ligne, présence) en l'intégrant directement dans la **sémantique du langage** et le **compilateur**, via trois portées d'état natives (`local`, `shared`, `presence`).
+## Reading Order
 
-## Lire dans cet ordre
-
-| Doc | Contenu |
+| Document | Focus |
 |---|---|
-| [00_synthese.md](00_synthese.md) | **Les deux pages à lire si on ne lit que ça** : constat, idée centrale, MVP, décisions |
-| [01_constat_et_etat_de_l_art.md](01_constat_et_etat_de_l_art.md) | Pourquoi le Web collaboratif est cassé, comparatif de l'existant, où est la vraie rupture |
-| [02_specification_langage.md](02_specification_langage.md) | Syntaxe, grammaire, règles statiques du compilateur, 3 exemples complets commentés |
-| [03_modele_crdt_et_reseau.md](03_modele_crdt_et_reseau.md) | Inférence automatique vers les CRDT, horloges HLC, présence, transports P2P/WS, limites |
-| [04_architecture_compilateur_et_runtime.md](04_architecture_compilateur_et_runtime.md) | Pipeline compilateur TypeScript (CLI + navigateur), runtime réactif < 10 Ko, diagnostics |
-| [05_playground_et_demo_challenge.md](05_playground_et_demo_challenge.md) | Conception du Playground interactif split-screen et scénario de démo en 3 minutes |
-| [06_mvp_et_feuille_de_route.md](06_mvp_et_feuille_de_route.md) | Périmètre CŒUR / V1 / PLUS TARD / NON, jalons J0–J3, risques et décisions attendues |
+| [00-overview.md](00-overview.md) | **Start here (2-minute summary)**: thesis, core primitives, current status (M0–M2 done) |
+| [01-motivation-and-prior-art.md](01-motivation-and-prior-art.md) | The 5-layer tax of collaborative web apps, comparison with Yjs/Liveblocks/LiveView/ElectricSQL, and why the compiler matters |
+| [02-language-spec.md](02-language-spec.md) | Complete `.wv` language specification, EBNF grammar, static diagnostics `E000`–`W002`, and annotated examples |
+| [03-crdt-and-sync-model.md](03-crdt-and-sync-model.md) | CRDT math, HLC, base-62 fractional order keys, 1-RTT anti-entropy sync protocol, presence, transports, and honest limits |
+| [04-compiler-and-runtime.md](04-compiler-and-runtime.md) | Actual compiler pipeline, real emitted JS module format, diagnostics, and keyed Proxy DOM runtime |
+| [05-playground-and-demo.md](05-playground-and-demo.md) | Split-screen Playground architecture, standalone multi-tab mode, and scripted 3-minute live demo |
+| [06-roadmap-and-scope.md](06-roadmap-and-scope.md) | Scope triage (Core / V1 / Later / Out of Scope), milestone status (M0–M3), and technical risks |
+| [07-dev-plan-m3.md](07-dev-plan-m3.md) | **Contributor execution plan**: current package readiness matrix + independent parallel tickets (`M3-A1`–`M3-B3`) ready to pick up |
 
-## État du projet
+## Current Project Status
 
-- **Phase actuelle :** Étude d'architecture et spécification (prêt pour validation avant J0).
-- **Nom de code provisoire :** **Weave** (extension `.wv`) — *tisser l'état entre les pairs*. Modifiable avant le démarrage du code.
-- **Cible technique recommandée :** Compilateur et runtime en TypeScript (sans dépendance lourde), exécutables à la fois en CLI Node.js et directement dans le navigateur pour le Playground de démonstration.
+- **Completed & verified:** M0 (`@weave/crdt` + 1,000-scenario chaotic fuzzer), M1 (`@weave/compiler` + `@weave/runtime` + `weave check`), and M2 (`@weave/playground`, 22.3 kB gzipped static bundle).
+- **Up next (M3):** IndexedDB local persistence, schema-blind WebSocket relay + `WebSocketRelayTransport`, full CLI (`weave dev`, `weave build`, `weave check <file.wv>`), and cross-device PC ↔ phone testing.

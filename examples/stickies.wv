@@ -1,0 +1,31 @@
+app "Live Stickies" room "workshop"
+
+shared stickies = []
+presence cursor = { x: 0, y: 0 }
+local selection = null
+
+action createSticky(e) {
+  stickies.push({ x: e.x, y: e.y, text: "New note", color: me.color })
+}
+
+view on move(e) -> cursor = { x: e.x, y: e.y } {
+  header {
+    title("Double-click to place a sticky note")
+    badge("${stickies.count} notes • ${peers.count + 1} online")
+    status_bar()
+  }
+
+  canvas(on dblclick(e): createSticky(e)) {
+    for note in stickies {
+      card(x: note.x, y: note.y, color: note.color,
+           on drag(e): { note.x = e.x; note.y = e.y }) {
+        textarea(bind: note.text)
+        button("✕", on click: stickies.remove(note))
+      }
+    }
+
+    for p in peers {
+      cursor(x: p.cursor.x, y: p.cursor.y, color: p.color, label: p.name)
+    }
+  }
+}

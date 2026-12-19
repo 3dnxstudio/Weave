@@ -31,7 +31,7 @@ function summarizeMessage(msg: WireMessage): string {
     const keys = Object.keys(msg.patch.fields);
     return `DELTA [${keys.join(", ")}]`;
   }
-  if (msg.type === "SYNC_REQ") return "SYNC_REQ (anti-entropie bidirectionnelle)";
+  if (msg.type === "SYNC_REQ") return "SYNC_REQ (1-RTT bidirectional anti-entropy)";
   if (msg.type === "SYNC_RES") return `SYNC_RES → ${msg.to}`;
   if (msg.type === "PRESENCE") {
     const keys = Object.keys(msg.data).filter((k) => !k.startsWith("__"));
@@ -41,10 +41,10 @@ function summarizeMessage(msg: WireMessage): string {
 }
 
 /**
- * Simulateur réseau temps réel pour le Playground :
- * - coupure / reconnexion individuelle (mode avion)
- * - latence réglable (0–2000 ms) + option de réordonnancement (jitter)
- * - télémétrie en octets de chaque paquet pour l'inspecteur
+ * Real-time in-browser network simulator for the Playground:
+ * - per-client Airplane Mode toggles
+ * - configurable latency (0–2000 ms) + optional packet reordering jitter
+ * - byte-level telemetry log for every delivered packet
  */
 export class PlaygroundNetwork {
   private readonly peers = new Map<NodeId, PeerRecord>();

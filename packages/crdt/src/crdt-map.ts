@@ -12,7 +12,7 @@ import { PNCounter } from "./pn-counter.js";
 export type NodeBuilder = (schema: CRDTFieldSchema) => CRDTNode;
 
 /**
- * CRDT Map structurée : chaque champ est un CRDT indépendant fusionné champ par champ.
+ * Structured CRDT Map: each field is an independent CRDT merged field-by-field.
  */
 export class CRDTMap implements CRDTNode<Record<string, unknown>, CRDTMapState> {
   readonly kind = "crdt-map" as const;
@@ -31,7 +31,7 @@ export class CRDTMap implements CRDTNode<Record<string, unknown>, CRDTMapState> 
   get<T extends CRDTNode = CRDTNode>(key: string): T {
     const node = this.fields.get(key);
     if (!node) {
-      throw new Error(`Champ CRDTMap inconnu : '${key}'`);
+      throw new Error(`Unknown CRDTMap field: '${key}'`);
     }
     return node as T;
   }
@@ -60,29 +60,29 @@ export class CRDTMap implements CRDTNode<Record<string, unknown>, CRDTMapState> 
     return { kind: "crdt-map", fields: out };
   }
 
-  /** Écrit un champ LWW et retourne le delta minimal correspondant. */
+  /** Writes an LWW field and returns the corresponding minimal delta. */
   setField(key: string, value: unknown, clock: HLC): CRDTMapState | null {
     const child = this.get(key);
     if (!(child instanceof LWWRegister)) {
-      throw new Error(`Le champ '${key}' n'est pas un LWWRegister (kind='${child.kind}')`);
+      throw new Error(`Field '${key}' is not an LWWRegister (kind='${child.kind}')`);
     }
     const delta = child.set(value, clock);
     if (!delta) return null;
     return { kind: "crdt-map", fields: { [key]: delta } };
   }
 
-  /** Incrémente/décrémente un champ PN-Counter et retourne le delta minimal. */
+  /** Increments or decrements a PN-Counter field and returns the minimal delta. */
   addField(key: string, amount: number, nodeId: NodeId): CRDTMapState | null {
     const child = this.get(key);
     if (!(child instanceof PNCounter)) {
-      throw new Error(`Le champ '${key}' n'est pas un PNCounter (kind='${child.kind}')`);
+      throw new Error(`Field '${key}' is not a PNCounter (kind='${child.kind}')`);
     }
     const delta = child.add(amount, nodeId);
     if (!delta) return null;
     return { kind: "crdt-map", fields: { [key]: delta } };
   }
 
-  /** Initialise plusieurs champs d'un coup (ex. lors d'un push dans une ORList). */
+  /** Initializes multiple fields at once (e.g. when pushing an object into an ORList). */
   applyInitialObject(values: Record<string, unknown>, clock: HLC, nodeId: NodeId): CRDTMapState {
     const deltaFields: Record<string, CRDTState> = {};
     for (const [key, val] of Object.entries(values)) {
@@ -106,7 +106,7 @@ export class CRDTMap implements CRDTNode<Record<string, unknown>, CRDTMapState> 
     return { kind: "crdt-map", fields: deltaFields };
   }
 
-  /** Fusionne un état/delta distant champ par champ. */
+  /** Merges a remote state or delta field-by-field. */
   merge(remote: CRDTMapState): boolean {
     let changed = false;
     for (const [key, remoteFieldState] of Object.entries(remote.fields)) {

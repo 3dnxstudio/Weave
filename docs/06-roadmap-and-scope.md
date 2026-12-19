@@ -1,0 +1,31 @@
+# 06 — Scope Triage, Milestones, and Risks
+
+## 1. Feature Triage
+
+| Tier | Scope | Status |
+|---|---|---|
+| **CORE (M0–M2)** | • Pure ES2022 CRDT engine (`HLC`, `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList`, `WeaveDoc`, `VirtualNetwork`) + 1,000-scenario convergence fuzzer<br>• Full compiler (`Lexer`, `Parser`, `Analyzer` with `computed` provenance, `E000`–`E005` / `W001`–`W002`, ES module `Codegen`, Rust-style `formatDiagnostic`)<br>• Reactive DOM runtime (`createApp`, `PresenceManager`, `BroadcastChannelTransport`, `$id`-keyed Proxy list reconciliation, default CSS theme)<br>• Interactive split-screen Playground (2–3 clients, per-client Airplane Mode, latency/reordering, 3-tab inspector, real-tab mode, 22.3 kB gzip static bundle) | **Done** |
+| **V1 (M3)** | • Schema-blind WebSocket relay server (`@weave/relay`) + `WebSocketRelayTransport` in `@weave/runtime`<br>• Offline local persistence via IndexedDB (`weave:<app>:<room>`) with debounced snapshots<br>• Full CLI (`weave check <file.wv>`, `weave dev <file.wv>` with LAN URL, `weave build <file.wv>` emitting standalone HTML)<br>• Playground state preservation across live edits + URL snippet sharing (`#code=...`) | **In Progress — see [07-dev-plan-m3.md](07-dev-plan-m3.md)** |
+| **LATER** | • Character-level collaborative text CRDT (`@text` / RGA-YATA) for long documents<br>• Pure P2P `WebRTCTransport` (WebSocket used only for signaling)<br>• End-to-end room encryption via URL fragment key (`#key=...`)<br>• VS Code extension (syntax highlighting + LSP powered by `@weave/compiler`)<br>• Tombstone garbage collection and collaborative Undo/Redo | Planned |
+| **OUT OF SCOPE** | • Replacing general-purpose TypeScript or importing arbitrary npm packages inside `.wv`<br>• Authoritative SQL databases or strict ACID banking transactions<br>• Classic Server-Side Rendering (SSR) / SEO | Explicit Non-Goal |
+
+## 2. Milestones & Exit Criteria
+
+- **M0 — CRDT Core & Convergence Proof (`Done`)**
+  - *Exit criterion met:* 1,000 chaotic scenarios (3–5 peers, ±60 s clock drift, disconnects, packet reordering/duplication/drops) converge 100% identically (`packages/crdt/tests/convergence.fuzz.test.ts`).
+- **M1 — Compiler & Runtime v0 (`Done`)**
+  - *Exit criterion met:* all 3 reference `.wv` examples compile with exact inferred CRDT schemas, all `E001`–`W002` diagnostics fire accurately, and compiled JS runs end-to-end across two peers on `VirtualNetwork`.
+- **M2 — Interactive Playground (`Done`)**
+  - *Exit criterion met:* split-screen Playground builds cleanly to a 22.3 kB gzipped static bundle, runs the full 3-minute demo script, and passes automated tests.
+- **M3 — CLI, IndexedDB Persistence & Cross-Device Relay (`Next`)**
+  - *Exit criterion:* running `weave dev examples/ideas.wv` serves a live app reachable from a phone on the same Wi-Fi; both devices sync in real time, survive Airplane Mode + full page reload (IndexedDB), and converge on reconnect.
+
+## 3. Technical Risks & Mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| **Grammar bloat** (trying to parse full JS inside `.wv`) | Parser fragility, schedule slip | Keep `.wv` deliberately compact (no `class`, `async/await`, or generics); delegate rich helpers to `@weave/runtime` |
+| **Losing input focus during remote updates** | Broken live editing UX | Solved in M1 via `$id`-keyed `mountList` with per-item live `Proxy` (`dom.ts`) |
+| **Tombstone growth in `ORList`** | Memory growth on long-lived rooms | Acceptable for V0/V1 (< 10,000 items); causal compaction planned for Later |
+| **Concurrent typing inside a single text field** | LWW replaces whole string | Documented V0 behavior (ideal for titles/short notes); `@text` character CRDT planned for V1 |
+| **Playground XSS via shared code links** | Security risk on public demo | DOM runtime strictly uses `textContent` (never `innerHTML`), and `.wv` compiles only to controlled `@weave/runtime` calls |

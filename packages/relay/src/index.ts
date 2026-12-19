@@ -10,8 +10,8 @@ export interface RoomBroadcaster {
 }
 
 /**
- * Squelette du micro-relais WebSocket aveugle (J3).
- * Le relais ne connaît aucun schéma métier : il route uniquement les WireMessage par `room`.
+ * Schema-blind WebSocket relay server placeholder (see ticket M3-A1 in docs/07-dev-plan-m3.md).
+ * The relay routes WireMessage payloads strictly by `room` without knowing any app schema.
  */
 export function describeRelay(config: RelayConfig): string {
   const host = config.host ?? "127.0.0.1";

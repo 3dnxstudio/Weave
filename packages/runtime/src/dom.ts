@@ -218,8 +218,9 @@ export function onEvent(
 }
 
 /**
- * Réconciliation de liste indexée par `$id` ou `id` stable :
- * préserve les nœuds DOM existants (et le focus des inputs) lors des mises à jour distantes.
+ * Keyed list reconciliation indexed by stable `$id` or `id`:
+ * preserves existing DOM subtrees (and keyboard input focus) across remote updates
+ * by updating each item's live Proxy box in place.
  */
 export function mountList<T>(
   app: WeaveAppInstance,
@@ -363,7 +364,7 @@ export function mountStatusBar(app: WeaveAppInstance, parent: Node): void {
     const pending = app.network.pendingOps;
     el.className = online ? "wv-status-bar" : "wv-status-bar is-offline";
     el.textContent = online
-      ? `● En ligne (${app.peers.count + 1})`
-      : `○ Hors-ligne (${pending} op${pending > 1 ? "s" : ""} en attente)`;
+      ? `● Online (${app.peers.count + 1})`
+      : `○ Offline (${pending} op${pending === 1 ? "" : "s"} pending)`;
   });
 }

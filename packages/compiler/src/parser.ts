@@ -71,7 +71,7 @@ export function parse(tokens: Token[]): ParseResult {
   const expect = (kind: TokenKind, expectedLabel: string, value?: string): Token => {
     if (check(kind, value)) return advance();
     const tok = peek();
-    errorAt(tok.span, `Attendu ${expectedLabel}, trouvé '${tok.value || tok.kind}'.`);
+    errorAt(tok.span, `Expected ${expectedLabel}, found '${tok.value || tok.kind}'.`);
     return tok;
   };
 
@@ -80,20 +80,20 @@ export function parse(tokens: Token[]): ParseResult {
     if (tok.kind === "IDENT" || tok.kind === "KEYWORD") {
       return advance();
     }
-    errorAt(tok.span, `Attendu ${label}, trouvé '${tok.value || tok.kind}'.`);
+    errorAt(tok.span, `Expected ${label}, found '${tok.value || tok.kind}'.`);
     return tok;
   };
 
-  // --- Déclarations top-level ---
+  // --- Top-level declarations ---
 
   const parseAppDecl = (): AppDeclNode => {
     const start = expect("KEYWORD", "'app'", "app");
-    const nameTok = expect("STRING", "un nom d'application entre guillemets");
+    const nameTok = expect("STRING", "a quoted application title");
     let room: string | undefined;
     let end = nameTok.span;
 
     if (match("KEYWORD", "room")) {
-      const roomTok = expect("STRING", "un nom de room entre guillemets");
+      const roomTok = expect("STRING", "a quoted room name");
       room = roomTok.value;
       end = roomTok.span;
     }
@@ -109,18 +109,18 @@ export function parse(tokens: Token[]): ParseResult {
   const parseStateDecl = (): StateDeclNode => {
     const scopeTok = advance();
     const scope = scopeTok.value as ScopeKind;
-    const nameTok = expect("IDENT", "un nom de variable");
+    const nameTok = expect("IDENT", "a variable name");
 
     let annotation: CRDTAnnotation | undefined;
     if (match("AT")) {
-      const annTok = expectIdentOrKeywordName("une annotation (@counter, @lww, @text, @unique)");
+      const annTok = expectIdentOrKeywordName("a CRDT annotation (@counter, @lww, @text, @unique)");
       if (VALID_ANNOTATIONS.has(annTok.value as CRDTAnnotation)) {
         annotation = annTok.value as CRDTAnnotation;
       } else {
         errorAt(
           annTok.span,
-          `Annotation inconnue '@${annTok.value}'.`,
-          "Annotations supportées : @counter, @lww, @text, @unique."
+          `Unknown annotation '@${annTok.value}'.`,
+          "Supported annotations: @counter, @lww, @text, @unique."
         );
       }
     }
@@ -141,7 +141,7 @@ export function parse(tokens: Token[]): ParseResult {
 
   const parseComputedDecl = (): ComputedDeclNode => {
     const start = expect("KEYWORD", "'computed'", "computed");
-    const nameTok = expect("IDENT", "un nom de valeur calculée");
+    const nameTok = expect("IDENT", "a computed property name");
     expect("ASSIGN", "'='");
     const expr = parseExpr();
     match("SEMI");
@@ -155,12 +155,12 @@ export function parse(tokens: Token[]): ParseResult {
 
   const parseActionDecl = (): ActionDeclNode => {
     const start = expect("KEYWORD", "'action'", "action");
-    const nameTok = expect("IDENT", "un nom d'action");
+    const nameTok = expect("IDENT", "an action name");
     expect("LPAREN", "'('");
     const params: string[] = [];
     if (!check("RPAREN") && !isAtEnd()) {
       do {
-        params.push(expect("IDENT", "un nom de paramètre").value);
+        params.push(expect("IDENT", "a parameter name").value);
       } while (match("COMMA"));
     }
     expect("RPAREN", "')'");
@@ -180,10 +180,10 @@ export function parse(tokens: Token[]): ParseResult {
 
     while (check("KEYWORD", "on")) {
       const hookStart = advance();
-      const eventTok = expectIdentOrKeywordName("un nom d'événement");
+      const eventTok = expectIdentOrKeywordName("an event name");
       let param: string | undefined;
       if (match("LPAREN")) {
-        param = expect("IDENT", "un paramètre d'événement").value;
+        param = expect("IDENT", "an event parameter name").value;
         expect("RPAREN", "')'");
       }
       expect("ARROW", "'->'");
@@ -261,7 +261,7 @@ export function parse(tokens: Token[]): ParseResult {
     };
   };
 
-  // --- View Nodes ---
+  // --- View nodes ---
 
   const parseViewBlock = (): ViewNode[] => {
     expect("LBRACE", "'{'");
@@ -278,7 +278,7 @@ export function parse(tokens: Token[]): ParseResult {
   const parseViewNode = (): ViewNode => {
     if (check("KEYWORD", "for")) {
       const start = advance();
-      const iterator = expect("IDENT", "une variable d'itération").value;
+      const iterator = expect("IDENT", "a loop variable").value;
       expect("KEYWORD", "'in'", "in");
       const iterable = parseExpr();
       const children = parseViewBlock();
@@ -310,13 +310,16 @@ export function parse(tokens: Token[]): ParseResult {
       return node;
     }
 
-    if (check("IDENT") && (peek(1).kind === "ASSIGN" || peek(1).kind === "PLUS_ASSIGN" || peek(1).kind === "MINUS_ASSIGN")) {
+    if (
+      check("IDENT") &&
+      (peek(1).kind === "ASSIGN" || peek(1).kind === "PLUS_ASSIGN" || peek(1).kind === "MINUS_ASSIGN")
+    ) {
       const badStmt = parseStmt();
       diagnostics.push({
         code: "E003",
         severity: "error",
-        message: "Les mutations d'état ne sont autorisées que dans un bloc 'action' ou un gestionnaire 'on'.",
-        hint: "Déplacez cette mutation dans une action ou un événement (ex. on click: ...).",
+        message: "State mutations are only allowed inside an 'action' block or an 'on' event handler.",
+        hint: "Move this mutation into an action or event handler (e.g., on click: ...).",
         span: badStmt.span
       });
       return {
@@ -328,7 +331,7 @@ export function parse(tokens: Token[]): ParseResult {
       };
     }
 
-    const tagTok = expect("IDENT", "un composant UI");
+    const tagTok = expect("IDENT", "a UI component tag");
     const args: ElementArg[] = [];
 
     if (match("LPAREN")) {
@@ -352,13 +355,13 @@ export function parse(tokens: Token[]): ParseResult {
   };
 
   const parseElementArg = (): ElementArg => {
-    // on click: ajouter  |  on drag(e): { ... }  |  on click: note.votes += 1
+    // on click: addNote  |  on drag(e): { ... }  |  on click: note.votes += 1
     if (check("KEYWORD", "on")) {
       const start = advance();
-      const eventTok = expectIdentOrKeywordName("un nom d'événement");
+      const eventTok = expectIdentOrKeywordName("an event name");
       let param: string | undefined;
       if (match("LPAREN")) {
-        param = expect("IDENT", "un paramètre d'événement").value;
+        param = expect("IDENT", "an event parameter name").value;
         expect("RPAREN", "')'");
       }
       expect("COLON", "':'");
@@ -372,7 +375,7 @@ export function parse(tokens: Token[]): ParseResult {
       };
     }
 
-    // Argument nommé : key: expr
+    // Named argument: key: expr
     if ((check("IDENT") || check("KEYWORD")) && peek(1).kind === "COLON") {
       const keyTok = advance();
       advance(); // ':'
@@ -393,7 +396,7 @@ export function parse(tokens: Token[]): ParseResult {
     };
   };
 
-  // --- Expressions (Pratt / précédence) ---
+  // --- Expressions (precedence climbing) ---
 
   const parseExpr = (): ExprNode => parseLambda();
 
@@ -489,7 +492,7 @@ export function parse(tokens: Token[]): ParseResult {
 
     while (true) {
       if (match("DOT")) {
-        const propTok = expectIdentOrKeywordName("un nom de propriété");
+        const propTok = expectIdentOrKeywordName("a property name");
         expr = {
           kind: "Member",
           object: expr,
@@ -569,7 +572,7 @@ export function parse(tokens: Token[]): ParseResult {
           endSpan = tail.span;
           break;
         }
-        errorAt(peek().span, "Fin de chaîne interpolée attendue.");
+        errorAt(peek().span, "Expected end of interpolated string.");
         break;
       }
 
@@ -608,7 +611,7 @@ export function parse(tokens: Token[]): ParseResult {
       const properties: ObjectPropNode[] = [];
       if (!check("RBRACE") && !isAtEnd()) {
         do {
-          const keyTok = expectIdentOrKeywordName("un nom de propriété d'objet");
+          const keyTok = expectIdentOrKeywordName("an object property name");
           expect("COLON", "':'");
           const val = parseExpr();
           properties.push({ key: keyTok.value, value: val, span: mergeSpan(keyTok.span, val.span) });
@@ -618,12 +621,12 @@ export function parse(tokens: Token[]): ParseResult {
       return { kind: "Object", properties, span: mergeSpan(tok.span, close.span) };
     }
 
-    errorAt(tok.span, `Expression attendue, trouvé '${tok.value || tok.kind}'.`);
+    errorAt(tok.span, `Expected an expression, found '${tok.value || tok.kind}'.`);
     advance();
     return { kind: "Literal", value: null, span: tok.span };
   };
 
-  // --- Boucle racine ---
+  // --- Root loop ---
 
   const startSpan = peek().span;
   let app: AppDeclNode | undefined;
@@ -659,8 +662,8 @@ export function parse(tokens: Token[]): ParseResult {
 
     errorAt(
       tok.span,
-      `Déclaration inattendue '${tok.value || tok.kind}' au niveau racine.`,
-      "Attendu : app, local, shared, presence, computed, action ou view."
+      `Unexpected top-level token '${tok.value || tok.kind}'.`,
+      "Expected one of: app, local, shared, presence, computed, action, or view."
     );
     advance();
   }

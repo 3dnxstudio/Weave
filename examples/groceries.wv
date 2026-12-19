@@ -1,0 +1,36 @@
+app "Family Groceries" room "home"
+
+shared items = []
+local newItem = ""
+
+computed remaining = items.filter(a -> !a.done).count
+
+action addItem() {
+  if newItem.trim() != "" {
+    items.push({ name: newItem.trim(), qty: 1, done: false })
+    newItem = ""
+  }
+}
+
+view {
+  header {
+    title("Groceries (${remaining} left)")
+    status_bar()
+  }
+
+  row {
+    input(bind: newItem, placeholder: "Add a grocery item...", on enter: addItem)
+    button("+", on click: addItem)
+  }
+
+  for item in items {
+    row {
+      checkbox(bind: item.done)
+      text(item.name)
+      button("-", on click: item.qty -= 1)
+      badge("${item.qty}")
+      button("+", on click: item.qty += 1)
+      button("Remove", on click: items.remove(item))
+    }
+  }
+}

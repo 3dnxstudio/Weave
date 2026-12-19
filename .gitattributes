@@ -1,4 +1,4 @@
-# Fins de ligne LF partout (Windows / macOS / Linux cohérents)
+# Enforce LF line endings across Windows, macOS, and Linux
 * text=auto eol=lf
 *.wv text eol=lf
 *.ts text eol=lf
