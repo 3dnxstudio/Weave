@@ -15,6 +15,11 @@ const DEFAULT_CSS = `
   flex-direction: column;
   gap: 12px;
 }
+/* Fields fill the width of a row but keep their natural height in a column. An inherited variable follows
+   the nearest container even through the wrappers of for and if blocks, which a ">" selector would miss. */
+.wv-app, .wv-col, .wv-card { --wv-field-flex: 0 1 auto; }
+.wv-header, .wv-row { --wv-field-flex: 1; }
+.wv-app [hidden] { display: none; }
 .wv-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid #e2e8f0; }
 .wv-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .wv-col { display: flex; flex-direction: column; gap: 8px; }
@@ -25,7 +30,7 @@ const DEFAULT_CSS = `
 .wv-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; background: #e0e7ff; color: #3730a3; }
 .wv-button { padding: 6px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #ffffff; color: #0f172a; font-weight: 600; cursor: pointer; font-size: 0.88rem; }
 .wv-button:hover { background: #f1f5f9; }
-.wv-input, .wv-textarea, .wv-select { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; background: #ffffff; color: #0f172a; flex: 1; min-width: 120px; }
+.wv-input, .wv-textarea, .wv-select { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; background: #ffffff; color: #0f172a; flex: var(--wv-field-flex); min-width: 120px; }
 .wv-slider { accent-color: #6366f1; cursor: pointer; min-width: 120px; }
 .wv-canvas { position: relative; min-height: 360px; flex: 1; border: 1px dashed #cbd5e1; border-radius: 12px; background: radial-gradient(#cbd5e1 1px, transparent 1px) 0 0 / 18px 18px #ffffff; overflow: hidden; }
 /* Top-level cards of a canvas: for and if blocks wrap them in <div>s without a class, so ">" would miss them */
@@ -200,6 +205,9 @@ export const SAFE_PROPS: ReadonlySet<string> = new Set([
   "role"
 ]);
 
+/** HTML attributes that apply as soon as they are present: even `disabled="false"` disables an element. */
+const BOOLEAN_PROPS: ReadonlySet<string> = new Set(["disabled", "readonly", "hidden"]);
+
 export function bindProp(
   app: WeaveAppInstance,
   el: HTMLElement,
@@ -211,7 +219,9 @@ export function bindProp(
   }
   app.effect(() => {
     const val = getter();
-    if (prop === "x" && typeof val === "number") {
+    if (BOOLEAN_PROPS.has(prop)) {
+      el.toggleAttribute(prop, Boolean(val));
+    } else if (prop === "x" && typeof val === "number") {
       el.style.left = `${Math.round(val)}px`;
     } else if (prop === "y" && typeof val === "number") {
       el.style.top = `${Math.round(val)}px`;
