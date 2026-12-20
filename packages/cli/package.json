@@ -1,6 +1,6 @@
 {
   "name": "@weave/cli",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Command line of Weave (.wv): check, build, and a dev server with live reload",
   "keywords": [
     "weave",
@@ -25,9 +25,9 @@
     "weave": "./dist/bin.js"
   },
   "dependencies": {
-    "@weave/compiler": "0.9.0",
-    "@weave/relay": "0.9.0",
-    "@weave/runtime": "0.9.0",
+    "@weave/compiler": "0.10.0",
+    "@weave/relay": "0.10.0",
+    "@weave/runtime": "0.10.0",
     "esbuild": "^0.25.0",
     "uqr": "^0.1.3"
   },
