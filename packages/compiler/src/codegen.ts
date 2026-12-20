@@ -1,5 +1,6 @@
 import { historyCommand } from "./ast.js";
 import type {
+  ComponentDeclNode,
   ElementArg,
   ElementViewNode,
   ExprNode,
@@ -8,10 +9,14 @@ import type {
   ViewNode
 } from "./ast.js";
 import type { AnalysisResult } from "./analyzer.js";
+import { matchComponentCall } from "./components.js";
 
 interface CodegenScope {
-  /** Local JS bindings (action params, lambdas, loop iterators). */
-  locals: Map<string, { kind: "param" | "lambda" | "peer" | "local-item" | "shared-list-item"; listName?: string }>;
+  /**
+   * Local JS bindings (action params, lambdas, loop iterators). Parameters of a component are functions:
+   * a `prop` returns its current value, so that the view follows it, and a `callback` runs the event.
+   */
+  locals: Map<string, { kind: "param" | "lambda" | "loop" | "prop" | "callback" }>;
 }
 
 /**
@@ -21,8 +26,9 @@ interface CodegenScope {
 const bindingName = (name: string): string => `$${name}`;
 
 /** Generates a readable ES module targeting `@weave/runtime`. */
-export function generateJS(program: ProgramNode, analysis: AnalysisResult): string {
-  const { schema, symbols, forProvenance, mutationTargets, draggedItems } = analysis;
+export function generateJS(program: ProgramNode, analysis: AnalysisResult, css = ""): string {
+  const { schema, symbols, mutationTargets, draggedItems, usedComponents } = analysis;
+  const components = new Map(program.components.map((component) => [component.name, component]));
   const appName = program.app?.name ?? "Weave App";
   const appRoom = program.app?.room ?? "default";
 
@@ -46,7 +52,8 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
       }
 
       case "Ident": {
-        if (scope.locals.has(expr.name)) return bindingName(expr.name);
+        const local = scope.locals.get(expr.name);
+        if (local) return bindingName(expr.name) + (local.kind === "prop" ? "()" : "");
         if (expr.name === "me") return "app.me";
         if (expr.name === "peers") return "app.getPeers()";
         if (expr.name === "network") return "app.network";
@@ -79,16 +86,6 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
         // .count works uniformly on lists, arrays, strings, and peers
         if (expr.property === "count") {
           return `rt.count(${objCode})`;
-        }
-        // On a peer `p` from `for p in peers`, custom presence fields live under p.presence
-        if (
-          expr.object.kind === "Ident" &&
-          scope.locals.get(expr.object.name)?.kind === "peer" &&
-          expr.property !== "id" &&
-          expr.property !== "name" &&
-          expr.property !== "color"
-        ) {
-          return `${objCode}.presence?.[${JSON.stringify(expr.property)}]`;
         }
         return `${objCode}.${expr.property}`;
       }
@@ -245,6 +242,8 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
         // Bare action reference inside an event handler (e.g. `on click: addNote`) invokes the action
         else if (stmt.expr.kind === "Ident" && symbols.get(stmt.expr.name)?.kind === "action") {
           lines.push(`${indent}actions.${stmt.expr.name}();`);
+        } else if (stmt.expr.kind === "Ident" && scope.locals.get(stmt.expr.name)?.kind === "callback") {
+          lines.push(`${indent}${bindingName(stmt.expr.name)}();`);
         } else {
           lines.push(`${indent}${emitExpr(stmt.expr, scope)};`);
         }
@@ -255,15 +254,8 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
 
   const emitViewNode = (node: ViewNode, parentVar: string, scope: CodegenScope, indent: string): string => {
     if (node.kind === "For") {
-      const prov = forProvenance.get(node);
       const nextLocals = new Map(scope.locals);
-      if (prov?.kind === "peers") {
-        nextLocals.set(node.iterator, { kind: "peer" });
-      } else if (prov?.kind === "shared-list") {
-        nextLocals.set(node.iterator, { kind: "shared-list-item", listName: prov.listName });
-      } else {
-        nextLocals.set(node.iterator, { kind: "local-item" });
-      }
+      nextLocals.set(node.iterator, { kind: "loop" });
       const childScope: CodegenScope = { locals: nextLocals };
       const containerVar = nextVar("frag");
 
@@ -303,7 +295,28 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
       ].join("\n");
     }
 
-    return emitElementNode(node, parentVar, scope, indent);
+    const component = components.get(node.tag);
+    return component
+      ? emitComponentCall(component, node, parentVar, scope, indent)
+      : emitElementNode(node, parentVar, scope, indent);
+  };
+
+  const emitComponentCall = (
+    component: ComponentDeclNode,
+    node: ElementViewNode,
+    parentVar: string,
+    scope: CodegenScope,
+    indent: string
+  ): string => {
+    const args = matchComponentCall(component, node).values.map((value) => {
+      if (!value) return "() => {}"; // An event the caller does not listen to
+      if (value.kind !== "EventArg") return `() => ${emitExpr(value, scope)}`;
+      const locals = new Map(scope.locals);
+      for (const param of value.params) locals.set(param, { kind: "param" });
+      const body = emitStmts(value.body, { locals }, indent + "  ");
+      return `(${value.params.map(bindingName).join(", ")}) => {\n${body}\n${indent}}`;
+    });
+    return `${indent}component_${component.name}(${[parentVar, ...args].join(", ")});`;
   };
 
   const emitElementNode = (
@@ -379,6 +392,10 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
     const bindArg = named.get("bind");
     for (const [key, arg] of named.entries()) {
       if (key === "bind" || arg === avatarName) continue;
+      if (key === "class") {
+        lines.push(`${indent}rt.bindClass(app, ${elVar}, () => ${emitExpr(arg.expr, scope)});`);
+        continue;
+      }
       if (key === "draggable") {
         const list = JSON.stringify(draggedItems.get(arg.expr));
         lines.push(`${indent}rt.bindDraggable(app, ${elVar}, ${list}, () => ${emitExpr(arg.expr, scope)});`);
@@ -467,6 +484,18 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
     .map((child) => emitViewNode(child, "shell", baseScope, "    "))
     .join("\n");
 
+  const componentDefs = program.components
+    .filter((component) => usedComponents.has(component.name))
+    .map((component) => {
+      const locals: CodegenScope["locals"] = new Map(
+        component.params.map((p) => [p.name, { kind: p.event ? "callback" : "prop" }])
+      );
+      const params = ["parent", ...component.params.map((p) => bindingName(p.name))].join(", ");
+      const body = component.children.map((child) => emitViewNode(child, "parent", { locals }, "    ")).join("\n");
+      return `  function component_${component.name}(${params}) {\n${body}\n  }\n`;
+    })
+    .join("\n");
+
   const computedExports = program.computeds
     .map((c) => `      ${c.name}: computed_${c.name}`)
     .join(",\n");
@@ -496,7 +525,7 @@ ${computedExports}
 
 export function mount(root, options = {}) {
   rt.injectDefaultStyles();
-  const app = rt.createApp({
+${css ? `  rt.injectAppStyles(${JSON.stringify(css)});\n` : ""}  const app = rt.createApp({
     name: appMeta.name,
     room: options.room ?? appMeta.room,
     nodeId: options.nodeId,
@@ -509,7 +538,7 @@ export function mount(root, options = {}) {
 
   const { actions, computeds } = createProgram(app);
 ${computedAliases ? computedAliases + "\n" : ""}
-  if (root) {
+${componentDefs ? componentDefs + "\n" : ""}  if (root) {
     const shell = rt.createElement("app");
 ${viewHooksCode ? viewHooksCode + "\n" : ""}${viewBodyCode}
     root.replaceChildren(shell);

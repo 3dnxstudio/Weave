@@ -17,6 +17,9 @@
           "include": "#strings"
         },
         {
+          "include": "#styles"
+        },
+        {
           "include": "#members"
         },
         {
@@ -150,6 +153,17 @@
           }
         },
         {
+          "match": "\\b(component)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.weave"
+            },
+            "2": {
+              "name": "entity.name.tag.weave"
+            }
+          }
+        },
+        {
           "match": "\\b(on)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
           "captures": {
             "1": {
@@ -175,6 +189,10 @@
         {
           "name": "entity.name.tag.weave",
           "match": "\\b(?:(?:header|main|section|row|col|grid|card|canvas|empty|title|text|badge|tag|avatar|modal|drawer|button|input|textarea|checkbox|slider|select|cursor|status_bar)(?=\\s*[({])|(?:divider|spacer)\\b)"
+        },
+        {
+          "name": "entity.name.tag.weave",
+          "match": "\\b\\p{Lu}[\\p{L}\\p{N}_]*(?=\\s*[({])"
         }
       ]
     },
@@ -223,6 +241,47 @@
         {
           "name": "keyword.operator.weave",
           "match": "&&|\\|\\||[=!<>+\\-]=|[=<>!+\\-*/]"
+        }
+      ]
+    },
+    "styles": {
+      "comment": "CSS, colored by the grammar of VS Code. Without it, only the end of the block has to be found",
+      "begin": "\\b(style)\\s*(\\{)",
+      "end": "\\}",
+      "beginCaptures": {
+        "1": {
+          "name": "storage.type.weave"
+        }
+      },
+      "contentName": "meta.embedded.block.css",
+      "patterns": [
+        {
+          "include": "source.css"
+        },
+        {
+          "include": "#css"
+        }
+      ]
+    },
+    "css": {
+      "patterns": [
+        {
+          "name": "comment.block.css",
+          "begin": "/\\*",
+          "end": "\\*/"
+        },
+        {
+          "name": "string.quoted.css",
+          "match": "\"[^\"]*\"|'[^']*'"
+        },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#css"
+            }
+          ]
         }
       ]
     }

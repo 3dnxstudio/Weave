@@ -147,5 +147,25 @@
       "\tcursor(x: p.${1:cursor}.x, y: p.${1:cursor}.y, color: p.color, label: p.name)",
       "}"
     ]
+  },
+  "Component": {
+    "prefix": "component",
+    "description": "Piece of view to use several times",
+    "body": [
+      "component ${1:ItemCard}(${2:item}, on ${3:open}) {",
+      "\tcard(on click: ${3:open}()) {",
+      "\t\ttext(${2:item}.${4:name})$0",
+      "\t}",
+      "}"
+    ]
+  },
+  "Style": {
+    "prefix": "style",
+    "description": "Look of the app: components, classes given with class:, and states",
+    "body": [
+      "style {",
+      "\t${1:card}:hover { ${2:border-color: var(--accent);} }$0",
+      "}"
+    ]
   }
 }

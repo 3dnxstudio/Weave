@@ -53,6 +53,8 @@ function classify(tokens: Token[], i: number, names: Map<string, HighlightClass>
     case "IDENT":
       if (tokens[i - 1]?.kind === "DOT" || next === "COLON") return undefined;
       if (token.value === "batch" && next === "LBRACE") return "keyword";
+      if (token.value === "component" && next === "IDENT") return "keyword";
+      if (token.value === "style" && tokens[i + 2]?.kind === "STYLE") return "keyword";
       return names.get(token.value) ?? (next === "LPAREN" || next === "LBRACE" ? "tag" : undefined);
     default:
       return undefined;
@@ -77,7 +79,7 @@ export function highlight(source: string): string {
   };
 
   tokens.forEach((token, i) => {
-    if (token.kind === "EOF") return;
+    if (token.kind === "EOF" || token.kind === "STYLE") return; // A style is shown as it is, with its comments
     emitGap(token.span.offset);
     end = token.span.offset + token.span.length;
     const text = source.slice(token.span.offset, end);

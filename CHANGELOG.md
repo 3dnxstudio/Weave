@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `component TaskCard(task, on open) { ... }`: pieces of view to use several times. They can write to the shared items they receive, and what they show follows the values given to them.
+- `style { ... }`: CSS limited to the app, with classes given by `class:`, states, `@media`, and theme variables from which all the default colors derive. It cannot load anything nor reach the page around the app (`E009`).
+- The Team Board example has shared columns to add, rename and reorder, a private search, notes and points for each task, and a dark theme.
+- VS Code extension: colors for components and styles, and a snippet for each.
+
+### Fixed
+- The initial content of a shared list, as in `shared columns = [{ name: "To do" }]`, was silently ignored. It is now the same for everyone, without duplicates.
+
 ## [0.9.0] - 2026-12-20
 
 ### Added

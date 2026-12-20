@@ -14,7 +14,7 @@ export type CRDTFieldSchema =
   | { kind: "pn-counter"; initial: number }
   | { kind: "rga-text"; initial: string }
   | { kind: "crdt-map"; fields: Record<string, CRDTFieldSchema> }
-  | { kind: "or-list"; item: CRDTFieldSchema };
+  | { kind: "or-list"; item: CRDTFieldSchema; initial?: unknown[] };
 
 /** Serializable state (and delta) representations of the CRDT primitives. */
 export interface LWWRegisterState<T = unknown> {

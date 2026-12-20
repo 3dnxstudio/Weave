@@ -57,7 +57,7 @@ describe("`.wv` programs cannot run arbitrary JavaScript", () => {
     expect(rejectedWith(source)).toContain("E007");
   });
 
-  it.each(["onclick", "onClick", "ONCLICK", "onpointermove", "style", "srcdoc", "src", "href", "formaction", "id", "class"])(
+  it.each(["onclick", "onClick", "ONCLICK", "onpointermove", "style", "srcdoc", "src", "href", "formaction", "id"])(
     "rejects the argument '%s:'",
     (name) => {
       expect(rejectedWith(`view { text("x", ${name}: "alert(1)") }`)).toEqual(["E008"]);
@@ -141,7 +141,7 @@ describe("`.wv` programs cannot run arbitrary JavaScript", () => {
 describe("runtime guards behind the compiler", () => {
   it("applies the same rules as the compiler", () => {
     const compilerProps = Array.from(ALLOWED_NAMED_ARGS).filter(
-      (name) => !["bind", "draggable", "open"].includes(name) // Compiled to dedicated calls, never to attributes
+      (name) => !["bind", "class", "draggable", "open"].includes(name) // Compiled to dedicated calls, never to attributes
     );
     expect(Array.from(rt.SAFE_PROPS).sort()).toEqual(compilerProps.sort());
     for (const name of ["constructor", "prototype", "__proto__", "__defineGetter__", "__x", "name", "_x", "toString"]) {
@@ -158,6 +158,32 @@ describe("runtime guards behind the compiler", () => {
       expect(() => rt.bindProp(app, el, prop, () => "alert(1)"), prop).toThrow(/not allowed/);
     }
     expect(written).toEqual(["max"]);
+  });
+
+  it("bindClass only writes classes of its own, whatever the data contains", () => {
+    const classes = new Set(["wv-card"]);
+    const classList = {
+      add: (...names: string[]) => names.forEach((name) => classes.add(name)),
+      remove: (...names: string[]) => names.forEach((name) => classes.delete(name))
+    };
+    let value: unknown;
+    let refresh = (): void => {};
+    const app = { effect: (fn: () => void) => (refresh = fn)() } as unknown as rt.WeaveAppInstance;
+    rt.bindClass(app, { classList } as unknown as HTMLElement, () => value);
+    const seen = [false, null, "late", "late wv-button", 'a"b <c>', true && "x", false].map((next) => {
+      value = next;
+      refresh();
+      return [...classes].join(" ");
+    });
+    expect(seen).toEqual([
+      "wv-card",
+      "wv-card",
+      "wv-card c-late",
+      "wv-card c-late c-wv-button",
+      "wv-card c-a-b c--c-",
+      "wv-card c-x",
+      "wv-card"
+    ]);
   });
 
   it.each(["click", "enter", "move", "drag"])("'on %s' handlers never receive the DOM event", (event) => {

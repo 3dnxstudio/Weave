@@ -1,6 +1,6 @@
 # 05 — Interactive Playground and 3-Minute Demo Script
 
-The split-screen Playground (`packages/playground`) is already implemented and ships as a standalone web bundle of about **57 kB gzipped** (`npm run playground` for dev, `npm run build:playground` for static production output).
+The split-screen Playground (`packages/playground`) is already implemented and ships as a standalone web bundle of about **62 kB gzipped** (`npm run playground` for dev, `npm run build:playground` for static production output).
 
 ## 1. Playground Architecture
 

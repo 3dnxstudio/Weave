@@ -2,6 +2,7 @@ import { analyze } from "./analyzer.js";
 import { generateJS } from "./codegen.js";
 import { lex } from "./lexer.js";
 import { parse } from "./parser.js";
+import { compileStyle } from "./style.js";
 import type { CompileResult } from "./types.js";
 
 export * from "./types.js";
@@ -11,6 +12,7 @@ export * from "./parser.js";
 export * from "./analyzer.js";
 export * from "./codegen.js";
 export * from "./security.js";
+export * from "./style.js";
 export * from "./diagnostics.js";
 
 /**
@@ -22,9 +24,16 @@ export function compile(source: string): CompileResult {
   const parsed = parse(lexed.tokens);
   const analysis = analyze(parsed.program);
 
-  const diagnostics = [...lexed.diagnostics, ...parsed.diagnostics, ...analysis.diagnostics];
+  const styles = parsed.program.styles.map((style) => compileStyle(style.text, style.span));
+
+  const diagnostics = [
+    ...lexed.diagnostics,
+    ...parsed.diagnostics,
+    ...analysis.diagnostics,
+    ...styles.flatMap((style) => style.diagnostics)
+  ];
   const hasErrors = diagnostics.some((d) => d.severity === "error");
-  const code = hasErrors ? "" : generateJS(parsed.program, analysis);
+  const code = hasErrors ? "" : generateJS(parsed.program, analysis, styles.map((style) => style.css).join(""));
 
   return {
     ok: !hasErrors,

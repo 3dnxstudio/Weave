@@ -105,7 +105,7 @@ test.describe("with the mouse", () => {
 
     // Bob sends the task elsewhere while Alice is viewing it
     await card(bob, TRAILER).click({ position: { x: 20, y: 25 } });
-    await drawer(bob).getByRole("combobox").first().selectOption("done");
+    await drawer(bob).getByRole("button", { name: "Done" }).click();
     await expect(column(alice, 2)).toContainText(TRAILER);
     await expect(drawer(alice)).toBeVisible();
 
@@ -154,16 +154,22 @@ test.describe("with a finger", () => {
     const session = await page.context().newCDPSession(page);
     await page.locator(".pg-sandbox").first().evaluate((frame) => frame.scrollIntoView({ block: "start" }));
 
+    // Brings the card to the middle of the app, whatever there is above it
+    await card(alice, ROOM).evaluate((el) =>
+      window.scrollBy(0, el.getBoundingClientRect().top - window.innerHeight * 0.55)
+    );
+    const before = await scrollTop(alice);
+
     const start = await pointIn(card(alice, ROOM), 0.5, 0.15);
     await touch(session, "touchStart", start);
     await slide(session, start, { x: start.x, y: start.y - 90 });
     await expect(dragMarks(alice)).toHaveCount(0);
     await touch(session, "touchEnd");
-    await expect.poll(() => scrollTop(alice)).toBeGreaterThan(0);
+    await expect.poll(() => scrollTop(alice)).toBeGreaterThan(before);
     await expectBoard(page, [[POSTER, ROOM], [TRAILER], [DATE]]);
 
     await waitUntilStill(alice);
-    await alice.app.locator("html").evaluate((html) => html.scrollTo(0, 0));
+    await alice.app.locator("html").evaluate((html, top) => html.scrollTo(0, top), before);
     await waitUntilStill(alice);
     const held = await pointIn(card(alice, ROOM), 0.5, 0.15);
     await touch(session, "touchStart", held);
@@ -171,7 +177,7 @@ test.describe("with a finger", () => {
     await slide(session, held, await pointIn(card(alice, POSTER), 0.5, 0.15));
     await touch(session, "touchEnd");
     await expectBoard(page, [[ROOM, POSTER], [TRAILER], [DATE]]);
-    expect(await scrollTop(alice)).toBe(0);
+    expect(await scrollTop(alice)).toBe(before);
   });
 
   test("a card held near the edge stays under the finger until it moves", async ({ page }) => {

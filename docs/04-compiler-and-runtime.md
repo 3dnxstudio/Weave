@@ -6,7 +6,7 @@ Both `@weave/compiler` and `@weave/crdt` are written in **strict, zero-dependenc
 
 1. **Isomorphic execution:** the exact same compiler runs inside the Node.js CLI (`@weave/cli`) and directly in the browser Playground (`@weave/playground`) in < 2 ms per compile.
 2. **Inspectable ES module output:** codegen emits clean, readable JavaScript targeting `@weave/runtime` — inspectable live inside the Playground's *Generated code* tab.
-3. **Tiny footprint:** the entire Playground bundle (compiler + CRDT core + reactive DOM runtime + split-screen UI + 6 examples) builds to about **57 kB gzipped** with Vite.
+3. **Tiny footprint:** the entire Playground bundle (compiler + CRDT core + reactive DOM runtime + split-screen UI + 6 examples) builds to about **62 kB gzipped** with Vite.
 
 ## 2. Monorepo Package Graph
 
@@ -44,9 +44,9 @@ Source (.wv)
 2. parser.ts      → Typed AST (recursive descent + precedence-climbing expressions)
    │                (catches bare view mutations early as E003)
    ▼
-3. analyzer.ts    → Symbol table (local / shared / presence / computed / action)
+3. analyzer.ts    → Symbol table (local / shared / presence / computed / action / component)
    │                List provenance tracking (e.g., filteredNotes -> notes)
-   │                Static checks (E001–E008, W001–W004)
+   │                Static checks (E001–E008, W001–W004), and E009 for styles (style.ts)
    │                CRDT schema inference (AppSchema)
    ▼
 4. codegen.ts     → Clean ES Module exporting { appMeta, schema, createProgram, mount }
@@ -68,7 +68,7 @@ view {
 ```
 `analyzer.ts` resolves `filteredNotes` back to `shared notes`, attaches provenance to the `for` node, infers `notes.item.fields.votes` as `pn-counter`, and lets `codegen.ts` emit `app.addItemField("notes", $note.$id, "votes", 1)`.
 
-Action parameters get the same treatment from their call sites: in `on click: upvote(note)`, the `note` parameter of `upvote` is known to be an item of `notes`, so the action can mutate its fields.
+Parameters of actions and components get the same treatment from their call sites: in `on click: upvote(note)`, the `note` parameter of `upvote` is known to be an item of `notes`, so the action can mutate its fields.
 
 Every assignment target is resolved once by `analyzer.ts` (`AnalysisResult.mutationTargets`) and emitted from there by `codegen.ts`. A target that cannot be synced is an `E006` error, never a silent no-op. A parameter of an action the view does not use yet only gets a `W003` warning, and the generated action throws if JavaScript code calls it.
 
@@ -79,6 +79,7 @@ A Playground link compiles and runs its source as soon as the page opens, so a `
 |---|---|---|
 | `constructor`, `prototype`, `__proto__`... lead to `Function`, which evaluates strings | `E007` on every property, object key and top-level name (`security.ts`) | `rt.key()` checks computed keys (`obj[expr]`), including in `rt.setPath()` |
 | Attributes such as `onclick` | `E008`: arguments are an allowlist | `bindProp` applies the same allowlist |
+| Styles that load a file or leave the app | `E009`: selectors, properties and functions are allowlists, and escapes are refused | Classes given by data are cleaned, and prefixed with `c-` |
 | DOM objects lead to `window` | Parameters and loop variables are emitted as `$name`, which cannot match a generated variable | `onEvent` passes `{ x, y }`, never the DOM event |
 | Global names such as `eval` | Unknown names are `E004` errors, and codegen refuses to emit an unresolved name | |
 

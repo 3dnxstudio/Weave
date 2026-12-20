@@ -42,6 +42,9 @@
         "language": "weave",
         "scopeName": "source.weave",
         "path": "./syntaxes/weave.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.css": "css"
+        },
         "tokenTypes": {
           "meta.interpolation.weave": "other"
         }

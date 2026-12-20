@@ -37,7 +37,9 @@ export interface SharedListItem {
   [key: string]: unknown;
 }
 
-export type PeersList = PeerState[] & { readonly count: number };
+/** A remote peer. Its `presence` variables can also be read directly, as in `p.cursor`. */
+export type Peer = PeerState & Record<string, unknown>;
+export type PeersList = Peer[] & { readonly count: number };
 
 export interface WeaveAppInstance {
   readonly name: string;

@@ -8,6 +8,8 @@ export interface ProgramNode {
   states: StateDeclNode[];
   computeds: ComputedDeclNode[];
   actions: ActionDeclNode[];
+  components: ComponentDeclNode[];
+  styles: StyleNode[];
   view?: ViewDeclNode;
   span: SourceSpan;
 }
@@ -40,6 +42,22 @@ export interface ActionDeclNode {
   name: string;
   params: string[];
   body: StmtNode[];
+  span: SourceSpan;
+}
+
+/** `component TaskCard(task, on open) { ... }` */
+export interface ComponentDeclNode {
+  kind: "ComponentDecl";
+  name: string;
+  params: Array<{ name: string; event: boolean; span: SourceSpan }>;
+  children: ViewNode[];
+  span: SourceSpan;
+}
+
+/** `style { ... }`, whose text is compiled by `style.ts`. `span` covers the text between the braces. */
+export interface StyleNode {
+  kind: "Style";
+  text: string;
   span: SourceSpan;
 }
 

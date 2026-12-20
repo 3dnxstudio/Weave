@@ -26,6 +26,8 @@ const schema: Record<string, CRDTFieldSchema> = {
     item: { kind: "crdt-map", fields: { text: { kind: "lww", initial: "" }, votes: { kind: "pn-counter", initial: 0 } } }
   }
 };
+/** With items that nobody added. */
+const filled = { ...schema, notes: { ...schema.notes!, initial: [{ text: "first", votes: 1 }, { text: "second" }] } };
 
 /** Makes one random write. */
 function write(doc: WeaveDoc, step: number, pick: (n: number) => number): void {
@@ -68,7 +70,7 @@ it("undoing then redoing everything goes through exactly the same states (500 sc
     const rng = mulberry32(seed);
     const pick = (n: number): number => Math.floor(rng() * n);
     let now = 1_700_000_000_000;
-    const doc = new WeaveDoc({ nodeId: "alice", room: "fuzz", schema, now: () => (now += pick(3)) });
+    const doc = new WeaveDoc({ nodeId: "alice", room: "fuzz", schema: seed % 2 ? schema : filled, now: () => (now += pick(3)) });
     const history = new UndoManager(doc, { mergeMs: 0 });
     const show = (): string => JSON.stringify([doc.value(), doc.getList("notes").items().map(({ id }) => id)]);
 
