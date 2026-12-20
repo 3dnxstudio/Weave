@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PlaygroundNetwork, type PacketLogEntry } from "../src/network-sim.js";
 import { compileSource } from "../src/runner.js";
@@ -6,11 +8,12 @@ import { decodeShareHash, encodeShareHash } from "../src/share.js";
 import { TEMPLATES } from "../src/templates.js";
 
 describe("@weave/playground", () => {
-  it("compiles and loads all 3 application templates cleanly", () => {
-    for (const id of ["ideas", "groceries", "stickies"]) {
+  it("compiles and loads every application template, identical to its file in examples/", () => {
+    for (const id of ["ideas", "kanban", "groceries", "stickies"]) {
       const tpl = TEMPLATES.find((t) => t.id === id)!;
+      expect(tpl.source).toBe(readFileSync(resolve(process.cwd(), `examples/${id}.wv`), "utf8"));
       const { compileResult, room } = compileSource(tpl.source);
-      expect(compileResult.ok, `Template '${id}' must compile`).toBe(true);
+      expect(compileResult.diagnostics, `Template '${id}' must compile`).toEqual([]);
       expect(loadProgram(compileResult.code).appMeta.room).toBe(room);
     }
   });

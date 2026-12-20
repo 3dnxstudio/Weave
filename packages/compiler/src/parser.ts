@@ -225,6 +225,12 @@ export function parse(tokens: Token[]): ParseResult {
     if (check("KEYWORD", "if")) {
       return parseIfStmt();
     }
+    // `batch` is only special in front of a block, so it stays available as a name
+    if (check("IDENT", "batch") && peek(1).kind === "LBRACE") {
+      const start = advance();
+      const body = parseStmtBlock();
+      return { kind: "BatchStmt", body, span: mergeSpan(start.span, previous().span) };
+    }
     const expr = parseExpr();
     if (check("ASSIGN") || check("PLUS_ASSIGN") || check("MINUS_ASSIGN")) {
       const opTok = advance();

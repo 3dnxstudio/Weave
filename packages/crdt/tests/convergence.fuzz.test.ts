@@ -84,7 +84,7 @@ describe("CRDT Convergence Fuzzer (M0 exit criterion)", () => {
             const idx = Math.floor(rng() * (list.count() + 1));
             doc.listInsert("notes", idx, item);
           }
-        } else if (roll < 0.72) {
+        } else if (roll < 0.66) {
           // Mutate an existing item (LWW or PN-Counter)
           const items = doc.getList("notes").items();
           if (items.length > 0) {
@@ -99,7 +99,23 @@ describe("CRDT Convergence Fuzzer (M0 exit criterion)", () => {
               doc.listSetItemField("notes", target.id, "done", rng() < 0.5);
             }
           }
-        } else if (roll < 0.82) {
+        } else if (roll < 0.76) {
+          // Move an item, alone or batched with other writes
+          const items = doc.getList("notes").items();
+          if (items.length > 0) {
+            const target = items[Math.floor(rng() * items.length)]!;
+            const index = Math.floor(rng() * items.length);
+            if (rng() < 0.5) {
+              doc.listMove("notes", target.id, index);
+            } else {
+              doc.batch(() => {
+                doc.listSetItemField("notes", target.id, "text", `Moved-${step}-${doc.nodeId}`);
+                doc.listMove("notes", target.id, index);
+                doc.listAddItemField("notes", target.id, "votes", 1);
+              });
+            }
+          }
+        } else if (roll < 0.84) {
           // Remove an item (Remove-Wins tombstone)
           const items = doc.getList("notes").items();
           if (items.length > 0) {

@@ -110,7 +110,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
       }
 
       case "Call": {
-        // Shared list methods: push / insert / remove
+        // Shared list methods: push / insert / move / remove
         if (expr.callee.kind === "Member" && expr.callee.object.kind === "Ident") {
           const objName = expr.callee.object.name;
           const sym = symbols.get(objName);
@@ -120,6 +120,9 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
             }
             if (expr.callee.property === "insert" && expr.args[0] && expr.args[1]) {
               return `app.insertShared(${JSON.stringify(objName)}, ${emitExpr(expr.args[0], scope)}, ${emitExpr(expr.args[1], scope)})`;
+            }
+            if (expr.callee.property === "move" && expr.args[0] && expr.args[1]) {
+              return `app.moveShared(${JSON.stringify(objName)}, ${emitExpr(expr.args[0], scope)}, ${emitExpr(expr.args[1], scope)})`;
             }
             if (expr.callee.property === "remove" && expr.args[0]) {
               const targetCode = emitExpr(expr.args[0], scope);
@@ -227,6 +230,10 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
           lines.push(emitStmts(stmt.alternate, scope, indent + "  "));
         }
         lines.push(`${indent}}`);
+      } else if (stmt.kind === "BatchStmt") {
+        lines.push(`${indent}app.batch(() => {`);
+        lines.push(emitStmts(stmt.body, scope, indent + "  "));
+        lines.push(`${indent}});`);
       } else {
         // Bare action reference inside an event handler (e.g. `on click: addNote`) invokes the action
         if (stmt.expr.kind === "Ident" && symbols.get(stmt.expr.name)?.kind === "action") {

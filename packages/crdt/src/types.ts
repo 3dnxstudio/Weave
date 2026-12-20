@@ -37,6 +37,8 @@ export interface CRDTMapState {
 export interface ORListEntryState {
   id: string;
   orderKey: string;
+  /** When `orderKey` was last changed by a move (LWW). Absent for an item that never moved. */
+  orderClock?: HLC;
   item: CRDTState;
   deleted: boolean;
   deletedAt: HLC | null;

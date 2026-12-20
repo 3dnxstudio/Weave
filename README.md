@@ -91,7 +91,7 @@ The compiler inspects every write site for each `shared` variable (including lis
 |---|---|---|
 | Assignment `=` | **LWW-Register** (HLC clock) | Deterministic winner even with skewed device clocks |
 | Increments `+=` / `-=` | **PN-Counter** | Commutative & idempotent — never loses offline votes |
-| `push` / `insert` / `remove` | **OR-List** (fractional base-62 order keys) | Concurrent inserts & removes converge deterministically |
+| `push` / `insert` / `move` / `remove` | **OR-List** (fractional base-62 order keys) | Concurrent inserts, moves & removes converge, and moving an item keeps concurrent edits |
 | Nested object `{ ... }` | **CRDT-Map** | Field-by-field merge (edit text + upvote concurrently) |
 | Invalid distributed ops (`peers` write, mixed `=` & `+=`) | **Diagnostics `E001`–`E008`, `W001`–`W003`** | Caught **at compile time** with Rust/Elm-style hints |
 
@@ -114,7 +114,7 @@ flowchart LR
 ```text
 Weave/
 ├── docs/                   # Consolidated specification, architecture, and roadmap
-├── examples/               # Reference .wv apps (ideas, groceries, stickies)
+├── examples/               # Reference .wv apps (ideas, kanban, groceries, stickies)
 └── packages/
     ├── crdt/               # @weave/crdt — Pure ES2022 HLC, CRDT primitives, WeaveDoc, VirtualNetwork
     ├── compiler/           # @weave/compiler — Pure ES2022 Lexer, Parser, Analyzer, Diagnostics, JS Codegen

@@ -90,7 +90,7 @@ export interface IfViewNode {
 
 export type AssignOp = "=" | "+=" | "-=";
 
-export type StmtNode = AssignStmtNode | IfStmtNode | ExprStmtNode;
+export type StmtNode = AssignStmtNode | IfStmtNode | BatchStmtNode | ExprStmtNode;
 
 export interface AssignStmtNode {
   kind: "AssignStmt";
@@ -105,6 +105,13 @@ export interface IfStmtNode {
   condition: ExprNode;
   consequent: StmtNode[];
   alternate?: StmtNode[];
+  span: SourceSpan;
+}
+
+/** `batch { ... }`: the writes of the block reach the other peers as a single update. */
+export interface BatchStmtNode {
+  kind: "BatchStmt";
+  body: StmtNode[];
   span: SourceSpan;
 }
 

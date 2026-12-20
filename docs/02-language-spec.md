@@ -42,7 +42,32 @@ When the compiler's automatic inference needs an explicit override, annotate a `
 | `shared s = { theme: "a", clicks: 0 }` | `s.theme = "b"`, `s.clicks += 1` | Syncs that field only. Fields must be declared in the initial value |
 | | `s = { theme: "b" }` | Writes the given fields and leaves the others untouched |
 | `shared items = []` | `items = []` | Removes the items seen locally. Items pushed concurrently by other peers survive |
-| | `items = items.filter(i -> !i.done)` | Removes the items filtered out. Reordering is not supported |
+| | `items = items.filter(i -> !i.done)` | Removes the items filtered out. Reordering this way is not supported, use `move` |
+
+### Writing to a `shared` List
+
+| Call | Effect |
+|---|---|
+| `items.push(item)` | Adds an item at the end |
+| `items.insert(index, item)` | Adds an item at `index` |
+| `items.move(item, index)` | Moves an item so that it ends up at `index`, clamped to the list. Edits and votes made on it by others meanwhile are kept, which removing and pushing it again would lose. When two peers move the same item, the latest move wins |
+| `items.remove(item)` | Removes an item. A removal wins over concurrent edits and moves |
+
+Call them on the list itself: on a filtered or computed copy, the write would be lost (`E006`). `index` is a position in the whole list, not in a filtered view of it.
+
+### Grouping Writes with `batch`
+The writes of a `batch` block reach the other peers as a single update, so nobody sees an intermediate state:
+
+```weave
+action send(task, status) {
+  batch {
+    task.status = status
+    tasks.move(task, 0)
+  }
+}
+```
+
+It is not a transaction: concurrent writes by other peers still merge field by field, and writes made before a runtime error are kept.
 
 Actions can mutate the fields of a parameter when every call passes an item of the same shared list: `action upvote(note) { note.votes += 1 }`. Until the view uses the action, its list is unknown: the program still compiles, with a `W003` warning.
 
@@ -58,7 +83,7 @@ All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `p
 | `E003` | Error | Direct state mutation inside `view` | `view { count += 1 }` | Mutations are only allowed inside `action`, `on`, or `bind:` |
 | `E004` | Error | Unknown identifier or duplicate declaration | `text(missingVar)` | Symbol not found in current scope |
 | `E005` | Error | Non-deterministic call in `computed` | `computed r = random()` | `computed` expressions must be pure (`random`, `now`, `uid` forbidden) |
-| `E006` | Error | Assignment that cannot be synced | `settings.pos.x = 1`, `notes = notes.sort()` | Nested fields, list reordering, or a parameter that is not always an item of one shared list |
+| `E006` | Error | Assignment that cannot be synced | `settings.pos.x = 1`, `notes = notes.sort()` | Nested fields, sorted lists, list writes on a filtered copy, or a parameter that is not always an item of one shared list |
 | `E007` | Error | Name giving access to JavaScript internals | `"".constructor`, `{ __proto__: x }` | `constructor`, `prototype` and names starting with `__` are reserved |
 | `E008` | Error | Argument a component does not support | `text("x", onclick: "...")` | Only the arguments listed in section 5 are accepted |
 | `W001` | Warning | Unused `shared` variable | `shared ghost = 0` never read | Variable is synced over the network but never read |
@@ -81,8 +106,9 @@ ActionDecl    = "action" IDENT "(" ParamList? ")" StmtBlock ;
 ParamList     = IDENT ("," IDENT)* ;
 
 StmtBlock     = "{" (Stmt ";"?)* "}" ;
-Stmt          = IfStmt | AssignStmt | ExprStmt ;
+Stmt          = IfStmt | BatchStmt | AssignStmt | ExprStmt ;
 IfStmt        = "if" Expr StmtBlock ("else" (IfStmt | StmtBlock))? ;
+BatchStmt     = "batch" StmtBlock ;
 AssignStmt    = Expr ("=" | "+=" | "-=") Expr ;
 
 ViewDecl      = "view" ViewHook* ViewBlock ;
@@ -120,8 +146,9 @@ Every compiled app ships with a clean default stylesheet (`injectDefaultStyles()
 
 ## 6. Reference Examples
 
-All three runnable reference files live in `examples/` and are compiled and executed in CI:
+All four runnable reference files live in `examples/` and are compiled and executed in CI:
 
 - [examples/ideas.wv](../examples/ideas.wv) — Collaborative brainstorming board (`LWWRegister` title, `ORList` of `CRDTMap` notes with inferred `PNCounter` votes, private `local filter`, `computed filteredNotes` preserving list provenance, and live `presence cursor`).
+- [examples/kanban.wv](../examples/kanban.wv) — Kanban board (one `ORList` of tasks shown through three `computed` columns, tasks sent from one to another with `batch` and `move`).
 - [examples/groceries.wv](../examples/groceries.wv) — Offline-first grocery checklist (`ORList` items with `PNCounter` `qty` starting at `1`, `checkbox(bind: item.done)`, and `computed remaining`).
 - [examples/stickies.wv](../examples/stickies.wv) — Interactive shared whiteboard (`canvas` with `on dblclick(e)`, draggable `card`s via `on drag(e)`, live `textarea(bind: note.text)`, and remote cursors).

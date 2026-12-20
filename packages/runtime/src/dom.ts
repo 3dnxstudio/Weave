@@ -394,12 +394,17 @@ export function mountList<T>(
 
     const host = anchor.parentNode;
     if (!host) return;
+    const focused = document.activeElement;
     let cursor: Node = anchor;
     for (const wrapper of orderedWrappers) {
       if (wrapper.previousSibling !== cursor) {
         host.insertBefore(wrapper, cursor.nextSibling);
       }
       cursor = wrapper;
+    }
+    // Moving a node in the DOM drops its focus: give it back to someone typing in an item that moved
+    if (focused instanceof HTMLElement && focused !== document.activeElement && host.contains(focused)) {
+      focused.focus({ preventScroll: true });
     }
   });
 }

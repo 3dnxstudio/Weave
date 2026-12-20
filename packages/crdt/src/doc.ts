@@ -1,6 +1,7 @@
 import { CRDTMap } from "./crdt-map.js";
 import { createNodeFromSchema } from "./factory.js";
 import { compareHLC, createHLC, maxStateHLC, receiveHLC, tickHLC } from "./hlc.js";
+import { joinStates } from "./join.js";
 import { ORList } from "./or-list.js";
 import { PNCounter } from "./pn-counter.js";
 import type {
@@ -41,6 +42,8 @@ export class WeaveDoc {
   private transport: SyncTransport | undefined;
   private unsubscribeTransport: (() => void) | undefined;
   private readonly listeners = new Set<DocListener>();
+  private batchDepth = 0;
+  private batchedPatch: CRDTMapState | undefined;
 
   constructor(options: WeaveDocOptions) {
     this.nodeId = options.nodeId;
@@ -100,6 +103,25 @@ export class WeaveDoc {
       hlc,
       state: this.state()
     });
+  }
+
+  /**
+   * Groups every local write made by `fn` into one delta and one notification, so that peers never see
+   * an intermediate state. Batches can be nested. This is not a transaction: if `fn` throws, the writes
+   * made before the error are kept and sent.
+   */
+  batch<T>(fn: () => T): T {
+    this.batchDepth++;
+    try {
+      return fn();
+    } finally {
+      this.batchDepth--;
+      const patch = this.batchedPatch;
+      if (this.batchDepth === 0 && patch) {
+        this.batchedPatch = undefined;
+        this.emitLocalDelta(patch, this.getClock());
+      }
+    }
   }
 
   /** Writes a root LWW field. */
@@ -185,6 +207,22 @@ export class WeaveDoc {
     const { id, delta } = list.insert(index, item, hlc);
     this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: delta } }, hlc);
     return id;
+  }
+
+  /**
+   * Moves an item of a root ORList so that it ends up at `index` (clamped to the list bounds).
+   * Returns false if it is already there or no longer exists.
+   */
+  listMove(field: string, itemId: string, index: number): boolean {
+    const list = this.getList(field);
+    if (typeof index !== "number" || Number.isNaN(index)) {
+      throw new Error(`Cannot move an item of list '${field}': the index is not a number.`);
+    }
+    const hlc = this.tick();
+    const delta = list.move(itemId, index, hlc);
+    if (!delta) return false;
+    this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: delta } }, hlc);
+    return true;
   }
 
   /** Removes an item from a root ORList by its `itemId`. */
@@ -315,6 +353,10 @@ export class WeaveDoc {
   }
 
   private emitLocalDelta(patch: CRDTMapState, hlc: HLC): void {
+    if (this.batchDepth > 0) {
+      this.batchedPatch = this.batchedPatch ? joinStates(this.batchedPatch, patch) : patch;
+      return;
+    }
     this.notify("local");
     this.transport?.send({
       type: "DELTA",

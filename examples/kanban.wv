@@ -1,0 +1,79 @@
+app "Team Board" room "sprint-1"
+
+shared tasks = []
+local draft = ""
+
+computed todo = tasks.filter(t -> t.status == "todo")
+computed doing = tasks.filter(t -> t.status == "doing")
+computed done = tasks.filter(t -> t.status == "done")
+
+action addTask() {
+  if draft.trim() != "" {
+    tasks.push({ name: draft.trim(), status: "todo", votes: 0, author: me.name })
+    draft = ""
+  }
+}
+
+// Both writes reach the other peers as a single update, and votes made offline are kept
+action send(task, status) {
+  batch {
+    task.status = status
+    tasks.move(task, 0)
+  }
+}
+
+view {
+  header {
+    title("Team Board")
+    badge("${done.count} / ${tasks.count} done")
+    status_bar()
+  }
+
+  row {
+    input(bind: draft, placeholder: "Add a task...", on enter: addTask)
+    button("Add", on click: addTask)
+  }
+
+  grid {
+    col {
+      badge("To do: ${todo.count}")
+      for task in todo {
+        card(color: "#94a3b8") {
+          input(bind: task.name)
+          row {
+            button("▲ ${task.votes}", on click: task.votes += 1)
+            button("Top", on click: tasks.move(task, 0))
+            button("Start →", on click: send(task, "doing"))
+          }
+        }
+      }
+    }
+
+    col {
+      badge("Doing: ${doing.count}")
+      for task in doing {
+        card(color: "#f59e0b") {
+          input(bind: task.name)
+          row {
+            button("←", on click: send(task, "todo"))
+            button("▲ ${task.votes}", on click: task.votes += 1)
+            button("Done ✓", on click: send(task, "done"))
+          }
+        }
+      }
+    }
+
+    col {
+      badge("Done: ${done.count}")
+      for task in done {
+        card(color: "#10b981") {
+          text(task.name)
+          row {
+            button("← Reopen", on click: send(task, "doing"))
+            button("✕", on click: tasks.remove(task))
+          }
+        }
+      }
+    }
+  }
+}

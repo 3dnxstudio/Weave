@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `list.move(item, index)` reorders a shared list. The item keeps its identity, so edits and votes made meanwhile by other peers are preserved. Peers running v0.2.1 or earlier ignore moves and keep the previous order.
+- `batch { ... }` groups writes into a single update for the other peers.
+- Team Board, a Kanban example (`examples/kanban.wv`), also available in the Playground.
+
+### Changed
+- `push`, `insert`, `move` and `remove` are refused (`E006`) on a filtered or computed copy of a shared list, or without all their arguments. These writes used to be lost or to fail at runtime.
+
+### Fixed
+- A field being edited no longer loses its focus when its item changes position.
+
 ### Planned (M4 / V1+)
 - Character-level collaborative `@text` CRDT (RGA/YATA)
 - Pure P2P `WebRTCTransport` (WebSocket used for signaling only)

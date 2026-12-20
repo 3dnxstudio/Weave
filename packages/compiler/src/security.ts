@@ -112,6 +112,9 @@ export function checkSecurity(program: ProgramNode): Diagnostic[] {
         stmt.consequent.forEach(visitStmt);
         stmt.alternate?.forEach(visitStmt);
         return;
+      case "BatchStmt":
+        stmt.body.forEach(visitStmt);
+        return;
       case "ExprStmt":
         visitExpr(stmt.expr);
         return;

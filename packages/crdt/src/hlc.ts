@@ -64,6 +64,7 @@ export function maxStateHLC(state: CRDTState): HLC {
       for (const entry of Object.values(state.entries)) {
         max = maxHLC(max, maxStateHLC(entry.item));
         if (entry.deletedAt) max = maxHLC(max, entry.deletedAt);
+        if (entry.orderClock) max = maxHLC(max, entry.orderClock);
       }
       return max;
     }

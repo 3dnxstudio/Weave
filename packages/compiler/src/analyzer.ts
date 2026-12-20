@@ -57,6 +57,8 @@ interface FieldInfo {
 
 const BUILTINS = new Set(["me", "peers", "network"]);
 const NON_DETERMINISTIC = new Set(["random", "now", "uid"]);
+/** Methods writing to a shared list, with the number of arguments they need. */
+const LIST_WRITES = new Map([["push", 1], ["insert", 2], ["move", 2], ["remove", 1]]);
 
 function evalStaticLiteral(expr: ExprNode): unknown {
   switch (expr.kind) {
@@ -300,6 +302,37 @@ export function analyze(program: ProgramNode): AnalysisResult {
     return false;
   };
 
+  /** E006: refuses a list write that would be lost, on a copy of the list or without its arguments. */
+  const checkListWrite = (
+    call: Extract<ExprNode, { kind: "Call" }>,
+    scopes: Map<string, ScopeEntry>[]
+  ): void => {
+    if (call.callee.kind !== "Member") return;
+    const { object: list, property: method } = call.callee;
+    const arity = LIST_WRITES.get(method);
+    if (arity === undefined || (list.kind === "Ident" && lookupLocalScope(scopes, list.name))) return;
+    const listName = resolveListOrigin(list);
+    if (!listName) return;
+
+    if (list.kind !== "Ident" || list.name !== listName) {
+      diagnostics.push({
+        code: "E006",
+        severity: "error",
+        message: `Cannot call '${method}' on a filtered or computed copy of shared list '${listName}'.`,
+        hint: `Call it on the list itself: ${listName}.${method}(...).`,
+        span: call.span
+      });
+    } else if (call.args.length < arity) {
+      diagnostics.push({
+        code: "E006",
+        severity: "error",
+        message: `'${listName}.${method}' needs ${arity} argument${arity > 1 ? "s" : ""}, got ${call.args.length}.`,
+        hint: method === "move" ? `Give the item and its new index (e.g. ${listName}.move(item, 0)).` : undefined,
+        span: call.span
+      });
+    }
+  };
+
   const checkExpr = (
     expr: ExprNode,
     scopes: Map<string, ScopeEntry>[],
@@ -396,6 +429,8 @@ export function analyze(program: ProgramNode): AnalysisResult {
         ) {
           recordActionCall(expr.callee.name, expr.args, scopes);
         }
+
+        checkListWrite(expr, scopes);
 
         // Inspect push/insert object literals on shared lists to infer item field schemas
         if (expr.callee.kind === "Member" && expr.callee.object.kind === "Ident") {
@@ -558,10 +593,10 @@ export function analyze(program: ProgramNode): AnalysisResult {
       if (path.length > 0) {
         unsupported(
           `Cannot write this element of shared list '${rootName}'.`,
-          "Assign a single field of an item, or use push, insert and remove."
+          "Assign a single field of an item, or use push, insert, move and remove."
         );
       } else if (op !== "=" || !value) {
-        unsupported(`Shared list '${rootName}' only supports '=', push, insert and remove.`);
+        unsupported(`Shared list '${rootName}' only supports '=', push, insert, move and remove.`);
       } else if (value.kind === "Array") {
         for (const element of value.elements) seedItemFields(rootName, element);
         mutationTargets.set(target, { kind: "shared", name: rootName });
@@ -570,7 +605,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
       } else {
         unsupported(
           `Shared list '${rootName}' can only be assigned a list literal or a filter/slice of itself.`,
-          "Reordering items is not supported. Use push or insert to add items."
+          "To reorder items, move them one by one with move(item, index). Use push or insert to add items."
         );
       }
       return;
@@ -643,6 +678,8 @@ export function analyze(program: ProgramNode): AnalysisResult {
         checkExpr(stmt.condition, scopes, false);
         checkStmts(stmt.consequent, scopes, inHighFreqEvent);
         if (stmt.alternate) checkStmts(stmt.alternate, scopes, inHighFreqEvent);
+      } else if (stmt.kind === "BatchStmt") {
+        checkStmts(stmt.body, scopes, inHighFreqEvent);
       } else {
         checkExpr(stmt.expr, scopes, false);
       }

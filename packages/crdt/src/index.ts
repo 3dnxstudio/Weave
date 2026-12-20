@@ -6,5 +6,6 @@ export * from "./pn-counter.js";
 export * from "./crdt-map.js";
 export * from "./or-list.js";
 export * from "./factory.js";
+export * from "./join.js";
 export * from "./doc.js";
 export * from "./virtual-network.js";

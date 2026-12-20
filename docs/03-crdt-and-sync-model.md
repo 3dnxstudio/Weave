@@ -34,7 +34,7 @@ export interface HLC {
 | **`LWWRegister<T>`** | `lww.ts` | Scalars mutated via `=` | `{ kind: "lww", value, clock }` | Keep entry with greater `compareHLC(clock)` |
 | **`PNCounter`** | `pn-counter.ts` | Numbers mutated via `+=`/`-=` (or `@counter`) | `{ kind: "pn-counter", initial, pos, neg }` | Pointwise `Math.max` per `nodeId` in `pos` and `neg`; value is `initial + sum(pos) - sum(neg)` |
 | **`CRDTMap`** | `crdt-map.ts` | Structured objects (`{ text, votes, done }`) | `{ kind: "crdt-map", fields }` | Recursive field-by-field merge (sibling edits never overwrite each other) |
-| **`ORList<T>`** | `or-list.ts` | Arrays (`push`, `insert`, `remove`) | `{ kind: "or-list", entries }` keyed by `itemId` | Recursive item merge + monotonic **Remove-Wins** tombstones (`deleted \|\| remote.deleted`) |
+| **`ORList<T>`** | `or-list.ts` | Arrays (`push`, `insert`, `move`, `remove`) | `{ kind: "or-list", entries }` keyed by `itemId` | Recursive item merge + LWW position (`orderKey`, `orderClock`) + monotonic **Remove-Wins** tombstones (`deleted \|\| remote.deleted`) |
 
 ### Base-62 Fractional Order Keys (`order-key.ts`)
 `ORList` assigns every inserted item a base-62 ASCII-ordered fractional `orderKey` strictly between its left and right neighbors (`generateOrderKey(before, after, itemId)`), suffixed with a 3-character deterministic FNV-1a tie-breaker (never ending in `'0'`). This enables:
@@ -54,6 +54,12 @@ export interface HLC {
 - Between two other neighbors, the key takes the middle digit. Inserts at random positions stay short; the worst case, always inserting between the two most recent items, still grows linearly.
 - **Compatibility:** the counter only decides which key is picked. Any base-62 string is a valid neighbor, so keys stored or sent by v0.2.0 and earlier (which halved the space on every append) sort and mix with new ones, and older peers can insert around new keys. Keys already stored are never rewritten: appending after an old 400-character key still yields a key of about 400 characters, but the length stops growing.
 
+### Moving Items (`ORList.move`)
+A move only writes a new `orderKey` and the `orderClock` at which it was chosen. The entry keeps its ID and its child CRDT, so it merges independently from concurrent field edits, and the greater `orderClock` wins when two peers move the same item.
+
+- **Delta:** the position alone travels. The fields of an object item are not repeated.
+- **Compatibility:** `orderClock` is absent until an item moves for the first time, and an absent clock loses against any other. Lists saved by v0.2.1 and earlier load unchanged, but peers still running these versions ignore moves and keep showing the previous order.
+
 ## 4. Wire Protocol (`WeaveDoc` — 1-RTT Bidirectional Anti-Entropy)
 
 Defined in `packages/crdt/src/types.ts` and implemented in `packages/crdt/src/doc.ts`:
@@ -68,6 +74,7 @@ export type WireMessage =
 ```
 
 - **Normal online operation:** every local mutation emits a minimal `DELTA` patch containing only the modified path.
+- **Batches:** `WeaveDoc.batch(fn)` joins the patches of every write made by `fn` (`joinStates` in `join.ts`) and sends a single `DELTA`. Merging it gives the same result as merging the patches one by one.
 - **Reconnect / Join (1-RTT bidirectional sync):** calling `requestSync()` sends `SYNC_REQ` carrying the peer's current state. Every online peer immediately merges that state (pulling the reconnecting peer's offline changes in 0 extra hops) and replies with `SYNC_RES` carrying its own state. Both sides converge in **one round-trip**.
 
 ### Ephemeral Presence Protocol (`PresenceManager`)
