@@ -127,6 +127,7 @@ describe("snippets", () => {
   const place: Record<string, (code: string) => string> = {
     app: (code) => code,
     game: (code) => code,
+    board: (code) => code,
     view: (code) => code,
     component: (code) => `shared items = []\n${code}\nview { for item in items { ItemCard(item) } }`,
     style: (code) => `view { card { } }\n${code}`,

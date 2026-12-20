@@ -33,9 +33,34 @@ export const ALLOWED_NAMED_ARGS: ReadonlySet<string> = new Set([
 
 /** Arguments that only one component has. Like `bind`, they have their own code and never become attributes. */
 export const OWN_ARGS: ReadonlyMap<string, readonly string[]> = new Map([
-  ["stage", ["w", "h"]],
-  ["sprite", ["size", "shape"]]
+  ["stage", ["w", "h"]]
 ]);
+
+const BOX_ARGS = ["x", "y", "w", "h", "color", "border", "thickness", "opacity", "label", "class", "on click", "on dblclick", "on drag"];
+const LINE_ARGS = ["x1", "y1", "x2", "y2", "color", "thickness", "opacity", "class", "on click", "on dblclick", "on drag"];
+
+/** Components drawn by their own code, with everything they accept. Nothing they receive becomes an attribute. */
+export const CLOSED_COMPONENTS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["sprite", ["x", "y", "size", "color", "shape", "label", "class"]],
+  ["viewport", ["bind", "class", "on move", "on click", "on dblclick"]],
+  ["rect", BOX_ARGS],
+  ["ellipse", BOX_ARGS],
+  ["line", LINE_ARGS],
+  ["arrow", LINE_ARGS]
+]);
+
+/** Refuses what a component of `CLOSED_COMPONENTS` does not accept, and says what it does. */
+function checkClosedArg(arg: ElementArg, tag: string, accepted: readonly string[]): Diagnostic | undefined {
+  const name = arg.kind === "NamedArg" ? arg.name : arg.kind === "EventArg" ? `on ${arg.event}` : "";
+  if (accepted.includes(name)) return undefined;
+  const names = accepted.map((each) => (each.startsWith("on ") ? `'${each}'` : `'${each}:'`));
+  return {
+    code: "E008",
+    severity: "error",
+    message: `'${tag}' only accepts ${names.slice(0, -1).join(", ")} and ${names.at(-1)}.`,
+    span: arg.span
+  };
+}
 
 /**
  * Names leading from any value to its prototype or constructor, and from there to `Function`, which
@@ -144,12 +169,15 @@ export function checkSecurity(program: ProgramNode): Diagnostic[] {
   const components = new Set(program.components.map((component) => component.name));
 
   const visitArg = (arg: ElementArg, tag: string): void => {
+    const accepted = components.has(tag) ? undefined : CLOSED_COMPONENTS.get(tag);
+    const refused = accepted && checkClosedArg(arg, tag, accepted);
+    if (refused) diagnostics.push(refused);
     switch (arg.kind) {
       case "PositionalArg":
         visitExpr(arg.expr);
         return;
       case "NamedArg":
-        if (!components.has(tag) && !ALLOWED_NAMED_ARGS.has(arg.name) && !OWN_ARGS.get(tag)?.includes(arg.name)) {
+        if (!components.has(tag) && !accepted && !ALLOWED_NAMED_ARGS.has(arg.name) && !OWN_ARGS.get(tag)?.includes(arg.name)) {
           diagnostics.push({
             code: "E008",
             severity: "error",

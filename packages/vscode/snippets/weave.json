@@ -189,5 +189,25 @@
       "\t}",
       "}"
     ]
+  },
+  "Board": {
+    "prefix": "board",
+    "description": "An infinite board, with shapes to move and the pointer of the others",
+    "body": [
+      "app \"${1:My board}\" room \"${2:studio}\"",
+      "",
+      "shared shapes = []",
+      "presence cursor = { x: 0, y: 0 }",
+      "",
+      "view {",
+      "\tviewport(on move(e): cursor = { x: e.x, y: e.y },",
+      "\t         on dblclick(e): shapes.push({ x: e.x, y: e.y, w: 120, h: 80 })) {",
+      "\t\tfor s in shapes {",
+      "\t\t\trect(x: s.x, y: s.y, w: s.w, h: s.h, on drag(e): { s.x = e.x; s.y = e.y })$0",
+      "\t\t}",
+      "\t\tfor p in peers { cursor(x: p.cursor.x, y: p.cursor.y, color: p.color, label: p.name) }",
+      "\t}",
+      "}"
+    ]
   }
 }

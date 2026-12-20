@@ -1,0 +1,136 @@
+app "WeaveBoard" room "studio-1"
+
+// The order of the list is the order of the layers: the last one is in front
+shared shapes = [
+  { kind: "rect", x: -165, y: -130, w: 130, h: 76, color: "#ffd97a", text: "Someone has an idea" },
+  { kind: "ellipse", x: 25, y: -140, w: 145, h: 96, color: "#a9d8ff", text: "Everyone draws it" },
+  { kind: "rect", x: 32, y: 20, w: 130, h: 70, color: "#b9e8b0", text: "Even offline" },
+  { kind: "arrow", x: -30, y: -92, w: 50, h: 0, color: "#8b86a3", text: "" },
+  { kind: "arrow", x: 97, y: -39, w: 0, h: 54, color: "#8b86a3", text: "" },
+  { kind: "note", x: -175, y: -10, w: 190, h: 100, color: "#ff9eb5", text: "Double-click the board to add a note" }
+]
+presence cursor = { x: 0, y: 0 }
+
+local camera = { x: 0, y: 25, zoom: 1 }
+local selected = null
+local color = "#ffd97a"
+local palette = [
+  { name: "yellow", value: "#ffd97a" },
+  { name: "pink", value: "#ff9eb5" },
+  { name: "blue", value: "#a9d8ff" },
+  { name: "green", value: "#b9e8b0" },
+  { name: "gray", value: "#8b86a3" }
+]
+
+// In the middle of what is on the screen
+action add(kind, w, h) {
+  shapes.push({ kind: kind, x: camera.x - w / 2, y: camera.y - h / 2, w: w, h: h, color: color, text: "" })
+}
+
+action paint(value) {
+  color = value
+  for shape in shapes.filter(s -> s.$id == selected) { shape.color = value }
+}
+
+action zoom(factor) {
+  camera.zoom = clamp(camera.zoom * factor, 0.1, 8)
+}
+
+component Shape(shape, look) {
+  if shape.kind == "rect" {
+    rect(x: shape.x, y: shape.y, w: shape.w, h: shape.h, color: shape.color, label: shape.text, class: look,
+         on click: selected = shape.$id,
+         on drag(e): { shape.x = e.x; shape.y = e.y })
+  }
+  if shape.kind == "ellipse" {
+    ellipse(x: shape.x, y: shape.y, w: shape.w, h: shape.h, color: shape.color, label: shape.text, class: look,
+            on click: selected = shape.$id,
+            on drag(e): { shape.x = e.x; shape.y = e.y })
+  }
+  if shape.kind == "arrow" {
+    arrow(x1: shape.x, y1: shape.y, x2: shape.x + shape.w, y2: shape.y + shape.h, color: shape.color, thickness: 3, class: look,
+          on click: selected = shape.$id,
+          on drag(e): { shape.x = e.x; shape.y = e.y })
+  }
+  if shape.kind == "note" {
+    card(x: shape.x, y: shape.y, color: shape.color, class: look,
+         on click: selected = shape.$id,
+         on drag(e): { shape.x = e.x; shape.y = e.y }) {
+      textarea(bind: shape.text, rows: 3, placeholder: "Write here")
+    }
+  }
+}
+
+view {
+  header {
+    title("WeaveBoard")
+    status_bar()
+    for p in peers {
+      button(p.name, title: "Go where ${p.name} is", on click: camera = { x: p.cursor.x, y: p.cursor.y, zoom: camera.zoom })
+    }
+  }
+
+  section(class: "desk") {
+    viewport(bind: camera,
+             on move(e): cursor = { x: e.x, y: e.y },
+             on click: selected = null,
+             on dblclick(e): shapes.push({ kind: "note", x: e.x - 95, y: e.y - 20, w: 190, h: 100, color: color, text: "" })) {
+      for shape in shapes { Shape(shape, look: shape.$id == selected && "selected") }
+      for p in peers { cursor(x: p.cursor.x, y: p.cursor.y, color: p.color, label: p.name) }
+    }
+
+    row(class: "bar tools") {
+      button("▭", title: "Add a rectangle", on click: add("rect", 160, 90))
+      button("◯", title: "Add an ellipse", on click: add("ellipse", 150, 110))
+      button("↗", title: "Add an arrow", on click: add("arrow", 120, 0 - 60))
+      for c in palette {
+        row(class: c.value == color && "current") {
+          button("", title: "Use ${c.name}", class: "swatch ${c.name}", on click: paint(c.value))
+        }
+      }
+    }
+
+    row(class: "bar zoom") {
+      button("↶", title: "Undo", on click: undo())
+      button("↷", title: "Redo", on click: redo())
+      button("−", title: "Zoom out", on click: zoom(0.8))
+      button("${round(camera.zoom * 100)}%", title: "Back to the start", on click: camera = { x: 0, y: 25, zoom: 1 })
+      button("+", title: "Zoom in", on click: zoom(1.25))
+    }
+
+    for shape in shapes.filter(s -> s.$id == selected) {
+      row(class: "bar selection") {
+        if shape.kind == "rect" || shape.kind == "ellipse" { input(bind: shape.text, placeholder: "Text") }
+        button("To front", on click: shapes.move(shape, shapes.count))
+        button("To back", on click: shapes.move(shape, 0))
+        button("Delete", on click: { shapes.remove(shape); selected = null })
+      }
+    }
+  }
+}
+
+style {
+  .desk { position: relative; display: flex; flex: 1; }
+  .bar { position: absolute; gap: 6px; padding: 6px; border-radius: 12px; background: var(--surface); box-shadow: 0 4px 18px rgba(34, 32, 43, 0.16); }
+  .tools { left: 12px; bottom: 12px; }
+  .zoom { right: 12px; bottom: 12px; }
+  .selection { left: 12px; top: 12px; }
+
+  rect, ellipse { color: #22202b; box-shadow: 0 2px 8px rgba(34, 32, 43, 0.14); }
+  .selected { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+  .swatch { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid var(--surface); }
+  .current { border-radius: 50%; outline: 2px solid var(--accent); }
+  .yellow { background: #ffd97a; }
+  .pink { background: #ff9eb5; }
+  .blue { background: #a9d8ff; }
+  .green { background: #b9e8b0; }
+  .gray { background: #8b86a3; }
+
+  @media (max-width: 660px) {
+    .zoom { bottom: 70px; }
+  }
+  @media (prefers-color-scheme: dark) {
+    app { --paper: #17161d; --surface: #22202b; --ink: #ecebf2; --accent: #9a9fff; color-scheme: dark; }
+  }
+}

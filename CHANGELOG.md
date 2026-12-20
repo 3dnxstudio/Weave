@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Boards: `viewport` shows an infinite board, moved and zoomed with the mouse, a trackpad or the fingers. It holds `rect`, `ellipse`, `line` and `arrow`, next to cards, texts and remote cursors.
+- WeaveBoard, a collaborative whiteboard in `examples/board.wv` and in the Playground.
+- VS Code extension: colors for the new components, and a `board` snippet.
+
+### Changed
+- An unknown component, such as `buton("Add")`, is an error (`E004`) with the closest name as a hint. It was shown as plain text until now, so a program that relied on it no longer compiles.
+
+### Fixed
+- `on drag` no longer follows the right and middle buttons of the mouse.
+
 ## [0.11.0] - 2026-12-20
 
 ### Added

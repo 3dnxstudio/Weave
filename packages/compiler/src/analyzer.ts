@@ -13,8 +13,9 @@ import type {
   StmtNode,
   ViewNode
 } from "./ast.js";
-import { isComponentName, matchComponentCall } from "./components.js";
+import { closestName, isComponentName, matchComponentCall } from "./components.js";
 import { checkSecurity } from "./security.js";
+import { COMPONENTS } from "./style.js";
 import type { Diagnostic, ScopeKind, SourceSpan } from "./types.js";
 
 export interface SymbolInfo {
@@ -79,6 +80,8 @@ export const SOUNDS: readonly string[] = ["pickup", "start", "end"];
 const LIST_WRITES = new Map([["push", 1], ["insert", 2], ["move", 2], ["remove", 1]]);
 
 const OVERLAYS = new Set(["modal", "drawer"]);
+/** Components that are a drawing, and hold nothing. */
+const DRAWN = new Set(["sprite", "rect", "ellipse", "line", "arrow"]);
 
 function evalStaticLiteral(expr: ExprNode): unknown {
   switch (expr.kind) {
@@ -122,7 +125,8 @@ function recordMutation(rec: MutationRecord, op: AssignOp, span: SourceSpan): vo
   }
 }
 
-export function analyze(program: ProgramNode): AnalysisResult {
+/** After a syntax error, what follows may be read as components: their names are then not worth an error each. */
+export function analyze(program: ProgramNode, hasSyntaxErrors = false): AnalysisResult {
   const diagnostics: Diagnostic[] = [];
   const symbols = new Map<string, SymbolInfo>();
   const forProvenance = new Map<
@@ -1002,12 +1006,28 @@ export function analyze(program: ProgramNode): AnalysisResult {
     }
   };
 
-  const checkSprite = (node: ElementViewNode): void => {
-    for (const arg of node.args) {
-      if (arg.kind === "NamedArg" && ["x", "y", "size", "color", "shape", "label", "class"].includes(arg.name)) continue;
-      unsupportedInView("'sprite' only accepts 'x:', 'y:', 'size:', 'color:', 'shape:', 'label:' and 'class:'.", arg.span);
-    }
-    if (node.children.length > 0) unsupportedInView("'sprite' does not accept a block.", node.span);
+  const isSharedState = (expr: ExprNode, scopes: Map<string, ScopeEntry>[]): boolean => {
+    const name = rootOf(expr)?.name;
+    const scoped = name ? lookupLocalScope(scopes, name) : undefined;
+    return scoped ? scoped.kind === "shared-list-item" : symbols.get(name ?? "")?.kind === "shared";
+  };
+
+  const reportUnknownComponent = (node: ElementViewNode): void => {
+    const isCustom = isComponentName(node.tag);
+    if (hasSyntaxErrors && !isCustom) return;
+    const known = [...components.keys(), ...COMPONENTS].filter((name) => name !== "app");
+    const closest = closestName(node.tag, known);
+    diagnostics.push({
+      code: "E004",
+      severity: "error",
+      message: `Unknown component '${node.tag}'.`,
+      hint: closest
+        ? `Did you mean '${closest}'?`
+        : isCustom
+          ? `Declare it: component ${node.tag}(...) { ... }.`
+          : "Use a built-in component, or declare your own, starting with a capital letter.",
+      span: node.span
+    });
   };
 
   const checkViewNodes = (nodes: ViewNode[], scopes: Map<string, ScopeEntry>[]): void => {
@@ -1025,23 +1045,21 @@ export function analyze(program: ProgramNode): AnalysisResult {
       } else if (components.has(node.tag)) {
         checkComponentCall(node, components.get(node.tag)!, scopes);
       } else {
-        if (isComponentName(node.tag)) {
-          diagnostics.push({
-            code: "E004",
-            severity: "error",
-            message: `Unknown component '${node.tag}'.`,
-            hint: `Declare it: component ${node.tag}(...) { ... }.`,
-            span: node.span
-          });
-        }
+        if (!COMPONENTS.has(node.tag)) reportUnknownComponent(node);
         if (OVERLAYS.has(node.tag)) checkOverlay(node);
-        if (node.tag === "sprite") checkSprite(node);
+        if (DRAWN.has(node.tag) && node.children.length > 0) unsupportedInView(`'${node.tag}' does not accept a block.`, node.span);
         for (const arg of node.args) {
           if (arg.kind === "PositionalArg") {
             checkExpr(arg.expr, scopes, false);
           } else if (arg.kind === "NamedArg") {
             checkExpr(arg.expr, scopes, false);
-            if (arg.name === "bind") {
+            if (arg.name === "bind" && node.tag === "viewport" && isSharedState(arg.expr, scopes)) {
+              unsupportedInView(
+                "The view of a 'viewport' cannot be shared: everyone would move it at the same time.",
+                arg.span,
+                "Keep it in a 'local' variable, or in a 'presence' one to let the others follow it."
+              );
+            } else if (arg.name === "bind") {
               checkMutationTarget(arg.expr, "=", undefined, arg.span, scopes, false);
             } else if (arg.name === "draggable") {
               checkDraggable(arg.expr, arg.span, scopes);
