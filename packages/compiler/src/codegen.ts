@@ -20,6 +20,9 @@ const SHAPE_ARGS: ReadonlyMap<string, readonly string[]> = new Map(
   ])
 );
 
+/** Events that are not the ones of a DOM element. */
+const OWN_LISTENERS: ReadonlyMap<string, string> = new Map([["drop", "onDrop"], ["lasso", "onLasso"]]);
+
 interface CodegenScope {
   /**
    * Local JS bindings (action params, lambdas, loop iterators). Parameters of a component are functions:
@@ -351,6 +354,13 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
     return `${indent}component_${component.name}(${[parentVar, ...args].join(", ")});`;
   };
 
+  const emitHandler = (ev: Extract<ElementArg, { kind: "EventArg" }>, scope: CodegenScope, indent: string): string => {
+    const locals = new Map(scope.locals);
+    for (const param of ev.params) locals.set(param, { kind: "param" });
+    const body = emitStmts(ev.body, { locals }, indent + "  ");
+    return `(${ev.params.map(bindingName).join(", ") || "_ev"}) => {\n${body}\n${indent}}`;
+  };
+
   /** Event handlers (click, enter, dblclick, drag, move...). */
   const emitEvents = (
     events: Extract<ElementArg, { kind: "EventArg" }>[],
@@ -359,13 +369,9 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
     indent: string
   ): string[] =>
     events.map((ev) => {
-      const evLocals = new Map(scope.locals);
-      for (const param of ev.params) evLocals.set(param, { kind: "param" });
-      const paramNames = ev.params.map(bindingName).join(", ") || "_ev";
-      const body = emitStmts(ev.body, { locals: evLocals }, indent + "  ");
-      const listen =
-        ev.event === "drop" ? `rt.onDrop(app, ${elVar}` : `rt.onEvent(app, ${elVar}, ${JSON.stringify(ev.event)}`;
-      return `${indent}${listen}, (${paramNames}) => {\n${body}\n${indent}});`;
+      const own = OWN_LISTENERS.get(ev.event);
+      const listen = own ? `rt.${own}(app, ${elVar}` : `rt.onEvent(app, ${elVar}, ${JSON.stringify(ev.event)}`;
+      return `${indent}${listen}, ${emitHandler(ev, scope, indent)});`;
     });
 
   const emitElementNode = (
@@ -433,6 +439,18 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
       return lines.join("\n");
     }
 
+    if (node.tag === "frame") {
+      const resize = events.find((ev) => ev.event === "resize");
+      const fields = ["around", "color", "label"].filter((name) => named.has(name));
+      lines.push(
+        `${indent}rt.mountFrame(app, ${parentVar}, {`,
+        ...fields.map((name) => `${indent}  ${name}: () => ${emitExpr(named.get(name)!.expr, scope)},`),
+        ...(resize ? [`${indent}  resize: ${emitHandler(resize, scope, indent + "  ")}`] : []),
+        `${indent}});`
+      );
+      return lines.join("\n");
+    }
+
     if (node.tag === "modal" || node.tag === "drawer") {
       const fragVar = nextVar("frag");
       const title = named.get("title");
@@ -470,6 +488,14 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
       lines.push(`${indent}rt.bindStage(app, ${elVar}, () => ({ w: ${w}, h: ${h} }));`);
       named.delete("w");
       named.delete("h");
+    }
+
+    // A card with a size is placed as a whole: its size may be negative, like the one of a shape
+    if (node.tag === "card" && (named.has("w") || named.has("h"))) {
+      const sides = ["x", "y", "w", "h"].filter((name) => named.has(name));
+      const fields = sides.map((name) => `${name}: ${emitExpr(named.get(name)!.expr, scope)}`);
+      lines.push(`${indent}rt.bindBox(app, ${elVar}, () => ({ ${fields.join(", ")} }));`);
+      for (const name of sides) named.delete(name);
     }
 
     // What a viewport holds goes on the layer it moves and zooms

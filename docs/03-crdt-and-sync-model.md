@@ -84,7 +84,7 @@ A deleted item stays in the list as a tombstone, with its content, so that a pee
 | Deleting in a `@text` | Typing the same characters again, each one right after the mark of the old one |
 
 - **Who wrote last** is told by the clock of the register, not by its value. Undoing writes an earlier value under a new clock: the manager remembers that the new clock stands for the former one, so that earlier steps still recognize their own writes.
-- **Steps:** a batch, or everything written by an event handler (`app.asOneStep`), is one step. Writes to the same fields or texts less than 500 ms apart join the previous step. Counters and list changes never do.
+- **Steps:** a batch, or everything written by an event handler (`app.asOneStep`), is one step. Writes to the same fields or texts less than 500 ms apart join the previous step. So does everything written by the same gesture, such as a drag, whatever the time it takes (`asOneStep(fn, gesture)`). Counters and list changes never do.
 - **Pointless steps**, such as a vote on an item that someone has deleted since, are undone too, but `undo()` goes on until something changes on the screen.
 - **Checked at random** (`undo.fuzz.test.ts`): undoing then redoing everything goes through exactly the same states, and a peer that undoes everything leaves exactly what the others did.
 

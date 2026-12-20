@@ -25,6 +25,7 @@ export const COMPONENTS: ReadonlySet<string> = new Set([
   "ellipse",
   "line",
   "arrow",
+  "frame",
   "title",
   "text",
   "badge",

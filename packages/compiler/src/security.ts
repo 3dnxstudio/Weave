@@ -33,16 +33,18 @@ export const ALLOWED_NAMED_ARGS: ReadonlySet<string> = new Set([
 
 /** Arguments that only one component has. Like `bind`, they have their own code and never become attributes. */
 export const OWN_ARGS: ReadonlyMap<string, readonly string[]> = new Map([
-  ["stage", ["w", "h"]]
+  ["stage", ["w", "h"]],
+  ["card", ["w", "h"]]
 ]);
 
 const BOX_ARGS = ["x", "y", "w", "h", "color", "border", "thickness", "opacity", "label", "class", "on click", "on dblclick", "on drag"];
-const LINE_ARGS = ["x1", "y1", "x2", "y2", "color", "thickness", "opacity", "class", "on click", "on dblclick", "on drag"];
+const LINE_ARGS = ["x1", "y1", "x2", "y2", "from", "to", "color", "thickness", "opacity", "class", "on click", "on dblclick", "on drag"];
 
 /** Components drawn by their own code, with everything they accept. Nothing they receive becomes an attribute. */
 export const CLOSED_COMPONENTS: ReadonlyMap<string, readonly string[]> = new Map([
   ["sprite", ["x", "y", "size", "color", "shape", "label", "class"]],
-  ["viewport", ["bind", "class", "on move", "on click", "on dblclick"]],
+  ["viewport", ["bind", "class", "on move", "on click", "on dblclick", "on lasso"]],
+  ["frame", ["around", "color", "label", "on resize"]],
   ["rect", BOX_ARGS],
   ["ellipse", BOX_ARGS],
   ["line", LINE_ARGS],

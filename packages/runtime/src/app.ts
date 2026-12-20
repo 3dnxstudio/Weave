@@ -192,6 +192,16 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     return arr;
   };
 
+  /** Lists as a program reads them, until the next change: each of its reads would otherwise copy every item. */
+  const listCopies = new Map<string, { revision: number; items: SharedListItem[] }>();
+  const copyList = (key: string): SharedListItem[] =>
+    doc.getList(key).items().map((entry) => {
+      if (entry.value && typeof entry.value === "object" && !Array.isArray(entry.value)) {
+        return { ...(entry.value as Record<string, unknown>), $id: entry.id };
+      }
+      return { $id: entry.id, value: entry.value };
+    });
+
   const app: WeaveAppInstance = {
     name: options.name,
     room: options.room,
@@ -263,13 +273,12 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
       doc.mapAddField(key, field, amount);
     },
     getSharedList(key: string): SharedListItem[] {
-      const list = doc.getList(key);
-      return list.items().map((entry) => {
-        if (entry.value && typeof entry.value === "object" && !Array.isArray(entry.value)) {
-          return { ...(entry.value as Record<string, unknown>), $id: entry.id };
-        }
-        return { $id: entry.id, value: entry.value };
-      });
+      let copy = listCopies.get(key);
+      if (copy?.revision !== doc.revision) {
+        copy = { revision: doc.revision, items: copyList(key) };
+        listCopies.set(key, copy);
+      }
+      return copy.items.slice(); // `sort` and `reverse` change the list they are called on
     },
     pushShared(key: string, item: unknown): string {
       return doc.listPush(key, item);
@@ -339,8 +348,8 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
 
     undo: () => history.undo(),
     redo: () => history.redo(),
-    asOneStep(fn: () => void): void {
-      history.asOneStep(fn);
+    asOneStep(fn: () => void, gesture?: object): void {
+      history.asOneStep(fn, gesture);
     },
 
     setOnline(online: boolean): void {

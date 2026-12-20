@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-20
+
+### Added
+- Selecting on a board: `on lasso(area)` on a `viewport`, the function `overlaps(a, b)`, and `frame(around:)`, which outlines items and resizes them together with `on resize(item, box)`.
+- `arrow` and `line` can be attached to shapes with `from:` and `to:`, and follow them.
+- `on drag` gives `e.dx` and `e.dy`, `on click` gives `e.shift`, and a `card` on a board takes `w:` and `h:`.
+- Initial items can refer to each other: `column: columns[0].$id`. It was silently empty until now.
+- WeaveBoard: several shapes can be selected, moved, resized and connected, and everyone sees what the others have selected.
+
+### Changed
+- A whole drag is undone at once, even with a pause in the middle.
+- A drag is no longer followed by a click, and starts after 3 pixels, or 8 with a finger.
+- A shape without any event lets the pointer through.
+- Reading a shared list no longer copies it every time, which makes apps with long lists faster.
+
 ## [0.12.0] - 2026-12-20
 
 ### Added
@@ -188,7 +203,8 @@ First public baseline completing milestones **M0 (CRDT Core)**, **M1 (Compiler &
 - **`@weave/playground` (M2):** Live split-screen browser Playground with sub-2 ms in-browser compilation, 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, 3-tab inspector (Deltas, Inferred CRDT Schema, Generated JS), standalone multi-tab mode (`BroadcastChannel`), and 4 interactive templates.
 - **Examples & Documentation:** Runnable reference apps (`examples/ideas.wv`, `examples/groceries.wv`, `examples/stickies.wv`), full English specification & architecture docs (`docs/00-overview.md`–`docs/06-roadmap-and-scope.md`), two-developer M3 execution plan (`docs/07-dev-plan-m3.md`), CI workflow, and automated GitHub Pages deployment.
 
-[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/3dnxstudio/Weave/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/3dnxstudio/Weave/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/3dnxstudio/Weave/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/3dnxstudio/Weave/compare/v0.9.0...v0.10.0

@@ -17,10 +17,10 @@ Technical documentation for **Weave (`.wv`)**, a multiplayer-first, offline-firs
 
 ## Current Project Status
 
-- **Completed & verified (`v0.2.0`):** M0 (`@weave/crdt` + 1,000-scenario chaotic fuzzer), M1 (`@weave/compiler` + `@weave/runtime`), M2 (`@weave/playground`, static bundle of about 74 kB gzipped on GitHub Pages), and M3 (`@weave/relay`, `WebSocketRelayTransport`, `IndexedDBStorage`, full `@weave/cli` `check/build/dev`, `slider`/`select`, scoped effect disposal, and Playground `#code=` sharing).
+- **Completed & verified (`v0.2.0`):** M0 (`@weave/crdt` + 1,000-scenario chaotic fuzzer), M1 (`@weave/compiler` + `@weave/runtime`), M2 (`@weave/playground`, static bundle of about 77 kB gzipped on GitHub Pages), and M3 (`@weave/relay`, `WebSocketRelayTransport`, `IndexedDBStorage`, full `@weave/cli` `check/build/dev`, `slider`/`select`, scoped effect disposal, and Playground `#code=` sharing).
 - **Completed in `v0.3.0`:** `list.move` and `batch`, the *Team Board* example, and the new Playground.
 - **Completed in `v0.4.0`:** drag and drop, `modal`, `drawer`, `tag`, `avatar` and `item.$id`.
 - **Completed for M4:** collaborative `@text` (`v0.5.0`), encrypted rooms (`v0.6.0`), direct connections between browsers (`v0.7.0`), a VS Code extension (`v0.8.0`), undo/redo, and live reload in `weave dev`.
 - **Since M4:** reusable components, styles and themes (`v0.10.0`), and what games need.
-- **In progress, M5:** WeaveBoard, a collaborative whiteboard, and what the language needs for it. Its canvas is done (`viewport`, shapes and arrows).
+- **In progress, M5:** WeaveBoard, a collaborative whiteboard, and what the language needs for it. Its canvas is done (`viewport`, shapes and arrows), and so is the selection (lasso, handles, frames of the others).
 - **Later:** publishing the packages on npm.

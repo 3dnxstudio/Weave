@@ -18,7 +18,10 @@ const { metafile } = await build({
   target: "node20",
   external: ["vscode"],
   // The sources, so that nothing has to be built before
-  alias: { "@weave/compiler": resolve(root, "../compiler/src/index.ts") },
+  alias: {
+    "@weave/compiler": resolve(root, "../compiler/src/index.ts"),
+    "@weave/crdt": resolve(root, "../crdt/src/index.ts")
+  },
   metafile: true
 });
 

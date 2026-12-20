@@ -298,6 +298,42 @@ describe("steps", () => {
     ]);
   });
 
+  it("last as long as the gesture that makes them, whatever it changes", () => {
+    const { alice, time } = pair({ mergeMs: 500 });
+    for (const text of ["a", "b"]) alice.doc.listPush("notes", { text, votes: 0 });
+    const drag = {};
+    const write = (gesture: object | undefined, index: number, text: string) => {
+      time.now += 2000;
+      alice.history.asOneStep(() => alice.doc.listSetItemField("notes", alice.id(index), "text", text), gesture);
+    };
+    const texts = () => alice.notes().map(({ text }) => text).join(" ");
+    write(drag, 0, "a1");
+    write(drag, 1, "b1");
+    write(drag, 0, "a2");
+    time.now -= 1900; // Another one right after: its own step, even for the same field
+    write({}, 0, "a3");
+    write(undefined, 0, "a4");
+    const seen = [texts()];
+    for (let i = 0; i < 3; i++) {
+      alice.history.undo();
+      seen.push(texts());
+    }
+    expect(seen).toEqual(["a4 b1", "a3 b1", "a2 b1", "a b"]);
+    alice.history.redo();
+    expect(texts()).toBe("a2 b1");
+  });
+
+  it("do not inherit the gesture of one that changed nothing", () => {
+    const { alice, time } = pair({ mergeMs: 500 });
+    const drag = {};
+    alice.history.asOneStep(() => alice.doc.set("title", "x"), drag);
+    alice.history.asOneStep(() => {}, drag);
+    time.now += 2000;
+    alice.doc.set("title", "y");
+    alice.history.undo();
+    expect(alice.doc.value().title).toBe("x");
+  });
+
   it("cannot be redone after another write, which does not include what others do", () => {
     const { alice, bob, both } = pair();
     alice.doc.add("likes", 1);

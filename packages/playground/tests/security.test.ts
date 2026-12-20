@@ -198,10 +198,14 @@ describe("runtime guards behind the compiler", () => {
     const payloads: object[] = [];
     rt.onEvent(app, el, event, (payload) => payloads.push(payload));
 
-    const raw = { key: "Enter", clientX: 3, clientY: 4, target: null, view: {}, preventDefault() {} };
-    for (const name of ["pointerdown", "pointermove", "keydown", "click"]) listeners.get(name)?.(raw);
+    const raw = { key: "Enter", clientX: 3, clientY: 4, target: null, view: {}, preventDefault() {}, stopImmediatePropagation() {} };
+    for (const [i, name] of ["pointerdown", "pointermove", "keydown", "click"].entries()) {
+      listeners.get(name)?.({ ...raw, clientX: 3 + i * 20 });
+    }
     expect(payloads).toHaveLength(1);
-    expect(Object.keys(payloads[0]!).sort()).toEqual(["x", "y"]);
+    const extra = event === "drag" ? ["dx", "dy"] : event === "click" ? ["shift"] : [];
+    expect(Object.keys(payloads[0]!).sort()).toEqual([...extra, "x", "y"]);
+    for (const value of Object.values(payloads[0]!)) expect(["number", "boolean"]).toContain(typeof value);
   });
 });
 

@@ -1,5 +1,6 @@
-import { boardPoint, claimPress } from "./board.js";
+import { boardPoint } from "./board.js";
 import { onTick, unitsPerPixel } from "./game.js";
+import { followPresses } from "./press.js";
 import type { WeaveAppInstance } from "./types.js";
 
 const STYLE_ID = "weave-default-styles";
@@ -58,6 +59,8 @@ const DEFAULT_CSS = `
 .wv-cursor-label { position: absolute; top: 15px; left: 11px; padding: 2px 7px; border-radius: 3px 8px 8px 8px; color: #ffffff; font-size: 0.72rem; font-weight: 600; white-space: nowrap; }
 .wv-viewport { position: relative; min-height: 280px; flex: 1; border: 1px solid var(--line); border-radius: 12px; background: radial-gradient(var(--edge) 1px, transparent 1px) calc(50% + var(--wv-grid-x)) calc(50% + var(--wv-grid-y)) / var(--wv-grid) var(--wv-grid) var(--surface); overflow: hidden; overflow: clip; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .wv-viewport :is(input, textarea) { user-select: text; -webkit-user-select: text; }
+.wv-viewport.has-lasso { cursor: default; }
+.wv-viewport.is-ready, .wv-viewport.is-ready * { cursor: grab; }
 .wv-viewport.is-panning, .wv-viewport.is-panning * { cursor: grabbing; }
 /* A point without any size at the center: what it holds is placed from there, then moved and zoomed all at once */
 .wv-world { position: absolute; top: 50%; left: 50%; width: 0; height: 0; transform-origin: 0 0; }
@@ -72,11 +75,32 @@ const DEFAULT_CSS = `
 .wv-shape-label { max-width: 100%; max-height: 100%; box-sizing: border-box; padding: 4px 8px; overflow: hidden; font-size: 0.95rem; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
 .wv-shape-label:empty { display: none; }
 .wv-line, .wv-arrow { pointer-events: none; color: var(--dim); }
-.wv-shape > svg { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: visible; fill: none; stroke-linecap: round; }
+.wv-shape:not(.has-events), .wv-shape:not(.has-events) * { pointer-events: none; }
+.wv-shape > svg, .wv-frame > svg { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: visible; fill: none; stroke-linecap: round; }
 .wv-line-stroke { stroke: currentColor; stroke-width: var(--wv-thickness); }
 .wv-line-head { fill: currentColor; }
 /* A thin line is hard to point at: what reacts around it is at least 14 pixels wide on the screen */
 .wv-line-reach { stroke: transparent; stroke-width: max(var(--wv-thickness), calc(14px / var(--wv-zoom))); pointer-events: stroke; }
+/* What a frame shows keeps its size on the screen: the size it has on the board shrinks when the zoom grows */
+.wv-frame { --wv-dot: calc(1px / var(--wv-zoom)); position: absolute; top: 0; left: 0; pointer-events: none; color: var(--accent); transition: translate 0ms linear; }
+.wv-frame-line { stroke: currentColor; stroke-width: calc(2 * var(--wv-dot)); stroke-linejoin: round; }
+.wv-frame-label { position: absolute; left: 0; bottom: 100%; padding: 1px 7px; border-radius: 5px 5px 5px 0; background: var(--accent); color: #ffffff; font-size: 0.72rem; font-weight: 600; white-space: nowrap; scale: calc(1 / var(--wv-zoom)); transform-origin: 0 100%; }
+.wv-frame-label:empty { display: none; }
+.wv-handle { position: absolute; pointer-events: auto; touch-action: none; }
+.wv-handle:is(.is-n, .is-s) { left: 0; width: 100%; height: min(calc(10 * var(--wv-dot)), 20%); cursor: ns-resize; }
+.wv-handle:is(.is-e, .is-w) { top: 0; height: 100%; width: min(calc(10 * var(--wv-dot)), 20%); cursor: ew-resize; }
+.wv-handle.is-n { bottom: calc(100% - 2 * var(--wv-dot)); }
+.wv-handle.is-s { top: calc(100% - 2 * var(--wv-dot)); }
+.wv-handle.is-e { left: calc(100% - 2 * var(--wv-dot)); }
+.wv-handle.is-w { right: calc(100% - 2 * var(--wv-dot)); }
+.wv-handle:is(.is-nw, .is-ne, .is-sw, .is-se) { width: 10px; height: 10px; margin: -5px; border-radius: 3px; background: #ffffff; box-shadow: 0 0 0 2px currentColor; scale: calc(1 / var(--wv-zoom)); cursor: nwse-resize; }
+.wv-handle:is(.is-ne, .is-sw) { cursor: nesw-resize; }
+.wv-handle:is(.is-nw, .is-sw) { left: 0; }
+.wv-handle:is(.is-ne, .is-se) { left: 100%; }
+.wv-handle:is(.is-nw, .is-ne) { top: 0; }
+.wv-handle:is(.is-sw, .is-se) { top: 100%; }
+.wv-handle:is(.is-nw, .is-ne, .is-sw, .is-se)::after { content: ""; position: absolute; inset: -6px; }
+@media (pointer: coarse) { .wv-handle:is(.is-nw, .is-ne, .is-sw, .is-se)::after { inset: -14px; } }
 .wv-stage { position: relative; container-type: inline-size; width: 100%; max-width: calc((100dvh - 170px) * var(--wv-w) / var(--wv-h)); aspect-ratio: var(--wv-w) / var(--wv-h); margin: 0 auto; border-radius: 12px; background: radial-gradient(var(--edge) 1px, transparent 1px) 0 0 / 22px 22px var(--surface); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
 .wv-sprite { --wv-unit: calc(100cqw / var(--wv-w)); position: absolute; top: 0; left: 0; width: calc(var(--wv-size) * var(--wv-unit)); aspect-ratio: 1; pointer-events: none; transform: translate(calc(var(--wv-x) * var(--wv-unit) - 50%), calc(var(--wv-y) * var(--wv-unit) - 50%)); transition: transform 0ms linear; will-change: transform; }
 .wv-sprite > :first-child { position: absolute; inset: 0; }
@@ -332,6 +356,17 @@ export function bindProp(
   });
 }
 
+/** What a `.wv` event handler receives: plain values only. */
+interface EventPayload {
+  x: number;
+  y: number;
+  /** How far a drag has gone since the last time. */
+  dx?: number;
+  dy?: number;
+  /** For a click: whether Shift was held. */
+  shift?: boolean;
+}
+
 /** Clicks already handled by a component. */
 const handledClicks = new WeakSet<object>();
 
@@ -355,9 +390,10 @@ export function onEvent(
   app: WeaveAppInstance,
   el: HTMLElement,
   event: string,
-  run: (payload: { x: number; y: number }) => void
+  run: (payload: EventPayload) => void
 ): void {
-  const handler = (payload: { x: number; y: number }): void => app.asOneStep(() => run(payload));
+  const handler = (payload: EventPayload, gesture?: object): void => app.asOneStep(() => run(payload), gesture);
+  if (el.classList?.contains("wv-shape")) el.classList.add("has-events");
   if (event === "tick") {
     onTick(app, run as unknown as (dt: number) => void);
     return;
@@ -389,54 +425,30 @@ export function onEvent(
   }
 
   if (event === "drag") {
-    let dragging = false;
-    let offsetX = 0;
-    let offsetY = 0;
     el.classList?.add("is-movable");
-
-    el.addEventListener("pointerdown", (raw) => {
-      const target = raw.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "BUTTON" ||
-          target.tagName === "SELECT")
-      ) {
-        return;
-      }
-      const pe = raw as PointerEvent;
-      if (pe.button > 0) return;
-      dragging = true;
-      claimPress(raw);
+    followPresses(el, (press) => {
+      const gesture = {}; // However long it lasts, a drag is undone at once
+      const place = (pe: PointerEvent) => boardPoint(el, pe.clientX, pe.clientY) ?? { x: pe.clientX, y: pe.clientY };
       const rect = el.getBoundingClientRect();
-      const [held, corner] = [boardPoint(el, pe.clientX, pe.clientY), boardPoint(el, rect.left, rect.top)];
-      offsetX = held && corner ? held.x - corner.x : pe.clientX - rect.left;
-      offsetY = held && corner ? held.y - corner.y : pe.clientY - rect.top;
-      el.setPointerCapture?.(pe.pointerId);
+      const corner = boardPoint(el, rect.left, rect.top) ?? { x: rect.left, y: rect.top };
+      let last = place(press);
+      const offset = { x: last.x - corner.x, y: last.y - corner.y };
+      return (pe) => {
+        const now = place(pe);
+        const moved = { dx: now.x - last.x, dy: now.y - last.y };
+        const at = { x: now.x - offset.x, y: now.y - offset.y };
+        if (!boardPoint(el, 0, 0)) {
+          // offsetParent, not parentElement: the wrapper added by mountList has no box of its own
+          const origin = el.offsetParent;
+          if (!origin) return;
+          const originRect = origin.getBoundingClientRect();
+          at.x = Math.max(0, at.x - originRect.left - origin.clientLeft);
+          at.y = Math.max(0, at.y - originRect.top - origin.clientTop);
+        }
+        last = now;
+        handler({ ...at, ...moved }, gesture);
+      };
     });
-
-    el.addEventListener("pointermove", (raw) => {
-      if (!dragging) return;
-      const pe = raw as PointerEvent;
-      const onBoard = boardPoint(el, pe.clientX, pe.clientY);
-      if (onBoard) return handler({ x: onBoard.x - offsetX, y: onBoard.y - offsetY });
-      // offsetParent, not parentElement: the wrapper added by mountList has no box of its own
-      const origin = el.offsetParent;
-      if (!origin) return;
-      const originRect = origin.getBoundingClientRect();
-      handler({
-        x: Math.max(0, pe.clientX - originRect.left - origin.clientLeft - offsetX),
-        y: Math.max(0, pe.clientY - originRect.top - origin.clientTop - offsetY)
-      });
-    });
-
-    const stop = () => {
-      dragging = false;
-    };
-    el.addEventListener("pointerup", stop);
-    el.addEventListener("pointercancel", stop);
-    el.addEventListener("lostpointercapture", stop); // A second finger now zooms the board instead
     return;
   }
 
@@ -444,12 +456,14 @@ export function onEvent(
     if (!claimsClick(el, raw)) return;
     const me = raw as MouseEvent;
     const onBoard = typeof me.clientX === "number" ? boardPoint(el, me.clientX, me.clientY) : undefined;
-    if (onBoard) return handler(onBoard);
+    const shift = Boolean(me.shiftKey);
+    if (onBoard) return handler({ ...onBoard, shift });
     const rect = el.getBoundingClientRect();
     const scale = unitsPerPixel(el, rect.width);
     handler({
       x: typeof me.clientX === "number" ? (me.clientX - rect.left) * scale : 0,
-      y: typeof me.clientY === "number" ? (me.clientY - rect.top) * scale : 0
+      y: typeof me.clientY === "number" ? (me.clientY - rect.top) * scale : 0,
+      shift
     });
   });
 }

@@ -41,6 +41,8 @@ interface Step {
   last: Map<string, LocalChange>;
   /** Time of its last write. */
   at: number;
+  /** What made it, for a step made in several times: a drag is one step, however long it lasts. */
+  gesture?: object;
 }
 
 const emptyStep = (): Step => ({ changes: [], last: new Map(), at: -Infinity });
@@ -86,9 +88,13 @@ export class UndoManager implements ChangeRecorder {
     return this.revertLast(this.redoSteps, this.undoSteps);
   }
 
-  /** Makes a single step of everything written by `fn`. */
-  asOneStep<T>(fn: () => T): T {
+  /**
+   * Makes a single step of everything written by `fn`. Given the same `gesture` again, such as a drag that
+   * goes on, it completes the step instead of adding another one.
+   */
+  asOneStep<T>(fn: () => T, gesture?: object): T {
     this.begin();
+    if (gesture) this.group.gesture = gesture;
     try {
       return fn();
     } finally {
@@ -116,12 +122,14 @@ export class UndoManager implements ChangeRecorder {
 
   private closeGroup(): void {
     const step = this.group;
-    if (step.changes.length === 0) return;
     this.group = emptyStep();
+    if (step.changes.length === 0) return;
     this.redoSteps = [];
     step.at = this.now();
     const previous = this.undoSteps.at(-1);
-    if (previous && step.at - previous.at < this.mergeMs && continues(previous, step)) {
+    const isSame = previous?.gesture === step.gesture;
+    const goesOn = step.gesture !== undefined || (previous && step.at - previous.at < this.mergeMs && continues(previous, step));
+    if (previous && isSame && goesOn) {
       for (const change of step.changes) this.append(previous, change);
       previous.at = step.at;
       return;
