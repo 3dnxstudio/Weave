@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 - Diagnostic `E006` for assignments that cannot be synced (nested fields, list reordering, computed values, unresolved action parameters). These used to be dropped silently or to fail at runtime.
 - Actions can mutate the fields of a shared list item received as a parameter (`action upvote(note) { note.votes += 1 }`).
+- Warning `W003` when such an action is not used in the view yet. The program still compiles, so an action can be written before the button that calls it.
 
 ### Security
 - A `.wv` program, including one opened from a Playground `#code=` link, could run arbitrary JavaScript. Four paths are closed: property access to `constructor` and `__proto__` (written or computed), component arguments such as `onclick:`, the DOM event exposed as `e.raw`, and loop variables named like a generated variable.
@@ -17,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Playground runs each program in a sandboxed iframe with an opaque origin and no network access, so a shared link cannot reach the page's URL, DOM or storage. Both pages have a Content Security Policy.
 
 ### Fixed
+- `disabled: false`, `readonly: false` and `hidden: false` had the same effect as `true`, and `hidden: true` did not hide rows, columns, cards, headers or badges.
+- An `input`, `textarea` or `select` placed directly in the app, a `col` or a `card` stretched to fill the available height.
 - The Playground showed an empty client when a program failed while starting. It now displays the error.
 - Cards on a `canvas` ignored their `x` and `y`, and dragging them reported positions relative to the window.
 - In the Stickies example, the cursors of other peers were displayed too low.

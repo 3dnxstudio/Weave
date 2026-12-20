@@ -44,9 +44,9 @@ When the compiler's automatic inference needs an explicit override, annotate a `
 | `shared items = []` | `items = []` | Removes the items seen locally. Items pushed concurrently by other peers survive |
 | | `items = items.filter(i -> !i.done)` | Removes the items filtered out. Reordering is not supported |
 
-Actions can mutate the fields of a parameter when every call passes an item of the same shared list: `action upvote(note) { note.votes += 1 }`.
+Actions can mutate the fields of a parameter when every call passes an item of the same shared list: `action upvote(note) { note.votes += 1 }`. Until the view uses the action, its list is unknown: the program still compiles, with a `W003` warning.
 
-## 3. Compile-Time Diagnostics (`E000`–`E008`, `W001`–`W002`)
+## 3. Compile-Time Diagnostics (`E000`–`E008`, `W001`–`W003`)
 
 All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `parser.ts` and `security.ts`, formatted with source excerpts and hints by `packages/compiler/src/diagnostics.ts`:
 
@@ -63,6 +63,7 @@ All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `p
 | `E008` | Error | Argument a component does not support | `text("x", onclick: "...")` | Only the arguments listed in section 5 are accepted |
 | `W001` | Warning | Unused `shared` variable | `shared ghost = 0` never read | Variable is synced over the network but never read |
 | `W002` | Warning | High-frequency `shared` mutation in `on move` | `view on move(e) -> sharedPos = ...` | `on move` fires at 60 Hz; use `presence` instead of `shared` |
+| `W003` | Warning | Action that mutates a parameter but is not used in the view | `action up(note) { note.votes += 1 }` without `up(note)` in the view | The shared list behind the parameter is unknown until the action is called |
 
 ## 4. Grammar (EBNF — Implemented V0)
 
@@ -112,7 +113,7 @@ Every compiled app ships with a clean default stylesheet (`injectDefaultStyles()
 - **Display:** `title`, `text`, `badge`
 - **Inputs & Interactions:** `button`, `input` (supports `bind:`, `placeholder:`, `on enter:`), `textarea` (`bind:`), `checkbox` (`bind:`)
 - **Events:** `on click`, `on dblclick(e)`, `on enter`, `on move(e)`, `on drag(e)` (with element-relative `e.x`, `e.y`; the DOM event itself is not exposed)
-- **Arguments:** `bind`, `placeholder`, `options`, `min`, `max`, `step`, `x`, `y`, `color`, `label`, `title`, `disabled`, `readonly`, `hidden`, `maxlength`, `rows`, `cols`, `role`. Any other name is an `E008` error.
+- **Arguments:** `bind`, `placeholder`, `options`, `min`, `max`, `step`, `x`, `y`, `color`, `label`, `title`, `disabled`, `readonly`, `hidden`, `maxlength`, `rows`, `cols`, `role`. Any other name is an `E008` error. `disabled`, `readonly` and `hidden` apply while their value is truthy.
 - **Collaborative Primitives:**
   - `cursor(x:, y:, color:, label:)` — smoothly transformed remote cursor with colored name pill.
   - `status_bar()` — live Online/Offline indicator with peer count and pending offline operation counter.

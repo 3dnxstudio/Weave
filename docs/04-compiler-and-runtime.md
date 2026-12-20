@@ -6,7 +6,7 @@ Both `@weave/compiler` and `@weave/crdt` are written in **strict, zero-dependenc
 
 1. **Isomorphic execution:** the exact same compiler runs inside the Node.js CLI (`@weave/cli`) and directly in the browser Playground (`@weave/playground`) in < 2 ms per compile.
 2. **Inspectable ES module output:** codegen emits clean, readable JavaScript targeting `@weave/runtime` — inspectable live inside the Playground's *Generated JS* tab.
-3. **Tiny footprint:** the entire Playground bundle (compiler + CRDT core + reactive DOM runtime + split-screen UI + 4 templates) builds to **22.3 kB gzipped** with Vite.
+3. **Tiny footprint:** the entire Playground bundle (compiler + CRDT core + reactive DOM runtime + split-screen UI + 4 templates) builds to about **32 kB gzipped** with Vite.
 
 ## 2. Monorepo Package Graph
 
@@ -33,7 +33,7 @@ Source (.wv)
    ▼
 3. analyzer.ts    → Symbol table (local / shared / presence / computed / action)
    │                List provenance tracking (e.g., filteredNotes -> notes)
-   │                Static checks (E001–E008, W001–W002)
+   │                Static checks (E001–E008, W001–W003)
    │                CRDT schema inference (AppSchema)
    ▼
 4. codegen.ts     → Clean ES Module exporting { appMeta, schema, createProgram, mount }
@@ -57,7 +57,7 @@ view {
 
 Action parameters get the same treatment from their call sites: in `on click: upvote(note)`, the `note` parameter of `upvote` is known to be an item of `notes`, so the action can mutate its fields.
 
-Every assignment target is resolved once by `analyzer.ts` (`AnalysisResult.mutationTargets`) and emitted from there by `codegen.ts`. A target that cannot be synced is an `E006` error, never a silent no-op.
+Every assignment target is resolved once by `analyzer.ts` (`AnalysisResult.mutationTargets`) and emitted from there by `codegen.ts`. A target that cannot be synced is an `E006` error, never a silent no-op. A parameter of an action the view does not use yet only gets a `W003` warning, and the generated action throws if JavaScript code calls it.
 
 ### Keeping `.wv` Programs Inside the Language
 A Playground link compiles and runs its source as soon as the page opens, so a `.wv` program must not be able to run arbitrary JavaScript. These rules enforce it:
