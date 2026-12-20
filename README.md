@@ -189,7 +189,7 @@ code --install-extension packages/vscode/build/weave.vsix
 
 - [x] **M0 — CRDT Core & Convergence Proof**: HLC, `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList` (base-62 order keys), `WeaveDoc` (1-RTT bidirectional anti-entropy), `VirtualNetwork`, and 1,000-scenario chaotic fuzzing (100% convergence)
 - [x] **M1 — Compiler & Runtime v0**: Lexer (with `"${...}"` interpolation), Parser, CRDT inference through `computed` provenance, diagnostics `E001`–`E005` / `W001`–`W002`, ES module codegen, fine-grained DOM runtime with keyed `$id` Proxy reconciliation, `PresenceManager`, `BroadcastChannelTransport`, and `weave check`
-- [x] **M2 — Interactive Split-Screen Playground**: Live `.wv` editor (< 2 ms compile), 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, live delta/schema/JS inspector, live state preservation across edits, `#code=` shareable URLs, and standalone real-tab mode (`BroadcastChannel`) — static bundle of about **54 kB gzipped**
+- [x] **M2 — Interactive Split-Screen Playground**: Live `.wv` editor (< 2 ms compile), 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, live delta/schema/JS inspector, live state preservation across edits, `#code=` shareable URLs, and standalone real-tab mode (`BroadcastChannel`) — static bundle of about **57 kB gzipped**
 - [x] **M3 — Full CLI, Offline Persistence & Cross-Device Relay**: Schema-blind `@weave/relay` WebSocket server, `WebSocketRelayTransport` with exponential reconnect, `IndexedDBStorage` offline persistence, `slider`/`select` components, scoped effect disposal, and `weave check` / `weave build` (single-file HTML) / `weave dev` (LAN-ready PC ↔ phone sync)
 - [x] **v0.3.0 — Movable lists**: `move` and `batch` keep concurrent edits when items are reordered, *Team Board* Kanban example, Playground with scope colors, live packets and a guided offline scenario
 - [x] **v0.4.0 — Drag and drop**: `draggable` and `on drop` with the mouse or a finger, `modal`, `drawer`, `tag` and `avatar`
@@ -197,7 +197,8 @@ code --install-extension packages/vscode/build/weave.vsix
 - [x] **M4 — Encrypted rooms**: with `#key=...` in the link, the relay forwards messages it cannot read
 - [x] **M4 — Direct connections**: with `--p2p`, browsers talk to each other without the relay, which remains the fallback
 - [x] **M4 — VS Code extension**: colors, errors as you type, and tooltips showing how each shared value is merged
-- [ ] **M4 — Next (V1+):** undo/redo, and live reload in `weave dev`
+- [x] **M4 — Undo and redo**: `undo()` and `redo()` only take back what you did, never what others did
+- [ ] **M4 — Next (V1+):** live reload in `weave dev`
 
 ---
 

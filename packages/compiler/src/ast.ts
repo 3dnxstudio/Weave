@@ -210,6 +210,12 @@ export interface BinaryExprNode {
   span: SourceSpan;
 }
 
+/** `undo()` or `redo()`, also written without parentheses. The program may use these names for something else. */
+export function historyCommand(expr: ExprNode): "undo" | "redo" | undefined {
+  const callee = expr.kind === "Call" && expr.args.length === 0 ? expr.callee : expr;
+  return callee.kind === "Ident" && (callee.name === "undo" || callee.name === "redo") ? callee.name : undefined;
+}
+
 export interface LambdaExprNode {
   kind: "Lambda";
   param: string;

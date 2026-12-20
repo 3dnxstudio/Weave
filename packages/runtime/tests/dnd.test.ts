@@ -60,6 +60,7 @@ it.each([
 
 describe("clicks inside a clickable card", () => {
   const FIELDS = "input, textarea, select";
+  const app = { asOneStep: (fn: () => void) => fn() } as WeaveAppInstance;
   /** Minimal element: the event is given to each listener from the inside out, as the DOM does. */
   const element = () => {
     const listeners: Array<(raw: unknown) => void> = [];
@@ -74,8 +75,8 @@ describe("clicks inside a clickable card", () => {
     const card = element();
     const button = element();
     const calls: string[] = [];
-    onEvent(card.el, "click", () => calls.push("card"));
-    onEvent(button.el, "click", () => calls.push("button"));
+    onEvent(app, card.el, "click", () => calls.push("card"));
+    onEvent(app, button.el, "click", () => calls.push("button"));
 
     const onButton = { target: null };
     button.fire(onButton);
@@ -88,7 +89,7 @@ describe("clicks inside a clickable card", () => {
   it("do not count for the card when they land in a field", () => {
     const card = element();
     const calls: string[] = [];
-    onEvent(card.el, "dblclick", () => calls.push("card"));
+    onEvent(app, card.el, "dblclick", () => calls.push("card"));
     const field = { closest: (selector: string) => (selector === FIELDS ? field : null) };
     card.fire({ target: field });
     expect(calls).toEqual([]);

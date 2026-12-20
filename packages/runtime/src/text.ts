@@ -14,6 +14,27 @@ export function moveCaret(index: number, before: readonly string[], after: reado
   return 0;
 }
 
+/** Fields whose content is edited by others too: the browser alone cannot undo what is typed in them. */
+const sharedFields = new WeakSet<EventTarget>();
+
+/**
+ * Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y (with Cmd on a Mac) for an app that offers `undo()` or `redo()`. Other fields
+ * keep the undo of the browser while someone types in them.
+ */
+export function bindUndoKeys(app: WeaveAppInstance): void {
+  const onKey = (event: KeyboardEvent): void => {
+    const key = event.key.toLowerCase();
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || (key !== "z" && key !== "y")) return;
+    const { target } = event;
+    if (target instanceof Element && target.matches("input, textarea") && !sharedFields.has(target)) return;
+    event.preventDefault();
+    if (key === "y" || event.shiftKey) app.redo();
+    else app.undo();
+  };
+  document.addEventListener("keydown", onKey);
+  app.onDispose(() => document.removeEventListener("keydown", onKey));
+}
+
 /** Binds an `input` or a `textarea` to a `shared` variable declared with `@text`. */
 export function bindSharedText(app: WeaveAppInstance, el: HTMLElement, name: string): void {
   const field = el as HTMLInputElement | HTMLTextAreaElement;
@@ -21,6 +42,7 @@ export function bindSharedText(app: WeaveAppInstance, el: HTMLElement, name: str
   let shown = "";
   let ids: readonly string[] = [];
   let composing = false;
+  sharedFields.add(field);
 
   const sendInput = (): void => {
     const { index, removed, inserted } = diffText(shown, field.value, field.selectionEnd ?? undefined);

@@ -168,8 +168,9 @@ describe("runtime guards behind the compiler", () => {
       getBoundingClientRect: () => rect,
       offsetParent: { getBoundingClientRect: () => rect, clientLeft: 0, clientTop: 0 }
     } as unknown as HTMLElement;
+    const app = { asOneStep: (fn: () => void) => fn() } as rt.WeaveAppInstance;
     const payloads: object[] = [];
-    rt.onEvent(el, event, (payload) => payloads.push(payload));
+    rt.onEvent(app, el, event, (payload) => payloads.push(payload));
 
     const raw = { key: "Enter", clientX: 3, clientY: 4, target: null, view: {}, preventDefault() {} };
     for (const name of ["pointerdown", "pointermove", "keydown", "click"]) listeners.get(name)?.(raw);

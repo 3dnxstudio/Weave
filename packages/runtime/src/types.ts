@@ -90,6 +90,15 @@ export interface WeaveAppInstance {
 
   /** Runs `fn`, then sends all its shared writes as one delta and refreshes the view once. */
   batch(fn: () => void): void;
+  /**
+   * Takes back the last step made here that still has an effect. Never what others did: see `UndoManager` in
+   * `@weave/crdt`. Returns false if there is nothing to undo.
+   */
+  undo(): boolean;
+  /** Makes again the last step undone. Returns false if there is none, or if something was written since. */
+  redo(): boolean;
+  /** Runs `fn`, whose shared writes are undone together. They still reach the other peers one by one. */
+  asOneStep(fn: () => void): void;
   setOnline(online: boolean): void;
   requestSync(): void;
   flushStorage(): Promise<void>;

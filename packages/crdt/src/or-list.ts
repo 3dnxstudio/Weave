@@ -1,5 +1,5 @@
-import { formatHLC, maxHLC } from "./hlc.js";
-import { isLaterPosition } from "./join.js";
+import { compareHLC, formatHLC, ZERO_HLC } from "./hlc.js";
+import { isDeleted, isLaterPosition } from "./join.js";
 import { generateOrderKey } from "./order-key.js";
 import { CRDTMap, type NodeBuilder } from "./crdt-map.js";
 import { LWWRegister } from "./lww.js";
@@ -19,8 +19,8 @@ interface InternalEntry {
   orderKey: string;
   orderClock?: HLC;
   item: CRDTNode;
-  deleted: boolean;
   deletedAt: HLC | null;
+  restored?: HLC;
 }
 
 export interface ORListItemView<T = unknown> {
@@ -29,9 +29,14 @@ export interface ORListItemView<T = unknown> {
   node: CRDTNode;
 }
 
+/** Returns a copy of `remote` if it is later than `local`. */
+function later(local: HLC | null | undefined, remote: HLC | null | undefined): HLC | null {
+  return remote && (!local || compareHLC(remote, local) > 0) ? { ...remote } : null;
+}
+
 /**
  * Observed-Remove Ordered List CRDT (Remove-Wins policy + base-62 fractional order keys).
- * Supports conflict-free push, insert, move, remove, and nested field mutations.
+ * Supports conflict-free push, insert, move, remove, restore, and nested field mutations.
  */
 export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
   readonly kind = "or-list" as const;
@@ -47,7 +52,7 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
   private sortedActiveEntries(): InternalEntry[] {
     const active: InternalEntry[] = [];
     for (const entry of this.entries.values()) {
-      if (!entry.deleted) active.push(entry);
+      if (!isDeleted(entry)) active.push(entry);
     }
     active.sort((a, b) => {
       if (a.orderKey !== b.orderKey) return a.orderKey < b.orderKey ? -1 : 1;
@@ -75,9 +80,15 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
   count(): number {
     let n = 0;
     for (const entry of this.entries.values()) {
-      if (!entry.deleted) n++;
+      if (!isDeleted(entry)) n++;
     }
     return n;
+  }
+
+  /** True if this item exists and is not deleted. */
+  has(id: string): boolean {
+    const entry = this.entries.get(id);
+    return entry !== undefined && !isDeleted(entry);
   }
 
   /** Looks up the internal child CRDT node by item ID (even if tombstoned). */
@@ -99,8 +110,9 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
       orderKey: entry.orderKey,
       ...(entry.orderClock && { orderClock: { ...entry.orderClock } }),
       item,
-      deleted: entry.deleted,
-      deletedAt: entry.deletedAt ? { ...entry.deletedAt } : null
+      deleted: isDeleted(entry),
+      deletedAt: entry.deletedAt ? { ...entry.deletedAt } : null,
+      ...(entry.restored && { restored: { ...entry.restored } })
     };
   }
 
@@ -138,7 +150,6 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
       id,
       orderKey,
       item: itemNode,
-      deleted: false,
       deletedAt: null
     };
     this.entries.set(id, entry);
@@ -153,7 +164,7 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
    */
   move(id: string, index: number, clock: HLC): ORListState | null {
     const entry = this.entries.get(id);
-    if (!entry || entry.deleted) return null;
+    if (!entry || isDeleted(entry)) return null;
 
     const others = this.sortedActiveEntries();
     const from = others.indexOf(entry);
@@ -161,20 +172,58 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
     const to = Math.max(0, Math.min(Math.trunc(index), others.length));
     if (to === from) return null;
 
-    entry.orderKey = this.orderKeyAt(others, to, formatHLC(clock));
+    return this.setPosition(id, this.orderKeyAt(others, to, formatHLC(clock)), clock);
+  }
+
+  /** Order key of an item, and when it was moved there (`ZERO_HLC` if never). */
+  position(id: string): { value: string; clock: HLC } | null {
+    const entry = this.entries.get(id);
+    return entry && !isDeleted(entry) ? { value: entry.orderKey, clock: { ...(entry.orderClock ?? ZERO_HLC) } } : null;
+  }
+
+  /** Moves an item to an order key it had before, and returns the minimal delta. */
+  setPosition(id: string, orderKey: string, clock: HLC): ORListState | null {
+    const entry = this.entries.get(id);
+    if (!entry || isDeleted(entry)) return null;
+    entry.orderKey = orderKey;
     entry.orderClock = { ...clock };
     // Only the position travels: fields of an object item are not repeated
     const unchanged = entry.item instanceof CRDTMap;
     return this.entryDelta(entry, unchanged ? { kind: "crdt-map", fields: {} } : entry.item.state());
   }
 
-  /** Marks an item as deleted (monotonic Remove-Wins tombstone) and returns the minimal delta. */
+  /** Marks an item as deleted (Remove-Wins tombstone) and returns the minimal delta. */
   remove(id: string, clock: HLC): ORListState | null {
     const entry = this.entries.get(id);
-    if (!entry || entry.deleted) return null;
-    entry.deleted = true;
+    if (!entry || isDeleted(entry)) return null;
     entry.deletedAt = { ...clock };
     return this.entryDelta(entry, entry.item.state());
+  }
+
+  /**
+   * Undoes the deletion made at `deletion`, and returns the minimal delta. The item comes back with its ID
+   * and everything that happened to it meanwhile. Returns `null` if it was deleted again by someone else.
+   */
+  restore(id: string, deletion: HLC): ORListState | null {
+    const entry = this.entries.get(id);
+    if (!entry?.deletedAt || !isDeleted(entry) || compareHLC(entry.deletedAt, deletion) !== 0) return null;
+    entry.restored = { ...deletion };
+    return this.entryDelta(entry, entry.item.state());
+  }
+
+  /**
+   * Forgets the items deleted more than `olderThanMs` ago, and returns their number. Deleted items are
+   * otherwise kept forever. A peer that has been away for longer, and still has one of them, brings it back:
+   * choose a duration longer than anyone stays offline.
+   */
+  compactTombstones(olderThanMs: number, now: number = Date.now()): number {
+    let forgotten = 0;
+    for (const entry of this.entries.values()) {
+      if (!isDeleted(entry) || entry.deletedAt!.ts >= now - olderThanMs) continue;
+      this.entries.delete(entry.id);
+      forgotten++;
+    }
+    return forgotten;
   }
 
   /** Wraps a child item delta into a valid ORList delta (e.g. upvoting a single note). */
@@ -197,8 +246,8 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
           orderKey: remoteEntry.orderKey,
           ...(remoteEntry.orderClock && { orderClock: { ...remoteEntry.orderClock } }),
           item: itemNode,
-          deleted: remoteEntry.deleted,
-          deletedAt: remoteEntry.deletedAt ? { ...remoteEntry.deletedAt } : null
+          deletedAt: later(null, remoteEntry.deletedAt),
+          ...(remoteEntry.restored && { restored: { ...remoteEntry.restored } })
         };
         this.entries.set(id, local);
         changed = true;
@@ -215,27 +264,12 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
         changed = true;
       }
 
-      // Monotonic Remove-Wins policy: once deleted, stays deleted
-      if (remoteEntry.deleted) {
-        if (!local.deleted) {
-          local.deleted = true;
-          changed = true;
-        }
-        if (remoteEntry.deletedAt) {
-          const nextDeletedAt = local.deletedAt
-            ? maxHLC(local.deletedAt, remoteEntry.deletedAt)
-            : { ...remoteEntry.deletedAt };
-          if (
-            !local.deletedAt ||
-            nextDeletedAt.ts !== local.deletedAt.ts ||
-            nextDeletedAt.count !== local.deletedAt.count ||
-            nextDeletedAt.node !== local.deletedAt.node
-          ) {
-            local.deletedAt = nextDeletedAt;
-            changed = true;
-          }
-        }
-      }
+      // Both only go forward, whatever the order in which deletions and their undo arrive
+      const deletedAt = later(local.deletedAt, remoteEntry.deletedAt);
+      const restored = later(local.restored, remoteEntry.restored);
+      if (deletedAt) local.deletedAt = deletedAt;
+      if (restored) local.restored = restored;
+      if (deletedAt || restored) changed = true;
     }
 
     return changed;

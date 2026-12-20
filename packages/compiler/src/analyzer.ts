@@ -1,4 +1,5 @@
 import type { AppSchema, CRDTFieldSchema } from "@weave/crdt";
+import { historyCommand } from "./ast.js";
 import type {
   AssignOp,
   CRDTAnnotation,
@@ -379,6 +380,16 @@ export function analyze(program: ProgramNode): AnalysisResult {
         if (lookupLocalScope(scopes, expr.name)) return;
         if (BUILTINS.has(expr.name)) return;
         const sym = symbols.get(expr.name);
+        if (!sym && historyCommand(expr)) {
+          diagnostics.push({
+            code: "E003",
+            severity: "error",
+            message: `'${expr.name}()' changes the shared state: it can only be used alone, without arguments, in an action or an 'on' event handler.`,
+            hint: `For example: button("${expr.name === "undo" ? "Undo" : "Redo"}", on click: ${expr.name}()).`,
+            span: expr.span
+          });
+          return;
+        }
         if (!sym) {
           diagnostics.push({
             code: "E004",
@@ -718,7 +729,9 @@ export function analyze(program: ProgramNode): AnalysisResult {
       } else if (stmt.kind === "BatchStmt") {
         checkStmts(stmt.body, scopes, inHighFreqEvent);
       } else {
-        checkExpr(stmt.expr, scopes, false);
+        const command = historyCommand(stmt.expr);
+        const isBuiltIn = command && !lookupLocalScope(scopes, command) && !symbols.has(command);
+        if (!isBuiltIn) checkExpr(stmt.expr, scopes, false);
       }
     }
   };

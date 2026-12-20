@@ -34,6 +34,8 @@ view {
   header {
     title("Team Board")
     badge("${tasks.count} tasks")
+    button("↶", title: "Undo", on click: undo())
+    button("↷", title: "Redo", on click: redo())
     status_bar()
   }
 
@@ -78,7 +80,7 @@ view {
       }
       row {
         button("▲ ${task.votes}", on click: task.votes += 1)
-        button("Delete", on click: tasks.remove(task))
+        button("Delete", on click: { tasks.remove(task); show(null) })
       }
     }
   }

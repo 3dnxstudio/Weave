@@ -61,8 +61,12 @@ export interface ORListEntryState {
   /** When `orderKey` was last changed by a move (LWW). Absent for an item that never moved. */
   orderClock?: HLC;
   item: CRDTState;
+  /** Follows from the two clocks below. */
   deleted: boolean;
+  /** Latest deletion. */
   deletedAt: HLC | null;
+  /** Latest deletion that was undone: the item is there unless it has been deleted again since. */
+  restored?: HLC;
 }
 
 export interface ORListState {

@@ -116,6 +116,8 @@ view {
   header {
     title("Team Board")
     badge("\${tasks.count} tasks")
+    button("↶", title: "Undo", on click: undo())
+    button("↷", title: "Redo", on click: redo())
     status_bar()
   }
 
@@ -160,7 +162,7 @@ view {
       }
       row {
         button("▲ \${task.votes}", on click: task.votes += 1)
-        button("Delete", on click: tasks.remove(task))
+        button("Delete", on click: { tasks.remove(task); show(null) })
       }
     }
   }
@@ -231,6 +233,8 @@ shared body @text = "Friday: night train, meet on platform 4.\\nSaturday: Alfama
 view {
   header {
     input(bind: title)
+    button("↶", title: "Undo", on click: undo())
+    button("↷", title: "Redo", on click: redo())
     for p in peers { avatar(p.name, color: p.color) }
     status_bar()
   }

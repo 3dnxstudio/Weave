@@ -2,18 +2,21 @@ import { CRDTMap } from "./crdt-map.js";
 import { createNodeFromSchema } from "./factory.js";
 import { compareHLC, createHLC, maxStateHLC, receiveHLC, tickHLC } from "./hlc.js";
 import { joinStates } from "./join.js";
+import { LWWRegister } from "./lww.js";
 import { ORList } from "./or-list.js";
 import { PNCounter } from "./pn-counter.js";
 import { diffText, RGAText, type TextEdit } from "./rga-text.js";
 import type {
   CRDTFieldSchema,
   CRDTMapState,
+  CRDTNode,
   HLC,
   NodeId,
   ORListState,
   SyncTransport,
   WireMessage
 } from "./types.js";
+import type { ChangeRecorder, FieldPath, Version } from "./undo.js";
 
 export interface WeaveDocOptions {
   nodeId: NodeId;
@@ -46,7 +49,8 @@ export class WeaveDoc {
   private unsubscribeTransport: (() => void) | undefined;
   private readonly listeners = new Set<DocListener>();
   private batchDepth = 0;
-  private batchedPatch: CRDTMapState | undefined;
+  private batchedPatches: CRDTMapState[] = [];
+  private recorder: ChangeRecorder | undefined;
 
   constructor(options: WeaveDocOptions) {
     this.nodeId = options.nodeId;
@@ -84,6 +88,11 @@ export class WeaveDoc {
     };
   }
 
+  /** Tells `recorder` about every write made here from now on (see `UndoManager`). */
+  attachRecorder(recorder: ChangeRecorder): void {
+    this.recorder = recorder;
+  }
+
   getClock(): HLC {
     return { ...this.clock };
   }
@@ -116,33 +125,75 @@ export class WeaveDoc {
    */
   batch<T>(fn: () => T): T {
     this.batchDepth++;
+    this.recorder?.begin();
     try {
       return fn();
     } finally {
+      this.recorder?.end();
       this.batchDepth--;
-      const patch = this.batchedPatch;
-      if (this.batchDepth === 0 && patch) {
-        this.batchedPatch = undefined;
-        this.emitLocalDelta(patch, this.getClock());
+      const patches = this.batchedPatches;
+      if (this.batchDepth === 0 && patches.length > 0) {
+        this.batchedPatches = [];
+        this.emitLocalDelta(joinAll(patches), this.getClock());
       }
     }
   }
 
   /** Writes a root LWW field. */
   set(field: string, value: unknown): boolean {
-    const hlc = this.tick();
-    const delta = this.root.setField(field, value, hlc);
-    if (!delta) return false;
-    this.emitLocalDelta(delta, hlc);
-    return true;
+    return this.setField([field], value);
   }
 
   /** Increments or decrements a root PN-Counter field. */
   add(field: string, amount: number): boolean {
+    return this.addToField([field], amount);
+  }
+
+  /** Writes an LWW field, wherever it is. Returns false if its item does not exist. */
+  setField(path: FieldPath, value: unknown): boolean {
+    return this.changeField(path, (map, key, hlc) => map.setField(key, value, hlc));
+  }
+
+  /** Increments or decrements a PN-Counter, wherever it is. Returns false if its item does not exist. */
+  addToField(path: FieldPath, amount: number): boolean {
+    return this.changeField(path, (map, key) => map.addField(key, amount, this.nodeId));
+  }
+
+  /** Value of an LWW field and time of its last write. */
+  fieldVersion(path: FieldPath): Version | null {
+    const node = this.mapOf(path)?.get(path.at(-1)!);
+    return node instanceof LWWRegister ? { value: node.value(), clock: node.clock() } : null;
+  }
+
+  private mapOf(path: FieldPath): CRDTMap | null {
+    if (path.length === 1) return this.root;
+    const map = path.length === 2 ? this.getMap(path[0]) : this.getList(path[0]).getEntryNode(path[1]);
+    return map instanceof CRDTMap ? map : null;
+  }
+
+  private changeField(
+    path: FieldPath,
+    change: (map: CRDTMap, key: string, hlc: HLC) => CRDTMapState | null
+  ): boolean {
+    const map = this.mapOf(path);
+    if (!map) return false;
     const hlc = this.tick();
-    const delta = this.root.addField(field, amount, this.nodeId);
+    const key = path.at(-1)!;
+    const node = map.get(key);
+    const before = read(node);
+    const delta = change(map, key, hlc);
     if (!delta) return false;
-    this.emitLocalDelta(delta, hlc);
+
+    const after = read(node);
+    if (typeof before === "number" && typeof after === "number") {
+      if (after !== before) this.recorder?.record({ kind: "add", path, amount: after - before });
+    } else if (before && after) {
+      this.recorder?.record({ kind: "set", path, before: before as Version, after: after as Version });
+    }
+
+    const [field] = path;
+    const inner = path.length === 3 ? this.getList(field).wrapItemDelta(path[1], delta)! : delta;
+    this.emitLocalDelta(path.length === 1 ? delta : { kind: "crdt-map", fields: { [field]: inner } }, hlc);
     return true;
   }
 
@@ -163,22 +214,12 @@ export class WeaveDoc {
 
   /** Writes an LWW field nested inside a root CRDTMap (e.g. `settings.theme = "dark"`). */
   mapSetField(field: string, key: string, value: unknown): boolean {
-    const map = this.getMap(field);
-    const hlc = this.tick();
-    const delta = map.setField(key, value, hlc);
-    if (!delta) return false;
-    this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: delta } }, hlc);
-    return true;
+    return this.setField([field, key], value);
   }
 
   /** Increments or decrements a PN-Counter field nested inside a root CRDTMap. */
   mapAddField(field: string, key: string, amount: number): boolean {
-    const map = this.getMap(field);
-    const hlc = this.tick();
-    const delta = map.addField(key, amount, this.nodeId);
-    if (!delta) return false;
-    this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: delta } }, hlc);
-    return true;
+    return this.addToField([field, key], amount);
   }
 
   /** Writes every field present in `values` into a root CRDTMap; omitted fields are left untouched. */
@@ -188,11 +229,17 @@ export class WeaveDoc {
     if (unknownKey !== undefined) {
       throw new Error(`Unknown CRDTMap field: '${field}.${unknownKey}'`);
     }
-    const hlc = this.tick();
-    const delta = map.applyInitialObject(values, hlc, this.nodeId);
-    if (Object.keys(delta.fields).length === 0) return false;
-    this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: delta } }, hlc);
-    return true;
+    return this.batch(() => {
+      let changed = false;
+      for (const [key, value] of Object.entries(values)) {
+        const assign = (target: CRDTMap, _: string, hlc: HLC): CRDTMapState | null => {
+          const delta = target.applyInitialObject({ [key]: value }, hlc, this.nodeId);
+          return Object.hasOwn(delta.fields, key) ? delta : null;
+        };
+        if (this.changeField([field, key], assign)) changed = true;
+      }
+      return changed;
+    });
   }
 
   /**
@@ -216,8 +263,14 @@ export class WeaveDoc {
     return true;
   }
 
+  /** Types deleted characters again where they were (see `RGAText.retype`). Returns the new identities. */
+  textRetype(field: string, deleted: readonly string[], text: string): string[] {
+    return this.emitTextEdit(field, this.getText(field).retype(deleted, text, this.textSite));
+  }
+
   private emitTextEdit(field: string, edit: TextEdit | null): string[] {
     if (!edit) return [];
+    this.recorder?.record({ kind: "text", field, inserted: edit.ids, removed: edit.removed });
     this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: edit.delta } }, this.tick());
     return edit.ids;
   }
@@ -227,6 +280,7 @@ export class WeaveDoc {
     const list = this.getList<T>(field);
     const hlc = this.tick();
     const { id, delta } = list.push(item, hlc);
+    this.recorder?.record({ kind: "insert", list: field, id });
     this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: delta } }, hlc);
     return id;
   }
@@ -236,6 +290,7 @@ export class WeaveDoc {
     const list = this.getList<T>(field);
     const hlc = this.tick();
     const { id, delta } = list.insert(index, item, hlc);
+    this.recorder?.record({ kind: "insert", list: field, id });
     this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: delta } }, hlc);
     return id;
   }
@@ -249,9 +304,25 @@ export class WeaveDoc {
     if (typeof index !== "number" || Number.isNaN(index)) {
       throw new Error(`Cannot move an item of list '${field}': the index is not a number.`);
     }
+    return this.changePosition(field, itemId, (hlc) => list.move(itemId, index, hlc));
+  }
+
+  /** Order key of an item and time of its last move, or `null` if it is deleted. */
+  listPosition(field: string, itemId: string): Version<string> | null {
+    return this.getList(field).position(itemId);
+  }
+
+  /** Puts an item back at an order key it had before. */
+  listSetPosition(field: string, itemId: string, orderKey: string): boolean {
+    return this.changePosition(field, itemId, (hlc) => this.getList(field).setPosition(itemId, orderKey, hlc));
+  }
+
+  private changePosition(field: string, id: string, change: (hlc: HLC) => ORListState | null): boolean {
+    const before = this.listPosition(field, id);
     const hlc = this.tick();
-    const delta = list.move(itemId, index, hlc);
-    if (!delta) return false;
+    const delta = change(hlc);
+    if (!before || !delta) return false;
+    this.recorder?.record({ kind: "move", list: field, id, before, after: this.listPosition(field, id)! });
     this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: delta } }, hlc);
     return true;
   }
@@ -262,8 +333,28 @@ export class WeaveDoc {
     const hlc = this.tick();
     const delta = list.remove(itemId, hlc);
     if (!delta) return false;
+    this.recorder?.record({ kind: "remove", list: field, id: itemId, at: hlc });
     this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: delta } }, hlc);
     return true;
+  }
+
+  /** Undoes the deletion of an item made at `deletion`. Returns false if someone has deleted it again since. */
+  listRestore(field: string, itemId: string, deletion: HLC): boolean {
+    const delta = this.getList(field).restore(itemId, deletion);
+    if (!delta) return false;
+    this.recorder?.record({ kind: "insert", list: field, id: itemId });
+    this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: delta } }, this.tick());
+    return true;
+  }
+
+  /** Forgets the items deleted long ago from every root list (see `ORList.compactTombstones`). */
+  compactTombstones(olderThanMs: number): number {
+    let forgotten = 0;
+    for (const field of this.root.keys()) {
+      const node = this.root.get(field);
+      if (node instanceof ORList) forgotten += node.compactTombstones(olderThanMs, this.now());
+    }
+    return forgotten;
   }
 
   /**
@@ -293,56 +384,38 @@ export class WeaveDoc {
     }
 
     const entries: ORListState["entries"] = {};
-    for (const id of currentIds) {
-      if (kept.has(id)) continue;
-      Object.assign(entries, list.remove(id, this.tick())?.entries);
-    }
-    next.forEach((entry, index) => {
-      if ("keepId" in entry) return;
-      // Each insertion needs its own clock tick because item IDs derive from it
-      Object.assign(entries, list.insert(index, entry.value, this.tick()).delta.entries);
-    });
+    return this.batch(() => {
+      for (const id of currentIds) {
+        if (kept.has(id)) continue;
+        const at = this.tick();
+        Object.assign(entries, list.remove(id, at)?.entries);
+        this.recorder?.record({ kind: "remove", list: field, id, at });
+      }
+      next.forEach((entry, index) => {
+        if ("keepId" in entry) return;
+        // Each insertion needs its own clock tick because item IDs derive from it
+        const { id, delta } = list.insert(index, entry.value, this.tick());
+        Object.assign(entries, delta.entries);
+        this.recorder?.record({ kind: "insert", list: field, id });
+      });
 
-    if (Object.keys(entries).length === 0) return false;
-    this.emitLocalDelta(
-      { kind: "crdt-map", fields: { [field]: { kind: "or-list", entries } } },
-      this.getClock()
-    );
-    return true;
+      if (Object.keys(entries).length === 0) return false;
+      this.emitLocalDelta(
+        { kind: "crdt-map", fields: { [field]: { kind: "or-list", entries } } },
+        this.getClock()
+      );
+      return true;
+    });
   }
 
   /** Updates an LWW field on an object item inside a root ORList. */
   listSetItemField(field: string, itemId: string, itemField: string, value: unknown): boolean {
-    const list = this.getList(field);
-    const itemNode = list.getEntryNode(itemId);
-    if (!(itemNode instanceof CRDTMap)) return false;
-
-    const hlc = this.tick();
-    const itemDelta = itemNode.setField(itemField, value, hlc);
-    if (!itemDelta) return false;
-
-    const listDelta = list.wrapItemDelta(itemId, itemDelta);
-    if (!listDelta) return false;
-
-    this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: listDelta } }, hlc);
-    return true;
+    return this.setField([field, itemId, itemField], value);
   }
 
   /** Increments or decrements a PN-Counter field on an object item inside a root ORList. */
   listAddItemField(field: string, itemId: string, itemField: string, amount: number): boolean {
-    const list = this.getList(field);
-    const itemNode = list.getEntryNode(itemId);
-    if (!(itemNode instanceof CRDTMap)) return false;
-
-    const hlc = this.tick();
-    const itemDelta = itemNode.addField(itemField, amount, this.nodeId);
-    if (!itemDelta) return false;
-
-    const listDelta = list.wrapItemDelta(itemId, itemDelta);
-    if (!listDelta) return false;
-
-    this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: listDelta } }, hlc);
-    return true;
+    return this.addToField([field, itemId, itemField], amount);
   }
 
   /**
@@ -393,7 +466,7 @@ export class WeaveDoc {
 
   private emitLocalDelta(patch: CRDTMapState, hlc: HLC): void {
     if (this.batchDepth > 0) {
-      this.batchedPatch = this.batchedPatch ? joinStates(this.batchedPatch, patch) : patch;
+      this.batchedPatches.push(patch);
       return;
     }
     this.notify("local");
@@ -442,4 +515,23 @@ export class WeaveDoc {
       listener(source);
     }
   }
+}
+
+/** Joins patches in order. Neighbors first, so that a large batch does not copy its whole content each time. */
+function joinAll(patches: CRDTMapState[]): CRDTMapState {
+  while (patches.length > 1) {
+    const joined: CRDTMapState[] = [];
+    for (let i = 0; i < patches.length; i += 2) {
+      const next = patches[i + 1];
+      joined.push(next ? joinStates(patches[i]!, next) : patches[i]!);
+    }
+    patches = joined;
+  }
+  return patches[0]!;
+}
+
+/** Amount of a counter, or version of a register. */
+function read(node: CRDTNode): number | Version | null {
+  if (node instanceof PNCounter) return node.value();
+  return node instanceof LWWRegister ? { value: node.value(), clock: node.clock() } : null;
 }

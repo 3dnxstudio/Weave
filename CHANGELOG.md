@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `undo()` and `redo()` in `.wv` programs, with Ctrl+Z and Ctrl+Y. They only take back what was done in this tab: the votes, edits and texts of others are kept. A deleted item comes back with what others did to it meanwhile.
+- `@weave/crdt`: `UndoManager`, `ORList.restore()`, and `compactTombstones(olderThanMs)` to forget the items deleted long ago from long-lived rooms.
+- The Team Board and Shared Notes examples have Undo and Redo buttons.
+
+### Changed
+- Deleting a list item is no longer final in the sync format: `restored` tells that the deletion was undone. Peers still running v0.8.0 or earlier keep such an item hidden.
+
 ## [0.8.0] - 2026-12-20
 
 ### Added

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { VirtualNetwork, WeaveDoc, type CRDTFieldSchema } from "../src/index.js";
+import { UndoManager, VirtualNetwork, WeaveDoc, type CRDTFieldSchema } from "../src/index.js";
 
 /** Deterministic PRNG (Mulberry32) so any fuzz failure is 100% reproducible from its seed. */
 function mulberry32(seed: number): () => number {
@@ -58,6 +58,8 @@ describe("CRDT Convergence Fuzzer (M0 exit criterion)", () => {
         );
       }
 
+      const histories = new Map(docs.map((doc) => [doc, new UndoManager(doc, { mergeMs: 0 })]));
+
       const steps = 25 + Math.floor(rng() * 16); // 25 to 40 actions per scenario
       for (let step = 0; step < steps; step++) {
         const doc = docs[Math.floor(rng() * docs.length)]!;
@@ -115,12 +117,19 @@ describe("CRDT Convergence Fuzzer (M0 exit criterion)", () => {
               });
             }
           }
-        } else if (roll < 0.84) {
+        } else if (roll < 0.83) {
           // Remove an item (Remove-Wins tombstone)
           const items = doc.getList("notes").items();
           if (items.length > 0) {
             const target = items[Math.floor(rng() * items.length)]!;
             doc.listRemove("notes", target.id);
+          }
+        } else if (roll < 0.89) {
+          // Undo or redo, possibly several times
+          const history = histories.get(doc)!;
+          while (rng() < 0.7) {
+            if (rng() < 0.7) history.undo();
+            else history.redo();
           }
         } else {
           // Network chaos: toggle a peer offline/online
@@ -154,6 +163,14 @@ describe("CRDT Convergence Fuzzer (M0 exit criterion)", () => {
         expect(docs[p]!.value(), `value() divergence on seed=${seed}, peer=${p}`).toEqual(refValue);
         expect(docs[p]!.state(), `state() divergence on seed=${seed}, peer=${p}`).toEqual(refState);
       }
+
+      // Forgetting deleted items changes nothing, even if only some peers do it
+      for (const doc of docs) {
+        if (rng() < 0.5) doc.compactTombstones(-Infinity);
+      }
+      for (const doc of docs) doc.requestSync();
+      net.deliverAll();
+      for (const doc of docs) expect(doc.value(), `compaction on seed=${seed}, ${doc.nodeId}`).toEqual(refValue);
     }
     // Its duration depends on the load of the machine, and is not what it checks
   }, 60_000);
