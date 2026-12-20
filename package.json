@@ -1,7 +1,7 @@
 {
   "name": "weave-monorepo",
   "private": true,
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Weave (.wv) — A multiplayer-first, offline-first web programming language",
   "type": "module",
   "engines": {

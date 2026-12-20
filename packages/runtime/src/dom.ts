@@ -1,3 +1,4 @@
+import { boardPoint, claimPress } from "./board.js";
 import { onTick, unitsPerPixel } from "./game.js";
 import type { WeaveAppInstance } from "./types.js";
 
@@ -52,9 +53,30 @@ const DEFAULT_CSS = `
 .wv-canvas { position: relative; min-height: 360px; flex: 1; border: 1px solid var(--line); border-radius: 12px; background: radial-gradient(var(--edge) 1px, transparent 1px) 0 0 / 18px 18px var(--surface); overflow: hidden; }
 /* Top-level cards of a canvas: for and if blocks wrap them in <div>s without a class, so ">" would miss them */
 .wv-canvas .wv-card:not(.wv-canvas [class] .wv-card) { position: absolute; width: 190px; cursor: grab; user-select: none; touch-action: none; }
-.wv-cursor { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 50; transition: transform 45ms linear; }
+.wv-cursor { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 50; transition: translate 45ms linear; }
 .wv-cursor-dot { display: block; width: 14px; height: 18px; clip-path: polygon(0 0, 100% 62%, 52% 66%, 27% 100%); }
 .wv-cursor-label { position: absolute; top: 15px; left: 11px; padding: 2px 7px; border-radius: 3px 8px 8px 8px; color: #ffffff; font-size: 0.72rem; font-weight: 600; white-space: nowrap; }
+.wv-viewport { position: relative; min-height: 280px; flex: 1; border: 1px solid var(--line); border-radius: 12px; background: radial-gradient(var(--edge) 1px, transparent 1px) calc(50% + var(--wv-grid-x)) calc(50% + var(--wv-grid-y)) / var(--wv-grid) var(--wv-grid) var(--surface); overflow: hidden; overflow: clip; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.wv-viewport :is(input, textarea) { user-select: text; -webkit-user-select: text; }
+.wv-viewport.is-panning, .wv-viewport.is-panning * { cursor: grabbing; }
+/* A point without any size at the center: what it holds is placed from there, then moved and zoomed all at once */
+.wv-world { position: absolute; top: 50%; left: 50%; width: 0; height: 0; transform-origin: 0 0; }
+.wv-world :is(.wv-card, .wv-text):not(.wv-world [class] *) { position: absolute; width: max-content; }
+.wv-world .wv-card:not(.wv-world [class] *) { width: 190px; box-sizing: border-box; }
+.wv-world .wv-cursor { scale: calc(1 / var(--wv-zoom)); transform-origin: 0 0; }
+.wv-shape { position: absolute; top: 0; left: 0; box-sizing: border-box; transition: translate 0ms linear; }
+.wv-shape.is-movable, .wv-world .wv-card.is-movable { cursor: move; }
+.wv-rect, .wv-ellipse { display: flex; align-items: center; justify-content: center; border: 0 solid transparent; background-color: color-mix(in srgb, var(--accent) 26%, var(--surface)); }
+.wv-rect { border-radius: 6px; }
+.wv-ellipse { border-radius: 50%; }
+.wv-shape-label { max-width: 100%; max-height: 100%; box-sizing: border-box; padding: 4px 8px; overflow: hidden; font-size: 0.95rem; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
+.wv-shape-label:empty { display: none; }
+.wv-line, .wv-arrow { pointer-events: none; color: var(--dim); }
+.wv-shape > svg { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: visible; fill: none; stroke-linecap: round; }
+.wv-line-stroke { stroke: currentColor; stroke-width: var(--wv-thickness); }
+.wv-line-head { fill: currentColor; }
+/* A thin line is hard to point at: what reacts around it is at least 14 pixels wide on the screen */
+.wv-line-reach { stroke: transparent; stroke-width: max(var(--wv-thickness), calc(14px / var(--wv-zoom))); pointer-events: stroke; }
 .wv-stage { position: relative; container-type: inline-size; width: 100%; max-width: calc((100dvh - 170px) * var(--wv-w) / var(--wv-h)); aspect-ratio: var(--wv-w) / var(--wv-h); margin: 0 auto; border-radius: 12px; background: radial-gradient(var(--edge) 1px, transparent 1px) 0 0 / 22px 22px var(--surface); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
 .wv-sprite { --wv-unit: calc(100cqw / var(--wv-w)); position: absolute; top: 0; left: 0; width: calc(var(--wv-size) * var(--wv-unit)); aspect-ratio: 1; pointer-events: none; transform: translate(calc(var(--wv-x) * var(--wv-unit) - 50%), calc(var(--wv-y) * var(--wv-unit) - 50%)); transition: transform 0ms linear; will-change: transform; }
 .wv-sprite > :first-child { position: absolute; inset: 0; }
@@ -116,6 +138,7 @@ const TAG_MAP: Record<string, string> = {
   grid: "div",
   card: "div",
   canvas: "div",
+  viewport: "div",
   title: "h2",
   text: "p",
   badge: "span",
@@ -326,6 +349,7 @@ function claimsClick(el: HTMLElement, raw: Event): boolean {
 /**
  * Subscribes a `.wv` event handler. The handler only receives coordinates, never the DOM event:
  * `event.view` and `event.target` would give `.wv` code access to the whole page.
+ * Inside a `viewport`, they are positions on its board, whatever the zoom.
  */
 export function onEvent(
   app: WeaveAppInstance,
@@ -352,6 +376,8 @@ export function onEvent(
   if (event === "move") {
     const follow = (raw: Event): void => {
       const pe = raw as PointerEvent;
+      const onBoard = boardPoint(el, pe.clientX, pe.clientY);
+      if (onBoard) return handler(onBoard);
       const rect = el.getBoundingClientRect();
       const scale = unitsPerPixel(el, rect.width);
       handler({ x: (pe.clientX - rect.left) * scale, y: (pe.clientY - rect.top) * scale });
@@ -366,6 +392,7 @@ export function onEvent(
     let dragging = false;
     let offsetX = 0;
     let offsetY = 0;
+    el.classList?.add("is-movable");
 
     el.addEventListener("pointerdown", (raw) => {
       const target = raw.target as HTMLElement | null;
@@ -379,16 +406,21 @@ export function onEvent(
         return;
       }
       const pe = raw as PointerEvent;
+      if (pe.button > 0) return;
       dragging = true;
+      claimPress(raw);
       const rect = el.getBoundingClientRect();
-      offsetX = pe.clientX - rect.left;
-      offsetY = pe.clientY - rect.top;
+      const [held, corner] = [boardPoint(el, pe.clientX, pe.clientY), boardPoint(el, rect.left, rect.top)];
+      offsetX = held && corner ? held.x - corner.x : pe.clientX - rect.left;
+      offsetY = held && corner ? held.y - corner.y : pe.clientY - rect.top;
       el.setPointerCapture?.(pe.pointerId);
     });
 
     el.addEventListener("pointermove", (raw) => {
       if (!dragging) return;
       const pe = raw as PointerEvent;
+      const onBoard = boardPoint(el, pe.clientX, pe.clientY);
+      if (onBoard) return handler({ x: onBoard.x - offsetX, y: onBoard.y - offsetY });
       // offsetParent, not parentElement: the wrapper added by mountList has no box of its own
       const origin = el.offsetParent;
       if (!origin) return;
@@ -404,12 +436,15 @@ export function onEvent(
     };
     el.addEventListener("pointerup", stop);
     el.addEventListener("pointercancel", stop);
+    el.addEventListener("lostpointercapture", stop); // A second finger now zooms the board instead
     return;
   }
 
   el.addEventListener(event, (raw) => {
     if (!claimsClick(el, raw)) return;
     const me = raw as MouseEvent;
+    const onBoard = typeof me.clientX === "number" ? boardPoint(el, me.clientX, me.clientY) : undefined;
+    if (onBoard) return handler(onBoard);
     const rect = el.getBoundingClientRect();
     const scale = unitsPerPixel(el, rect.width);
     handler({
@@ -564,7 +599,8 @@ export function mountCursor(
   app.effect(() => {
     const c = getCursor();
     el.hidden = !c.x && !c.y; // Still at its initial position: this peer has not moved yet
-    el.style.transform = `translate(${Math.round(c.x ?? 0)}px, ${Math.round(c.y ?? 0)}px)`;
+    // Not `transform`: in a viewport, the cursor is scaled on its own to keep its size
+    el.style.translate = `${Math.round(c.x ?? 0)}px ${Math.round(c.y ?? 0)}px`;
     // backgroundColor, not background: a `url(...)` color would send data to another site
     dot.style.backgroundColor = c.color || "#6366f1";
     label.style.backgroundColor = c.color || "#6366f1";

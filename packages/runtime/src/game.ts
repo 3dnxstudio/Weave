@@ -102,6 +102,25 @@ export interface Sprite {
 
 const SHAPES = new Set(["circle", "square", "star"]);
 
+/**
+ * Runs `apply` when the position changes, after choosing how it gets there. What moves at every frame is shown
+ * as is. What comes from another peer, less often, glides until the next one.
+ */
+export function glide(el: HTMLElement): (x: number, y: number, apply: () => void) => void {
+  let x: number | undefined;
+  let y: number | undefined;
+  let movedAt = 0;
+  return (nextX, nextY, apply) => {
+    if (nextX === x && nextY === y) return;
+    [x, y] = [nextX, nextY];
+    const now = performance.now();
+    const gap = now - movedAt;
+    movedAt = now;
+    el.style.transitionDuration = gap > 25 && gap < 250 ? `${Math.round(gap)}ms` : "0ms";
+    apply();
+  };
+}
+
 /** Shows a `sprite` on the stage around it, and returns it. */
 export function mountSprite(app: WeaveAppInstance, parent: Node, read: () => Sprite): HTMLElement {
   const el = document.createElement("div");
@@ -112,22 +131,14 @@ export function mountSprite(app: WeaveAppInstance, parent: Node, read: () => Spr
   el.append(shape, label);
   parent.appendChild(el);
 
-  let x: number | undefined;
-  let y: number | undefined;
-  let movedAt = 0;
+  const move = glide(el);
   app.effect(() => {
     const next = read();
-    const [nextX, nextY] = [Number(next.x) || 0, Number(next.y) || 0];
-    if (nextX !== x || nextY !== y) {
-      [x, y] = [nextX, nextY];
-      // What moves at every frame is shown as is. What comes from another peer, less often, glides until the next one
-      const now = performance.now();
-      const gap = now - movedAt;
-      movedAt = now;
-      el.style.transitionDuration = gap > 25 && gap < 250 ? `${Math.round(gap)}ms` : "0ms";
+    const [x, y] = [Number(next.x) || 0, Number(next.y) || 0];
+    move(x, y, () => {
       el.style.setProperty("--wv-x", String(x));
       el.style.setProperty("--wv-y", String(y));
-    }
+    });
     el.style.setProperty("--wv-size", String(Number(next.size) || 24));
     shape.className = `is-${SHAPES.has(String(next.shape)) ? String(next.shape) : "circle"}`;
     // backgroundColor, not background: a `url(...)` color would send data to another site

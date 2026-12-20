@@ -52,6 +52,30 @@ test.describe("with the mouse", () => {
     await expectBoard(page, [[POSTER], [ROOM, TRAILER], [DATE]]);
   });
 
+  test("a card moved while someone offline edits it keeps both", async ({ page }) => {
+    const { alice, bob } = await openBoard(page);
+    await card(bob, POSTER).getByText(POSTER).click();
+    await bob.network.click();
+    await drawer(bob).locator("input.wv-input").fill("Print the poster");
+    await drawer(bob).locator("textarea").fill("A3, matte");
+    await drawer(bob).locator("select").selectOption("High");
+    await drawer(bob).getByRole("button", { name: /^▲/ }).click();
+    await card(alice, POSTER).getByRole("button", { name: /^▲/ }).click();
+    const votes = Number((await card(alice, POSTER).getByRole("button", { name: /^▲/ }).innerText()).slice(2));
+    await drag(page, await pointIn(card(alice, POSTER), 0.5, 0.1), await pointIn(column(alice, 1), 0.5, 0.8));
+    await expect(column(alice, 1)).toContainText(POSTER);
+
+    await bob.network.click();
+    for (const peer of [alice, bob]) {
+      const moved = column(peer, 1).locator(".wv-draggable", { hasText: "Print the poster" });
+      await expect(moved).toContainText("High");
+      await expect(moved).toContainText(`▲ ${votes + 1}`);
+    }
+    await expect(card(alice, POSTER)).toHaveCount(0);
+    await card(alice, "Print the poster").getByText("Print the poster").click();
+    await expect(drawer(alice).locator("textarea")).toHaveValue("A3, matte");
+  });
+
   test("a card dropped where it was sends nothing", async ({ page }) => {
     const { alice, bob } = await openBoard(page);
     const sent = page.locator("#pkt-count");

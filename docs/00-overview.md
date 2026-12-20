@@ -38,4 +38,5 @@ In **Weave (`.wv`)**, every state declaration explicitly chooses one of three pl
 | **M3** | IndexedDB offline persistence, `@weave/relay` WebSocket server + `WebSocketRelayTransport`, `@weave/cli` (`check`, `dev`, `build`), `slider`/`select`, scoped effect disposal, Playground `#code=` sharing | **Done (`v0.2.0`)** |
 | **Since then** | Movable lists and `batch` (`v0.3.0`), drag and drop, modals and drawers (`v0.4.0`) | **Done** |
 | **M4** | Collaborative `@text` (`v0.5.0`), encrypted rooms (`v0.6.0`), direct connections between browsers (`v0.7.0`), VS Code extension (`v0.8.0`), undo/redo, live reload and QR code in `weave dev` (`v0.9.0`) | **Done** |
-| **Since then** | Reusable components, styles and themes (`v0.10.0`), games | **Done** |
+| **Since then** | Reusable components, styles and themes (`v0.10.0`), games (`v0.11.0`) | **Done** |
+| **M5** | WeaveBoard: infinite board and shapes, then handles and lasso, keyboard shortcuts, `@text` in list items, several files | **In progress** |

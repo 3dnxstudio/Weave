@@ -23,7 +23,7 @@ A `.wv` file describes a complete collaborative app in up to seven kinds of top-
 | `presence` | While connected | Self (write), remote via `peers` (read-only) | Ephemeral (never persisted) | `presence cursor = { x: 0, y: 0 }` |
 
 ### Built-in Read-Only Globals
-- **`me`**: `{ id: string, name: string, color: string, online: boolean, isHost: boolean }` — current peer identity. `me.isHost` is true for one peer of the room at a time (see [Games](#games)).
+- **`me`**: `{ id: string, name: string, color: string, online: boolean, isHost: boolean }` — current peer identity. `me.isHost` is true for one peer of the room at a time (see [Games](#8-games)).
 - **`peers`**: reactive list of **remote** peers currently active in the room. Each peer `p` exposes `p.id`, `p.name`, `p.color`, plus every declared `presence` field (e.g., `p.cursor`).
 - **`peers.count`**: number of connected remote peers.
 - **`network`**: `{ online: boolean, latencyMs: number, pendingOps: number }`.
@@ -124,7 +124,7 @@ All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `p
 | `E001` | Error | `peers`, `me`, and `network` are strictly read-only | `p.cursor.x = 0` inside `for p in peers` | Cannot mutate read-only peer/built-in state |
 | `E002` | Error | Mixed CRDT mutation operators without annotation | `shared n = 0` mutated with both `n += 1` and `n = 0` | Conflicting CRDT inference (`@counter` vs `@lww`) |
 | `E003` | Error | Direct state mutation inside `view` | `view { count += 1 }`, `text(undo())`, `text(sound("end"))` | Mutations are only allowed inside `action`, `on`, or `bind:` |
-| `E004` | Error | Unknown identifier or duplicate declaration | `text(missingVar)` | Symbol not found in current scope |
+| `E004` | Error | Unknown identifier or component, or duplicate declaration | `text(missingVar)`, `buton("Add")` | Symbol not found in current scope. A misspelled component comes with the closest name |
 | `E005` | Error | Non-deterministic call in `computed` | `computed r = random()` | `computed` expressions must be pure (`random`, `now`, `uid` forbidden) |
 | `E006` | Error | Assignment that cannot be synced | `settings.pos.x = 1`, `notes = notes.sort()` | Nested fields, sorted lists, list writes on a filtered copy, or a parameter that is not always an item of one shared list |
 | `E007` | Error | Name giving access to JavaScript internals | `"".constructor`, `{ __proto__: x }` | `constructor`, `prototype` and names starting with `__` are reserved |
@@ -187,7 +187,7 @@ Lambda        = IDENT "->" Expr ;
 
 Every compiled app ships with a clean default stylesheet (`injectDefaultStyles()`):
 
-- **Layout:** `header`, `main`, `section`, `row`, `col`, `grid`, `card`, `canvas`, `divider`, `spacer`, `empty`
+- **Layout:** `header`, `main`, `section`, `row`, `col`, `grid`, `card`, `canvas`, `viewport`, `divider`, `spacer`, `empty`
 - **Display:** `title`, `text`, `badge`, `tag("High", color: "#e5484d")` (tinted label), `avatar(p.name, color: p.color)` (initials, with the full name as a tooltip)
 - **Overlays:** `modal` and `drawer` (slides in from the right)
 - **Inputs & Interactions:** `button`, `input` (supports `bind:`, `placeholder:`, `on enter:`), `textarea` (`bind:`), `checkbox` (`bind:`)
@@ -195,7 +195,8 @@ Every compiled app ships with a clean default stylesheet (`injectDefaultStyles()
 - **Arguments:** `bind`, `class`, `draggable`, `open` (overlays), `placeholder`, `options`, `min`, `max`, `step`, `x`, `y`, `color`, `label`, `title`, `disabled`, `readonly`, `hidden`, `maxlength`, `rows`, `cols`, `role`. Any other name is an `E008` error. `disabled`, `readonly` and `hidden` apply while their value is truthy.
 - **Collaborative Primitives:**
   - `cursor(x:, y:, color:, label:)` — smoothly transformed remote cursor with colored name pill.
-  - `stage(w:, h:)` and `sprite(x:, y:, size:, color:, shape:, label:)` — see [Games](#games).
+  - `stage(w:, h:)` and `sprite(x:, y:, size:, color:, shape:, label:)` — see [Games](#8-games).
+  - `viewport(bind:)`, `rect`, `ellipse`, `line` and `arrow` — see [Boards](#9-boards).
   - `status_bar()` — live Online/Offline indicator with peer count and pending offline operation counter.
 
 ### Drag and Drop
@@ -307,13 +308,41 @@ Some things must be done by a single player, such as counting the time or placin
 - **A newcomer** waits for one second before being the host, to find out who is there.
 - **Each player owns its position** (`presence`), and points are counters that only go up. `examples/startag.wv` never sets the score back to zero: a new game remembers where it started, so two players starting it together do no harm.
 
-## 9. Reference Examples
+## 9. Boards
 
-All six runnable reference files live in `examples/` and are compiled and executed in CI:
+```weave
+shared shapes = []
+presence cursor = { x: 0, y: 0 }
+local camera = { x: 0, y: 0, zoom: 1 }
+
+view {
+  viewport(bind: camera,
+           on move(e): cursor = { x: e.x, y: e.y },
+           on dblclick(e): shapes.push({ x: e.x, y: e.y, w: 120, h: 80 })) {
+    for s in shapes {
+      rect(x: s.x, y: s.y, w: s.w, h: s.h, color: "#ffd97a", on drag(e): { s.x = e.x; s.y = e.y })
+    }
+    for p in peers { cursor(x: p.cursor.x, y: p.cursor.y, color: p.color, label: p.name) }
+  }
+}
+```
+
+- **`viewport`** is a window on a board without edges. `camera` is the point of the board shown at its center, with a zoom from 0.1 to 8. The program can read and change it, as in `camera.zoom = 2`. Without `bind:`, the viewport keeps it for itself. A `local` camera gives each one their own view, and a `presence` one lets the others follow it. A `shared` one is refused (`E008`), as everyone would move it at the same time.
+- **Moving around:** drag the background, or anything with the middle button or the space bar held. Two fingers on a trackpad move the board as well. The wheel, and two fingers getting closer or further apart, zoom on what is under them.
+- **Positions:** everything on the board is placed in its own units, and so are the positions given by `on move`, `on click`, `on dblclick` and `on drag` inside it. One unit is one pixel when the zoom is 1.
+- **`rect` and `ellipse`** take `x:`, `y:`, `w:`, `h:`, `color:`, `border:` (color of the outline), `thickness:` (of the outline), `opacity:` and `label:`. A negative size draws towards the left or the top.
+- **`line` and `arrow`** take `x1:`, `y1:`, `x2:`, `y2:`, `color:`, `thickness:` and `opacity:`. They react a little around them, so that a thin one is easy to point at. `on drag(e)` gives the new place of their start.
+- **Next to them**, a board holds `card`, `text` and `cursor`, which keeps its size on the screen. What comes last is in front: `shapes.move(shape, shapes.count)` brings a shape forward.
+- **Number of shapes:** each one is an element of the page. `examples/board.wv` stays smooth with 250 of them. Thousands would need another renderer.
+
+## 10. Reference Examples
+
+All seven runnable reference files live in `examples/` and are compiled and executed in CI:
 
 - [examples/ideas.wv](../examples/ideas.wv) — Collaborative brainstorming board (`LWWRegister` title, `ORList` of `CRDTMap` notes with inferred `PNCounter` votes, private `local filter`, `computed filteredNotes` preserving list provenance, and live `presence cursor`).
 - [examples/kanban.wv](../examples/kanban.wv) — Kanban board (shared columns to add, rename and move, tasks dragged from one to another with `batch` and `move`, private search, a `drawer` to edit a task, `avatar`s showing who is viewing it, components, and a style with a dark theme).
 - [examples/groceries.wv](../examples/groceries.wv) — Offline-first grocery checklist (`ORList` items with `PNCounter` `qty` starting at `1`, `checkbox(bind: item.done)`, and `computed remaining`).
 - [examples/doc.wv](../examples/doc.wv) — Notes written together (a `@text` body next to a title kept as a whole).
 - [examples/stickies.wv](../examples/stickies.wv) — Interactive shared whiteboard (`canvas` with `on dblclick(e)`, draggable `card`s via `on drag(e)`, live `textarea(bind: note.text)`, and remote cursors).
+- [examples/board.wv](../examples/board.wv) — WeaveBoard, a whiteboard to think together (`viewport` with a `local` camera, shapes and arrows kept in one `ORList` whose order is the depth, notes, remote cursors). It grows with M5.
 - [examples/startag.wv](../examples/startag.wv) — Multiplayer game (`on tick`, `keys`, `stage` and `sprite`, `me.isHost`, sounds, positions in `presence`, points in a `PNCounter`, rules kept as shared data and changed while playing, and an animated style without any image).

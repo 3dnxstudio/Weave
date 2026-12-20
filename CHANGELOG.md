@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-20
+
+### Added
+- Boards: `viewport` shows an infinite board, moved and zoomed with the mouse, a trackpad or the fingers. It holds `rect`, `ellipse`, `line` and `arrow`, next to cards, texts and remote cursors.
+- WeaveBoard, a collaborative whiteboard in `examples/board.wv` and in the Playground.
+- VS Code extension: colors for the new components, and a `board` snippet.
+
+### Changed
+- An unknown component, such as `buton("Add")`, is an error (`E004`) with the closest name as a hint. It was shown as plain text until now, so a program that relied on it no longer compiles.
+
+### Fixed
+- `on drag` no longer follows the right and middle buttons of the mouse.
+
 ## [0.11.0] - 2026-12-20
 
 ### Added
@@ -175,7 +188,8 @@ First public baseline completing milestones **M0 (CRDT Core)**, **M1 (Compiler &
 - **`@weave/playground` (M2):** Live split-screen browser Playground with sub-2 ms in-browser compilation, 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, 3-tab inspector (Deltas, Inferred CRDT Schema, Generated JS), standalone multi-tab mode (`BroadcastChannel`), and 4 interactive templates.
 - **Examples & Documentation:** Runnable reference apps (`examples/ideas.wv`, `examples/groceries.wv`, `examples/stickies.wv`), full English specification & architecture docs (`docs/00-overview.md`–`docs/06-roadmap-and-scope.md`), two-developer M3 execution plan (`docs/07-dev-plan-m3.md`), CI workflow, and automated GitHub Pages deployment.
 
-[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/3dnxstudio/Weave/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/3dnxstudio/Weave/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/3dnxstudio/Weave/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/3dnxstudio/Weave/compare/v0.8.0...v0.9.0

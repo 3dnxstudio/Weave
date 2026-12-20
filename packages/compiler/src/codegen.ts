@@ -10,6 +10,15 @@ import type {
 } from "./ast.js";
 import { FUNCTIONS, type AnalysisResult } from "./analyzer.js";
 import { matchComponentCall } from "./components.js";
+import { CLOSED_COMPONENTS } from "./security.js";
+
+/** What each shape of a board receives, besides its class and its events. */
+const SHAPE_ARGS: ReadonlyMap<string, readonly string[]> = new Map(
+  ["rect", "ellipse", "line", "arrow"].map((tag) => [
+    tag,
+    CLOSED_COMPONENTS.get(tag)!.filter((name) => name !== "class" && !name.startsWith("on "))
+  ])
+);
 
 interface CodegenScope {
   /**
@@ -342,6 +351,23 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
     return `${indent}component_${component.name}(${[parentVar, ...args].join(", ")});`;
   };
 
+  /** Event handlers (click, enter, dblclick, drag, move...). */
+  const emitEvents = (
+    events: Extract<ElementArg, { kind: "EventArg" }>[],
+    elVar: string,
+    scope: CodegenScope,
+    indent: string
+  ): string[] =>
+    events.map((ev) => {
+      const evLocals = new Map(scope.locals);
+      for (const param of ev.params) evLocals.set(param, { kind: "param" });
+      const paramNames = ev.params.map(bindingName).join(", ") || "_ev";
+      const body = emitStmts(ev.body, { locals: evLocals }, indent + "  ");
+      const listen =
+        ev.event === "drop" ? `rt.onDrop(app, ${elVar}` : `rt.onEvent(app, ${elVar}, ${JSON.stringify(ev.event)}`;
+      return `${indent}${listen}, (${paramNames}) => {\n${body}\n${indent}});`;
+    });
+
   const emitElementNode = (
     node: ElementViewNode,
     parentVar: string,
@@ -394,6 +420,19 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
       return lines.join("\n");
     }
 
+    const shapeArgs = SHAPE_ARGS.get(node.tag);
+    if (shapeArgs) {
+      // Arguments left out are not written: the shape has its own defaults
+      const fields = shapeArgs.filter((name) => named.has(name)).map((name) => `${name}: ${emitExpr(named.get(name)!.expr, scope)}`);
+      lines.push(
+        `${indent}const ${elVar} = rt.mountShape(app, ${parentVar}, ${JSON.stringify(node.tag)}, () => ({ ${fields.join(", ")} }));`
+      );
+      const className = named.get("class");
+      if (className) lines.push(`${indent}rt.bindClass(app, ${elVar}, () => ${emitExpr(className.expr, scope)});`);
+      lines.push(...emitEvents(events, elVar, scope, indent));
+      return lines.join("\n");
+    }
+
     if (node.tag === "modal" || node.tag === "drawer") {
       const fragVar = nextVar("frag");
       const title = named.get("title");
@@ -431,6 +470,18 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
       lines.push(`${indent}rt.bindStage(app, ${elVar}, () => ({ w: ${w}, h: ${h} }));`);
       named.delete("w");
       named.delete("h");
+    }
+
+    // What a viewport holds goes on the layer it moves and zooms
+    let childrenVar = elVar;
+    if (node.tag === "viewport") {
+      childrenVar = nextVar("world");
+      const camera = named.get("bind");
+      const binding = camera
+        ? `, () => ${emitExpr(camera.expr, scope)}, (val) => { ${emitAssignment(camera.expr, "=", "val", scope)} }`
+        : "";
+      lines.push(`${indent}const ${childrenVar} = rt.mountViewport(app, ${elVar}${binding});`);
+      named.delete("bind");
     }
 
     // Named attributes (emit options/min/max/step before bind so initial value selects properly)
@@ -478,20 +529,11 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
       }
     }
 
-    // Event handlers (click, enter, dblclick, drag, move...)
-    for (const ev of events) {
-      const evLocals = new Map(scope.locals);
-      for (const param of ev.params) evLocals.set(param, { kind: "param" });
-      const paramNames = ev.params.map(bindingName).join(", ") || "_ev";
-      const body = emitStmts(ev.body, { locals: evLocals }, indent + "  ");
-      const listen =
-        ev.event === "drop" ? `rt.onDrop(app, ${elVar}` : `rt.onEvent(app, ${elVar}, ${JSON.stringify(ev.event)}`;
-      lines.push(`${indent}${listen}, (${paramNames}) => {\n${body}\n${indent}});`);
-    }
+    lines.push(...emitEvents(events, elVar, scope, indent));
 
     // Children
     for (const child of node.children) {
-      lines.push(emitViewNode(child, elVar, scope, indent));
+      lines.push(emitViewNode(child, childrenVar, scope, indent));
     }
 
     lines.push(`${indent}${parentVar}.appendChild(${elVar});`);

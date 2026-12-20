@@ -9,7 +9,8 @@ import type { Diagnostic, SourceSpan } from "./types.js";
  * list of allowed functions, and escapes, which could hide a name such as `url`, are refused.
  */
 
-const COMPONENTS: ReadonlySet<string> = new Set([
+/** Built-in components, which a style can also select. `app` is the whole app: only a style can name it. */
+export const COMPONENTS: ReadonlySet<string> = new Set([
   "app",
   "header",
   "main",
@@ -19,6 +20,11 @@ const COMPONENTS: ReadonlySet<string> = new Set([
   "grid",
   "card",
   "canvas",
+  "viewport",
+  "rect",
+  "ellipse",
+  "line",
+  "arrow",
   "title",
   "text",
   "badge",

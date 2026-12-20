@@ -9,6 +9,32 @@ export interface ComponentCall {
   problems: Array<{ message: string; span: SourceSpan; hint?: string }>;
 }
 
+/** The closest name, if it looks like a typing mistake. */
+export function closestName(name: string, candidates: Iterable<string>): string | undefined {
+  let best: string | undefined;
+  let fewest = name.length < 6 ? 2 : 3; // Further than that, it is another word
+  for (const candidate of candidates) {
+    const edits = editsBetween(name.toLowerCase(), candidate.toLowerCase());
+    if (edits < fewest) [best, fewest] = [candidate, edits];
+  }
+  return best;
+}
+
+/** Number of letters to add, remove, replace or swap with the next one to go from `a` to `b`. */
+function editsBetween(a: string, b: string): number {
+  const rows = [Array.from({ length: b.length + 1 }, (_, i) => i)];
+  for (let i = 1; i <= a.length; i++) {
+    const [above, row] = [rows[i - 1]!, [i]];
+    rows.push(row);
+    for (let j = 1; j <= b.length; j++) {
+      row.push(Math.min(above[j]! + 1, row[j - 1]! + 1, above[j - 1]! + Number(a[i - 1] !== b[j - 1])));
+      const isSwap = i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1];
+      if (isSwap) row[j] = Math.min(row[j]!, rows[i - 2]![j - 2]! + 1);
+    }
+  }
+  return rows[a.length]![b.length]!;
+}
+
 /** Custom components start with a capital letter, which keeps them apart from the built-in ones. */
 export const isComponentName = (name: string): boolean => /^\p{Lu}/u.test(name);
 

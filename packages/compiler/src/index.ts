@@ -22,7 +22,7 @@ export * from "./diagnostics.js";
 export function compile(source: string): CompileResult {
   const lexed = lex(source);
   const parsed = parse(lexed.tokens);
-  const analysis = analyze(parsed.program);
+  const analysis = analyze(parsed.program, parsed.diagnostics.length > 0);
 
   const styles = parsed.program.styles.map((style) => compileStyle(style.text, style.span));
 
