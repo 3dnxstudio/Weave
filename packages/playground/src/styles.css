@@ -98,7 +98,7 @@ body {
 }
 
 .pg-group input[type="range"] {
-  width: 84px;
+  width: 66px;
 }
 
 .pg-group output {
@@ -217,6 +217,8 @@ body {
 
 .pg-compile {
   margin-left: auto;
+  min-width: 10.5em; /* The same for every message, so that the code does not move while typing */
+  text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
@@ -369,10 +371,14 @@ body {
   padding: 12px 16px 2px;
 }
 
+/* Always two lines in a fixed width: a button of the apps below must not move when the text changes */
 .pg-guide {
-  flex: 1 1 220px;
+  flex: 1 0 300px;
+  min-width: 0;
   margin: 0;
-  min-height: 2.8em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   line-height: 1.4;
   color: var(--dim);
   font-size: 0.92rem;
@@ -380,6 +386,8 @@ body {
 
 .pg-guide strong {
   display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--text);
   font-size: 1.04rem;
   font-weight: 650;

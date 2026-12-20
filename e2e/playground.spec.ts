@@ -24,6 +24,35 @@ test("offline votes add up after reconnecting, and the guide follows", async ({ 
   await expect(guide).toContainText("Merged.");
 });
 
+// A button must not move away from the pointer because the text above it changes. Verdana is about as wide
+// as the default font of Linux, with which the hint used to wrap.
+for (const width of [390, 800, 1024, 1280, 1440, 1920]) {
+  test(`the apps do not move when the guide changes (${width} px wide)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    await page.addStyleTag({ content: ":root { --sans: Verdana, 'DejaVu Sans', sans-serif !important; }" });
+    const alice = client(page, "Alice");
+    const vote = alice.app.locator(".wv-card .wv-button").first();
+    const top = () => page.locator("#clients-grid").evaluate((grid) => Math.round(grid.getBoundingClientRect().top));
+    const steps: Record<string, number> = {};
+    const step = async (title: string) => {
+      await expect(page.locator("#guide")).toContainText(title);
+      steps[title] = await top();
+    };
+
+    await step("Change something");
+    await vote.dispatchEvent("click");
+    await step("Now take Alice offline");
+    await alice.network.dispatchEvent("click");
+    await step("They are cut off");
+    await vote.dispatchEvent("click");
+    await step("1 change made offline");
+    await alice.network.dispatchEvent("click");
+    await step("Merged");
+    expect(new Set(Object.values(steps)).size, JSON.stringify(steps)).toBe(1);
+  });
+}
+
 test("each client sees the pointer of the other", async ({ page }) => {
   await page.goto("/"); // without moving the mouse over the clients yet
   for (const [mine, theirs] of [["Alice", "Bob"], ["Bob", "Alice"]] as const) {

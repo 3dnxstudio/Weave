@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 - `modal` and `drawer` no longer try to take the focus in an embedded app that nobody has used yet, which browsers refuse.
+- In the Playground, the apps could move down or up when the hint above them changed, so that a click landed next to its button.
 
 ### Planned (M4 / V1+)
 - Character-level collaborative `@text` CRDT (RGA/YATA)
