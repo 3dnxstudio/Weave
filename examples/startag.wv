@@ -2,7 +2,7 @@ app "StarTag" room "arena-1"
 
 // Always the same eight stars: a collected one waits until the host puts it somewhere else
 shared stars = [
-  { x: 90, y: 70, shown: true }, { x: 300, y: 60, shown: true }, { x: 510, y: 80, shown: true },
+  { x: 90, y: 90, shown: true }, { x: 300, y: 80, shown: true }, { x: 510, y: 100, shown: true },
   { x: 80, y: 320, shown: true }, { x: 300, y: 340, shown: true }, { x: 520, y: 310, shown: true },
   { x: 200, y: 200, shown: true }, { x: 420, y: 190, shown: true }
 ]
@@ -13,18 +13,26 @@ shared before = 0
 shared game @lww = 1
 shared timeLeft @lww = 60
 
-presence player = { x: 300, y: 200 }
+// What is worth tuning is shared data too: anyone can change it while everyone plays
+shared rules = { speed: 220, reach: 28, pause: 1.2, duration: 60 }
+local tuning = false
+
+// Where the player is, and where they look
+presence player = { x: 300, y: 200, dx: 0, dy: 0 }
 presence score = 0
 local target = null
 local playing = 0
 local isOver = false
+local clock = 0
+local pops = []
 local second = 0
 local pause = 0
 
 computed team = collected - before
 
 action walk(dx, dy) {
-  player = { x: clamp(player.x + dx, 14, 586), y: clamp(player.y + dy, 14, 386) }
+  let length = distance({ x: 0, y: 0 }, { x: dx, y: dy })
+  player = { x: clamp(player.x + dx, 17, 583), y: clamp(player.y + dy, 17, 383), dx: dx / length, dy: dy / length }
 }
 
 action begin() {
@@ -32,36 +40,39 @@ action begin() {
   isOver = timeLeft <= 0
   score = 0
   target = null
-  player = { x: random(60, 540), y: random(60, 340) }
+  player = { x: random(60, 540), y: random(80, 340), dx: 0, dy: 0 }
 }
 
 action again() {
-  batch { before = collected; timeLeft = 60; game += 1 }
+  batch { before = collected; timeLeft = rules.duration; game += 1 }
   sound("start")
 }
 
 action step(dt) {
+  clock += dt
+  if pops.count > 0 { pops = pops.filter(p -> p.until > clock) }
   if playing != game { begin() }
   if timeLeft <= 0 {
     if !isOver { isOver = true; sound("end") }
   } else {
-    let reach = 220 * dt
+    let stride = rules.speed * dt
     if keys.x != 0 || keys.y != 0 {
       target = null
-      walk(keys.x * reach, keys.y * reach)
+      walk(keys.x * stride, keys.y * stride)
     } else if target != null {
       let left = distance(player, target)
       if left > 1 {
-        let part = clamp(reach / left, 0, 1)
+        let part = clamp(stride / left, 0, 1)
         walk((target.x - player.x) * part, (target.y - player.y) * part)
       }
     }
 
     for star in stars.filter(s -> s.shown) {
-      if distance(player, star) < 28 {
+      if distance(player, star) < rules.reach {
         star.shown = false
         collected += 1
         score += 1
+        pops = pops.concat([{ id: star.$id, x: star.x, y: star.y, until: clock + 0.7 }])
         sound("pickup")
       }
     }
@@ -77,37 +88,116 @@ action direct(dt) {
 
   pause += dt
   let hidden = stars.find(s -> !s.shown)
-  if hidden && pause >= 1.2 {
+  if hidden && pause >= rules.pause {
     pause = 0
-    batch { hidden.x = random(30, 570); hidden.y = random(30, 370); hidden.shown = true }
+    batch { hidden.x = random(30, 570); hidden.y = random(60, 370); hidden.shown = true }
   }
+}
+
+// A ball of paper with a pale edge, so that every color stands out against the sky
+component Buddy(at, color, label, kind) {
+  sprite(x: at.x, y: at.y, size: 36, color: "#fdf3df", class: "edge")
+  sprite(x: at.x, y: at.y, size: 29, color: color, label: label, class: "name ${kind}")
+  sprite(x: at.x - 5 + at.dx * 4, y: at.y - 2 + at.dy * 4, size: 7, color: "#1b1a3d")
+  sprite(x: at.x + 5 + at.dx * 4, y: at.y - 2 + at.dy * 4, size: 7, color: "#1b1a3d")
+}
+
+component Score(name, color, label, points) {
+  row { avatar(name, color: color) text(label) badge("${points} ★") }
 }
 
 view on tick(dt) -> step(dt) {
   header {
     title("StarTag")
-    badge("${timeLeft} s")
-    badge("${team} stars")
-    if me.isHost { tag("Host", color: "#6a70f5") }
+    if me.isHost { tag("Host", color: "#ffd166") }
     status_bar()
+    button("Rules", class: tuning && "current", on click: tuning = !tuning)
   }
 
   stage(w: 600, h: 400, on move(e): target = { x: e.x, y: e.y }) {
+    row(class: "scores") {
+      badge("${timeLeft} s", class: timeLeft > 0 && timeLeft <= 10 && "late")
+      badge("${team} ★")
+    }
+
     for star in stars.filter(s -> s.shown) {
-      sprite(x: star.x, y: star.y, size: 26, color: "#f59e0b", shape: "star")
+      sprite(x: star.x, y: star.y, size: 30, color: "#ffd166", shape: "star", class: "star beat${round(star.x / 120)}")
     }
-    for p in peers {
-      sprite(x: p.player.x, y: p.player.y, size: 28, color: p.color, label: "${p.name}: ${p.score}")
+    for pop in pops { sprite(x: pop.x, y: pop.y, size: 34, color: "#fff3c4", shape: "star", label: "+1", class: "pop") }
+    for p in peers { Buddy(p.player, color: p.color, label: "${p.name}: ${p.score}", kind: "other") }
+    if tuning { sprite(x: player.x, y: player.y, size: rules.reach * 2, color: "#ffd166", class: "reach") }
+    Buddy(player, color: me.color, label: "You: ${score}", kind: "me")
+
+    if timeLeft <= 0 {
+      card(class: "result") {
+        title("Time!")
+        text("${team} stars together")
+        Score(me.name, color: me.color, label: "You", points: score)
+        for p in peers { Score(p.name, color: p.color, label: p.name, points: p.score) }
+        button("Play again", on click: again)
+      }
     }
-    sprite(x: player.x, y: player.y, size: 28, color: me.color, label: "You: ${score}")
   }
 
-  if timeLeft <= 0 {
-    row {
-      text("Time! ${team} stars together, ${score} of them by you.")
-      button("Play again", on click: again)
+  text("Catch the stars with the pointer, a finger, the arrows or WASD.", class: "help")
+
+  if tuning {
+    card(class: "rules") {
+      text("Everyone plays with these rules, as soon as you change them.")
+      row { text("Speed: ${rules.speed}") slider(bind: rules.speed, min: 80, max: 500, step: 10) }
+      row { text("Reach: ${rules.reach}") slider(bind: rules.reach, min: 12, max: 80) }
+      row { text("A new star every ${rules.pause} s") slider(bind: rules.pause, min: 0.2, max: 4, step: 0.1) }
+      row { text("Next game: ${rules.duration} s") slider(bind: rules.duration, min: 10, max: 180, step: 5) }
+      button("Back to the original rules", on click: rules = { speed: 220, reach: 28, pause: 1.2, duration: 60 })
     }
-  } else {
-    text("Catch the stars with the pointer, a finger, the arrows or WASD.")
   }
+}
+
+// A night cut out of paper
+style {
+  app {
+    --paper: #14152f; --surface: #232452; --ink: #fdf3df; --accent: #ffd166; color-scheme: dark;
+    font-family: ui-rounded, "SF Pro Rounded", Nunito, "Segoe UI", system-ui, sans-serif;
+  }
+  .help { text-align: center; opacity: 0.7; }
+  .current { border-color: var(--accent); color: var(--accent); }
+  .rules { width: 100%; max-width: 520px; margin: 0 auto; box-sizing: border-box; }
+  .rules slider { width: 50%; }
+  .reach { opacity: 0.16; }
+
+  stage {
+    border-radius: 18px;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+    background:
+      radial-gradient(ellipse 44% 19% at 12% 103%, #1d1b47 97%, #5a4b94 97.5%, #5a4b94 99.5%, transparent),
+      radial-gradient(ellipse 50% 17% at 90% 104%, #27235a 97%, #6a569f 97.5%, #6a569f 99.5%, transparent),
+      radial-gradient(ellipse 66% 24% at 54% 107%, #3a3070 97.5%, #8468ab 98%, #8468ab 99.5%, transparent),
+      radial-gradient(circle at 84% 20%, #7565b0 4.4%, #8777bf 4.5%, #8777bf 4.9%, rgba(156, 139, 208, 0.16) 5%, transparent 12%),
+      radial-gradient(circle at 22% 12%, rgba(253, 243, 223, 0.5) 0.2%, transparent 0.3%),
+      radial-gradient(circle at 41% 30%, rgba(253, 243, 223, 0.4) 0.2%, transparent 0.3%),
+      radial-gradient(circle at 63% 14%, rgba(253, 243, 223, 0.45) 0.2%, transparent 0.3%),
+      radial-gradient(circle at 93% 40%, rgba(253, 243, 223, 0.35) 0.2%, transparent 0.3%),
+      radial-gradient(circle at 8% 38%, rgba(253, 243, 223, 0.35) 0.2%, transparent 0.3%),
+      linear-gradient(#1b1c4a, #3b3379 42%, #8f4b7e 68%, #ab507b 86%);
+  }
+  .scores { position: absolute; top: 3%; left: 0; right: 0; justify-content: center; pointer-events: none; }
+  .scores badge { font-size: 1.15rem; padding: 3px 14px; background: rgba(20, 21, 47, 0.55); color: #fdf3df; }
+  .scores .late { background: #ffd166; color: #14152f; animation: beat 500ms ease-in-out infinite alternate; }
+
+  .star { filter: drop-shadow(0 0 7px rgba(255, 209, 102, 0.75)); animation: appear 260ms ease-out, beat 1100ms ease-in-out 260ms infinite alternate; }
+  .star.beat1, .star.beat4 { animation-duration: 260ms, 1400ms; }
+  .star.beat2, .star.beat5 { animation-duration: 260ms, 900ms; }
+  .pop { animation: pop 700ms ease-out forwards; font-size: 1.1rem; color: #ffd166; }
+  .edge { filter: drop-shadow(0 3px 4px rgba(10, 10, 30, 0.45)); }
+  .name { color: #fdf3df; text-shadow: 0 0 2px #14152f, 0 0 4px #14152f, 0 1px 5px #14152f; }
+  .me { color: #ffd166; }
+
+  .result { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 230px; max-width: 80%; max-height: 92%; overflow: auto; box-sizing: border-box; border: 0; padding: 10px 14px 12px; gap: 6px; background: #fdf3df; color: #1b1a3d; box-shadow: 0 14px 34px rgba(10, 10, 30, 0.5); animation: appear 260ms ease-out; }
+  .result button { background: #ffd166; border-color: #ffd166; color: #1b1a3d; }
+  .result badge { background: rgba(27, 26, 61, 0.1); color: #1b1a3d; }
+
+  @keyframes appear { from { scale: 0.3; opacity: 0; } to { scale: 1; opacity: 1; } }
+  @keyframes beat { from { scale: 0.94; rotate: -5deg; } to { scale: 1.08; rotate: 5deg; } }
+  @keyframes pop { from { scale: 1; opacity: 1; } to { scale: 2; opacity: 0; translate: 0 -24px; } }
+  @media (prefers-reduced-motion: reduce) { .star, .late, .pop, .result { animation: none; } .pop { opacity: 0; } }
 }

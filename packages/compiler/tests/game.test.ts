@@ -72,11 +72,12 @@ action step(dt) {
 view on tick(dt) -> step(dt) {
   stage(w: 600, h: 400, class: "arena", on move(e): at = { x: e.x, y: e.y }) {
     sprite(x: at.x, y: at.y, size: 20, color: me.color, shape: "star", label: me.name)
+    sprite(x: 1, y: 1, class: "star")
   }
   if me.isHost { text("Host") }
 }`);
     expect(diagnostics).toEqual([]);
-    for (const part of ['rt.onEvent(app, shell, "tick"', "rt.trackKeys(app);", "rt.clamp(", "rt.random(0, 400)", "rt.distance(", "rt.round(2.4)", 'rt.playSound("pickup");', "rt.bindStage(app, stage_1, () => ({ w: 600, h: 400 }));", "rt.mountSprite(app, stage_1,"]) {
+    for (const part of ['rt.onEvent(app, shell, "tick"', "rt.trackKeys(app);", "rt.clamp(", "rt.random(0, 400)", "rt.distance(", "rt.round(2.4)", 'rt.playSound("pickup");', "rt.bindStage(app, stage_1, () => ({ w: 600, h: 400 }));", "rt.mountSprite(app, stage_1,", "rt.bindClass(app, rt.mountSprite(app, stage_1,"]) {
       expect(code).toContain(part);
     }
     expect(compile("view { text(1) }").code).not.toContain("trackKeys");

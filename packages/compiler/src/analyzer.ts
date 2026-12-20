@@ -1004,8 +1004,8 @@ export function analyze(program: ProgramNode): AnalysisResult {
 
   const checkSprite = (node: ElementViewNode): void => {
     for (const arg of node.args) {
-      if (arg.kind === "NamedArg" && ["x", "y", "size", "color", "shape", "label"].includes(arg.name)) continue;
-      unsupportedInView("'sprite' only accepts 'x:', 'y:', 'size:', 'color:', 'shape:' and 'label:'.", arg.span);
+      if (arg.kind === "NamedArg" && ["x", "y", "size", "color", "shape", "label", "class"].includes(arg.name)) continue;
+      unsupportedInView("'sprite' only accepts 'x:', 'y:', 'size:', 'color:', 'shape:', 'label:' and 'class:'.", arg.span);
     }
     if (node.children.length > 0) unsupportedInView("'sprite' does not accept a block.", node.span);
   };

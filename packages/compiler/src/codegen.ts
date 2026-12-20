@@ -384,7 +384,13 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
         const arg = named.get(name);
         return `${name}: ${arg ? emitExpr(arg.expr, scope) : "undefined"}`;
       });
-      lines.push(`${indent}rt.mountSprite(app, ${parentVar}, () => ({ ${fields.join(", ")} }));`);
+      const mount = `rt.mountSprite(app, ${parentVar}, () => ({ ${fields.join(", ")} }))`;
+      const className = named.get("class");
+      lines.push(
+        className
+          ? `${indent}rt.bindClass(app, ${mount}, () => ${emitExpr(className.expr, scope)});`
+          : `${indent}${mount};`
+      );
       return lines.join("\n");
     }
 

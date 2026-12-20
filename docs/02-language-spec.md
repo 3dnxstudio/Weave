@@ -129,7 +129,7 @@ All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `p
 | `E006` | Error | Assignment that cannot be synced | `settings.pos.x = 1`, `notes = notes.sort()` | Nested fields, sorted lists, list writes on a filtered copy, or a parameter that is not always an item of one shared list |
 | `E007` | Error | Name giving access to JavaScript internals | `"".constructor`, `{ __proto__: x }` | `constructor`, `prototype` and names starting with `__` are reserved |
 | `E008` | Error | Argument or event a component does not support | `text("x", onclick: "...")`, `modal` without `on close:`, `TaskCard()` without its task | Only the arguments and events listed in section 5, or declared by the component, are accepted |
-| `E009` | Error | Style that could leave its app or load something | `style { card { background: url(...) } }`, `body { ... }` | Only components, `.classes`, states, `@media` and a list of functions are available |
+| `E009` | Error | Style that could leave its app or load something | `style { card { background: url(...) } }`, `body { ... }` | Only components, `.classes`, states, `@media`, `@keyframes` and a list of functions are available |
 | `W001` | Warning | Unused `shared` variable | `shared ghost = 0` never read | Variable is synced over the network but never read |
 | `W002` | Warning | High-frequency `shared` mutation in `on move` | `view on move(e) -> sharedPos = ...` | `on move` fires at 60 Hz; use `presence` instead of `shared` |
 | `W003` | Warning | Component, or action that mutates a parameter, not used in the view | `action up(note) { note.votes += 1 }` without `up(note)` in the view | The shared list behind a parameter is unknown until it is called |
@@ -262,6 +262,7 @@ style {
 
 - **Selectors** are built-in components (`card`), classes (`.late`), and states (`:hover`, `:focus`, `:focus-visible`, `:focus-within`, `:active`, `:disabled`, `:checked`, `::placeholder`, `::backdrop`), separated by spaces. Custom components have no selector of their own: give a class to what they contain.
 - **Classes** are given with `class:`, as in `card(class: task.isLate && "late")`. A false condition gives none, and several are separated by spaces.
+- **Animations:** `@keyframes beat { from { scale: 0.9; } to { scale: 1.1; } }`, then `animation: beat 1s infinite`. On a `sprite`, use `scale`, `rotate` and `translate` rather than `transform`, which gives its position.
 - **Theme:** every color of the default style derives from four variables of `app`: `--paper` (background of the app), `--surface` (cards, fields, buttons), `--ink` (text) and `--accent`. Changing them inside `@media (prefers-color-scheme: dark)` is enough for a dark theme, as in `examples/kanban.wv`. `--line`, `--edge`, `--hover`, `--soft` and `--dim` derive from them, and can be used too.
 - **Safety:** a program may come from a share link. A style cannot load anything (`url()`, `@import`, fonts), reach what is around the app, or run code (`E009`).
 
@@ -285,8 +286,19 @@ view on tick(dt) -> step(dt) {
 - **`on tick(dt)`**, on the view, runs before each frame. `dt` is the time since the last one in seconds, at most 0.05, so nothing jumps after a pause. Everything it writes is a single update. It stops while the page is hidden.
 - **`keys`** tells which keys are held: `keys.left`, `right`, `up`, `down` and `space`, with the arrows or WASD. Keys are found by their position, so WASD is ZQSD on a French keyboard. `keys.x` and `keys.y` give a direction, no faster in diagonal. Typing in a field does not count.
 - **`stage(w:, h:)`** is a scene with its own units, shown as large as the page allows. `on move(e)` and `on click(e)` give positions in these units, with the mouse or a finger.
-- **`sprite`** shows something on it. `x` and `y` are its center, and `shape` is `"circle"`, `"square"` or `"star"`. What moves at each frame is shown as is, and what comes from others, less often, glides.
+- **`sprite`** shows something on it. `x` and `y` are its center, `shape` is `"circle"`, `"square"` or `"star"`, and `class:` gives it a style. What moves at each frame is shown as is, and what comes from others, less often, glides.
 - **`sound("pickup")`** plays a sound on this device: `"pickup"`, `"start"` or `"end"`. Like `undo()`, it is an instruction. Browsers stay silent until the user has clicked or pressed a key.
+
+### Settings as Data
+What is worth tuning is better kept as shared data than written in the code:
+
+```weave
+shared rules = { speed: 220, reach: 28 }
+
+slider(bind: rules.speed, min: 80, max: 500)
+```
+
+Everyone then plays with the same values, which anyone can change during the game, and which the room remembers. `examples/startag.wv` has a panel for them. Two things to know: whoever is in the room can change them, so they do not prevent cheating, and a room where a value was changed keeps it, even if the program starts with another one later.
 
 ### Who Decides: `me.isHost`
 Some things must be done by a single player, such as counting the time or placing a star. `if me.isHost { ... }` is true for exactly one of the peers that see each other, without any server. Another one takes over as soon as the host leaves, or hides its page.
@@ -304,4 +316,4 @@ All six runnable reference files live in `examples/` and are compiled and execut
 - [examples/groceries.wv](../examples/groceries.wv) — Offline-first grocery checklist (`ORList` items with `PNCounter` `qty` starting at `1`, `checkbox(bind: item.done)`, and `computed remaining`).
 - [examples/doc.wv](../examples/doc.wv) — Notes written together (a `@text` body next to a title kept as a whole).
 - [examples/stickies.wv](../examples/stickies.wv) — Interactive shared whiteboard (`canvas` with `on dblclick(e)`, draggable `card`s via `on drag(e)`, live `textarea(bind: note.text)`, and remote cursors).
-- [examples/startag.wv](../examples/startag.wv) — Multiplayer game (`on tick`, `keys`, `stage` and `sprite`, `me.isHost`, sounds, positions in `presence` and points in a `PNCounter`).
+- [examples/startag.wv](../examples/startag.wv) — Multiplayer game (`on tick`, `keys`, `stage` and `sprite`, `me.isHost`, sounds, positions in `presence`, points in a `PNCounter`, rules kept as shared data and changed while playing, and an animated style without any image).

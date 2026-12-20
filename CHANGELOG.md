@@ -10,7 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Games: `on tick(dt)` before each frame, `keys` held down, `stage` and `sprite`, and `sound("pickup")`.
 - `me.isHost`: true for one peer of the room at a time, chosen without any server and replaced as soon as it leaves or hides its page.
 - `let` and `for` in actions, and the functions `random`, `distance`, `clamp` and `round`.
-- StarTag, a multiplayer game in `examples/startag.wv` and in the Playground.
+- StarTag, a multiplayer game in `examples/startag.wv` and in the Playground. Its rules are shared data, that players can change while they play.
+- `@keyframes` in `style` blocks.
 - VS Code extension: colors for the new syntax, and a `game` snippet.
 
 ### Changed

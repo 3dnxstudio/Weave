@@ -53,8 +53,11 @@ export function trackKeys(app: WeaveAppInstance): void {
       held.delete(event.code);
     } else {
       const { target } = event;
-      const isTyping = target instanceof Element && target.matches("input, textarea, select");
-      if (isTyping || event.ctrlKey || event.metaKey || event.altKey) return;
+      // A slider only needs the arrows. The letters still play, right after it was changed
+      const isSlider = target instanceof Element && target.matches("input[type=range]");
+      const isTyping = !isSlider && target instanceof Element && target.matches("input, textarea, select");
+      if (isTyping || (isSlider && event.code.startsWith("Arrow"))) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       // Neither scrolls the page, but a button still answers to the space bar
       if (!(event.code === "Space" && target instanceof HTMLButtonElement)) event.preventDefault();
       if (held.has(event.code)) return; // Repeated while the key is held
@@ -99,8 +102,8 @@ export interface Sprite {
 
 const SHAPES = new Set(["circle", "square", "star"]);
 
-/** Shows a `sprite` on the stage around it. */
-export function mountSprite(app: WeaveAppInstance, parent: Node, read: () => Sprite): void {
+/** Shows a `sprite` on the stage around it, and returns it. */
+export function mountSprite(app: WeaveAppInstance, parent: Node, read: () => Sprite): HTMLElement {
   const el = document.createElement("div");
   const shape = document.createElement("span");
   const label = document.createElement("span");
@@ -132,6 +135,7 @@ export function mountSprite(app: WeaveAppInstance, parent: Node, read: () => Spr
     const text = String(next.label ?? "");
     if (label.textContent !== text) label.textContent = text;
   });
+  return el;
 }
 
 // --- Functions of the language ---
