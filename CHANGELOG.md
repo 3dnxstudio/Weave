@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Keyboard shortcuts on the view: `on key("Delete", "Backspace") -> ...` or `on key("Mod+D") -> ...`, `Mod` being Ctrl, or Cmd on a Mac. They follow what is printed on the keys, and leave alone whoever is writing in a field.
+- Initial values can be an operation between fixed values: `local delay = 60 * 1000`.
+- WeaveBoard can be used with the keyboard: Delete, the arrows, Ctrl+A, Ctrl+D, Escape, and a letter for each tool.
+
+### Changed
+- An initial value that cannot be known before the app starts, such as `shared x = random(0, 1)`, is an error (`E010`). It was silently empty until now, so a program that contains one no longer compiles.
+
 ## [0.13.0] - 2026-12-20
 
 ### Added

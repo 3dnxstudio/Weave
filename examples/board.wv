@@ -74,6 +74,23 @@ action removeChosen() {
   selection = []
 }
 
+action nudge(dx, dy) {
+  batch {
+    for s in chosen { s.x = s.x + dx; s.y = s.y + dy }
+  }
+}
+
+// The copies come last in the list: they are the ones selected at the end
+action duplicate() {
+  let copied = chosen.filter(s -> !s.from)
+  batch {
+    for s in copied {
+      shapes.push({ kind: s.kind, x: s.x + 20, y: s.y + 20, w: s.w, h: s.h, color: s.color, text: s.text, from: "", to: "" })
+    }
+  }
+  selection = shapes.slice(shapes.count - copied.count).map(s -> s.$id)
+}
+
 action paint(value) {
   color = value
   batch {
@@ -112,7 +129,22 @@ component Lasso(area, color) {
   if area { rect(x: area.x, y: area.y, w: area.w, h: area.h, color: color, opacity: 0.18) }
 }
 
-view {
+view
+  on key("Delete", "Backspace") -> removeChosen()
+  on key("Escape") -> selection = []
+  on key("Mod+A") -> selection = shapes.filter(s -> !s.from).map(s -> s.$id)
+  on key("Mod+D") -> duplicate()
+  on key("Left") -> nudge(-10, 0)
+  on key("Right") -> nudge(10, 0)
+  on key("Up") -> nudge(0, -10)
+  on key("Down") -> nudge(0, 10)
+  on key("R") -> add("rect", 160, 90)
+  on key("O") -> add("ellipse", 150, 110)
+  on key("A") -> add("arrow", 120, -60)
+  on key("N") -> add("note", 190, 100)
+  on key("+") -> zoom(1.25)
+  on key("-") -> zoom(0.8)
+{
   header {
     title("WeaveBoard")
     status_bar()
@@ -139,9 +171,9 @@ view {
     }
 
     row(class: "bar tools") {
-      button("▭", title: "Add a rectangle", on click: add("rect", 160, 90))
-      button("◯", title: "Add an ellipse", on click: add("ellipse", 150, 110))
-      button("↗", title: "Add an arrow", on click: add("arrow", 120, 0 - 60))
+      button("▭", title: "Add a rectangle (R)", on click: add("rect", 160, 90))
+      button("◯", title: "Add an ellipse (O)", on click: add("ellipse", 150, 110))
+      button("↗", title: "Add an arrow (A)", on click: add("arrow", 120, -60))
       for c in palette {
         row(class: c.value == color && "current") {
           button("", title: "Use ${c.name}", class: "swatch ${c.name}", on click: paint(c.value))
@@ -152,9 +184,9 @@ view {
     row(class: "bar zoom") {
       button("↶", title: "Undo", on click: undo())
       button("↷", title: "Redo", on click: redo())
-      button("−", title: "Zoom out", on click: zoom(0.8))
+      button("−", title: "Zoom out (-)", on click: zoom(0.8))
       button("${round(camera.zoom * 100)}%", title: "Back to the start", on click: camera = { x: 0, y: 25, zoom: 1 })
-      button("+", title: "Zoom in", on click: zoom(1.25))
+      button("+", title: "Zoom in (+)", on click: zoom(1.25))
     }
 
     if chosen.count > 0 {
