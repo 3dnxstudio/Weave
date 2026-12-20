@@ -1,6 +1,23 @@
 {
   "name": "@weave/relay",
   "version": "0.8.0",
+  "description": "WebSocket relay for Weave (.wv) rooms, which needs no knowledge of the app",
+  "keywords": [
+    "weave",
+    "websocket",
+    "relay",
+    "multiplayer",
+    "crdt"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/3dnxstudio/Weave.git",
+    "directory": "packages/relay"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -13,5 +30,11 @@
   "dependencies": {
     "@weave/crdt": "0.8.0",
     "ws": "^8.18.0"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
   }
 }

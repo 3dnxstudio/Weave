@@ -1,11 +1,11 @@
-import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync, watch } from "node:fs";
 import { createServer, type Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { networkInterfaces } from "node:os";
-import { basename, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { attachRelayToHttpServer } from "@weave/relay";
-import { bundleWeaveToHtml } from "../bundler.js";
+import { bundleWeaveToHtml, reloadScript } from "../bundler.js";
 
 export interface DevServerOptions {
   port?: number;
@@ -15,11 +15,14 @@ export interface DevServerOptions {
   /** Connect the browsers directly when possible. */
   p2p?: boolean;
   iceServers?: string[];
+  /** Called when the file has changed, with the number of open pages, which all reload. */
+  onReload?: (pages: number) => void;
 }
 
 export interface RunningDevServer {
   readonly port: number;
   readonly localUrl: string;
+  /** Addresses for the other devices of the network, the most likely to work first. */
   readonly lanUrls: string[];
   readonly relayUrl: string;
   /** Link of an encrypted room, with a new key, when `e2e` is on. Only works on this machine. */
@@ -27,23 +30,24 @@ export interface RunningDevServer {
   close(): Promise<void>;
 }
 
-function getLanIpv4Addresses(): string[] {
-  const nets = networkInterfaces();
-  const out: string[] = [];
-  for (const entries of Object.values(nets)) {
-    for (const net of entries ?? []) {
-      if (net.family === "IPv4" && !net.internal) {
-        out.push(net.address);
-      }
-    }
-  }
-  return out;
+/** Adapters of virtual machines, containers and VPNs, that a phone cannot reach. */
+const VIRTUAL = /^(vEthernet|VirtualBox|VMware|docker|br-|veth|virbr|utun|tun|tap|zt|Tailscale|ZeroTier|WSL)/i;
+
+/** IPv4 addresses of this machine on its networks, the most likely to be shared with a phone first. */
+export function lanAddresses(nets: ReturnType<typeof networkInterfaces> = networkInterfaces()): string[] {
+  const rank = (name: string, address: string): number =>
+    VIRTUAL.test(name) || address.startsWith("169.254.") ? 2 : address.startsWith("192.168.") ? 0 : 1;
+  return Object.entries(nets)
+    .flatMap(([name, entries = []]) => entries.map((net) => ({ ...net, rank: rank(name, net.address) })))
+    .filter((net) => net.family === "IPv4" && !net.internal)
+    .sort((a, b) => a.rank - b.rank)
+    .map((net) => net.address);
 }
 
 /**
  * Starts a local HTTP dev server + embedded schema-blind WebSocket relay on the same port.
- * Recompiles the `.wv` file on demand so browser refreshes reflect edits immediately,
- * and binds on 0.0.0.0 by default so phones on the same Wi-Fi can join via LAN IP.
+ * Open pages reload when the `.wv` file is saved, and keep what they have stored.
+ * Binds on 0.0.0.0 by default so phones on the same Wi-Fi can join via LAN IP.
  */
 export async function startDevServer(
   filePath: string,
@@ -53,6 +57,11 @@ export async function startDevServer(
   const fileName = basename(absPath);
   const host = options.host ?? "0.0.0.0";
   const requestedPort = options.port ?? 3000;
+  /** Changes with the program, and with the options of the server. */
+  const versionOf = (source: string): string => {
+    const { e2e, p2p, iceServers } = options;
+    return createHash("sha256").update(JSON.stringify([source, e2e, p2p, iceServers])).digest("base64url");
+  };
 
   const httpServer: HttpServer = createServer((req, res) => {
     const reqUrl = new URL(req.url ?? "/", "http://localhost");
@@ -73,18 +82,20 @@ export async function startDevServer(
         p2p: options.p2p,
         iceServers: options.iceServers,
         persist: true,
-        minify: false
+        minify: false,
+        reloadVersion: versionOf(source)
       }).then((result) => {
+        const headers = { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" };
         if (!result.ok) {
-          res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+          res.writeHead(200, headers);
           res.end(
-            `<!doctype html><html><body style="margin:0;padding:24px;background:#0b1120;color:#fca5a5;font-family:monospace;white-space:pre-wrap"><h2>Weave Compile Error</h2>${result.diagnosticsText
+            `<!doctype html><html><head><link rel="icon" href="data:," /></head><body style="margin:0;padding:24px;background:#0b1120;color:#fca5a5;font-family:monospace;white-space:pre-wrap"><h2>Weave Compile Error</h2>${result.diagnosticsText
               .replaceAll("&", "&amp;")
-              .replaceAll("<", "&lt;")}</body></html>`
+              .replaceAll("<", "&lt;")}<script>${reloadScript(versionOf(source))}</script></body></html>`
           );
           return;
         }
-        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        res.writeHead(200, headers);
         res.end(result.html);
       });
       return;
@@ -96,6 +107,40 @@ export async function startDevServer(
 
   const relay = attachRelayToHttpServer(httpServer, { path: "/__weave_ws" });
 
+  const pages = new Set<{ send(version: string): void }>();
+  let version = "";
+  const checkFile = (): void => {
+    let source = "";
+    try {
+      source = readFileSync(absPath, "utf8");
+    } catch {
+      // Being replaced by the editor: another event follows
+    }
+    if (!source || versionOf(source) === version) return;
+    const isFirst = version === "";
+    version = versionOf(source);
+    for (const page of pages) page.send(version);
+    if (!isFirst) options.onReload?.(pages.size);
+  };
+  checkFile();
+
+  relay.wss.on("connection", (page, req) => {
+    if (!req.url?.endsWith("?reload")) return;
+    checkFile(); // The page may be more recent than the last check
+    pages.add(page);
+    page.on("close", () => pages.delete(page));
+    page.send(version);
+  });
+
+  // The folder, since many editors save by replacing the file. A save gives several events
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const watcher = watch(dirname(absPath), (_, name) => {
+    if (name !== null && name !== fileName) return;
+    clearTimeout(timer);
+    timer = setTimeout(checkFile, 50);
+  });
+  watcher.on("error", () => {}); // The folder was deleted: there is nothing to follow any more
+
   await new Promise<void>((resolveReady, reject) => {
     httpServer.once("error", reject);
     httpServer.listen(requestedPort, host, () => {
@@ -106,7 +151,7 @@ export async function startDevServer(
 
   const port = (httpServer.address() as AddressInfo).port;
   const localUrl = `http://localhost:${port}`;
-  const lanUrls = getLanIpv4Addresses().map((ip) => `http://${ip}:${port}`);
+  const lanUrls = lanAddresses().map((ip) => `http://${ip}:${port}`);
   const relayUrl = `ws://localhost:${port}/__weave_ws`;
 
   return {
@@ -116,6 +161,8 @@ export async function startDevServer(
     relayUrl,
     encryptedUrl: options.e2e ? `${localUrl}/#key=${randomBytes(32).toString("base64url")}` : undefined,
     async close(): Promise<void> {
+      watcher.close();
+      clearTimeout(timer);
       await relay.close();
       await new Promise<void>((resolveClose, reject) => {
         httpServer.close((err) => (err ? reject(err) : resolveClose()));

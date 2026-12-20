@@ -1,6 +1,23 @@
 {
   "name": "@weave/runtime",
   "version": "0.8.0",
+  "description": "What runs inside every Weave (.wv) app: interface, storage and transports",
+  "keywords": [
+    "weave",
+    "crdt",
+    "multiplayer",
+    "offline-first",
+    "realtime"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/3dnxstudio/Weave.git",
+    "directory": "packages/runtime"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -12,5 +29,11 @@
   },
   "dependencies": {
     "@weave/crdt": "0.8.0"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -1,11 +1,13 @@
 import { buildFile } from "./commands/build.js";
 import { checkFile, checkSource } from "./commands/check.js";
 import { startDevServer } from "./commands/dev.js";
+import { terminalQr } from "./qr.js";
 
 export * from "./bundler.js";
 export * from "./commands/check.js";
 export * from "./commands/build.js";
 export * from "./commands/dev.js";
+export { terminalQr } from "./qr.js";
 
 function parseFlag(argv: string[], flag: string): string | undefined {
   const idx = argv.indexOf(flag);
@@ -22,7 +24,8 @@ Commands:
   build <file.wv> [--out dist/app.html] [--relay wss://...] [--e2e] [--p2p]
                                        Build a standalone single-file HTML app
   dev <file.wv> [--port 3000] [--e2e] [--p2p]
-                                       Start local dev server + WebSocket relay (LAN-ready)
+                                       Start local dev server + WebSocket relay (LAN-ready).
+                                       Open pages reload when the file is saved
 
   --e2e          Always encrypt the rooms, with a key in their link that the relay never sees
   --p2p          Connect the browsers directly, which shows their IP address to the others in the room.
@@ -78,17 +81,23 @@ export async function runCli(argv: string[]): Promise<number> {
     const portArg = parseFlag(rest, "--port") ?? parseFlag(rest, "-p");
     const port = portArg ? Number(portArg) : 3000;
     try {
-      const srv = await startDevServer(target, { port, ...networkOptions(rest) });
+      const onReload = (pages: number): void => {
+        const time = new Date().toLocaleTimeString();
+        console.log(`  ${time}  ${target} changed, ${pages} open page${pages === 1 ? "" : "s"} reloading`);
+      };
+      const srv = await startDevServer(target, { port, ...networkOptions(rest), onReload });
       console.log(`\nWeave dev server running for ${target}`);
       console.log(`  Local:   ${srv.encryptedUrl ?? srv.localUrl}`);
       if (srv.encryptedUrl) {
         console.log("  Network: not available with --e2e, as browsers only encrypt on HTTPS pages and on localhost");
       } else {
-        for (const lan of srv.lanUrls) {
-          console.log(`  Network: ${lan}  (open on your phone on the same Wi-Fi!)`);
-        }
+        for (const lan of srv.lanUrls) console.log(`  Network: ${lan}`);
       }
       console.log(`  Relay:   ${srv.relayUrl}\n`);
+      const [phoneUrl] = srv.lanUrls;
+      if (phoneUrl && !srv.encryptedUrl && process.stdout.isTTY) {
+        console.log(`Scan with a phone on the same Wi-Fi, to open ${phoneUrl}\n\n${terminalQr(phoneUrl)}\n`);
+      }
       console.log("Press Ctrl+C to stop.");
 
       await new Promise<void>((resolveStop) => {

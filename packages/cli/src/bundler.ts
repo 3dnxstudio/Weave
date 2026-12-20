@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile, formatDiagnostics, type CompileResult } from "@weave/compiler";
@@ -18,6 +19,8 @@ export interface BundleHtmlOptions {
   persist?: boolean;
   /** Minify the inlined JS bundle (default: true). */
   minify?: boolean;
+  /** Version of the program, for a page that reloads by itself when `weave dev` has another one. */
+  reloadVersion?: string;
 }
 
 export interface BundleHtmlResult {
@@ -39,12 +42,29 @@ function resolveWorkspacePackage(pkgDir: string): string {
   for (const candidate of candidates) {
     if (existsSync(candidate)) return candidate;
   }
-  return `@weave/${pkgDir}`;
+  // Installed from npm
+  return createRequire(import.meta.url).resolve(`@weave/${pkgDir}`);
 }
 
 function escapeHtmlTitle(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
+
+/**
+ * Reloads the page when the dev server has another version of the program. It gives its version to every page
+ * that connects, so one that was asleep, or open while the server was restarted, catches up too.
+ */
+export const reloadScript = (version: string, beforeReload = ""): string => `
+(function follow() {
+  const socket = new WebSocket(location.origin.replace("http", "ws") + "/__weave_ws?reload");
+  socket.onmessage = async ({ data }) => {
+    if (data === ${JSON.stringify(version)}) return;
+    ${beforeReload}
+    location.reload();
+  };
+  socket.onclose = () => setTimeout(follow, 1000);
+})();
+`;
 
 /**
  * Compiles a `.wv` source string and bundles it with `@weave/runtime` and `@weave/crdt`
@@ -115,17 +135,18 @@ const root = document.getElementById("weave-root");
 const peerTag = Math.random().toString(36).slice(2, 6).toUpperCase();
 const params = new URLSearchParams(location.search);
 
+let app;
 async function start() {
   let room = params.get("room") || appMeta.room;
   let transport = ${transportExpr};
 ${encryption}${direct}
-  mount(root, {
+  ({ app } = mount(root, {
     room,
     nodeId: "peer-" + peerTag.toLowerCase(),
     userName: params.get("name") || ("Peer " + peerTag),
     transport,
     storage: ${storageExpr}
-  });
+  }));
 }
 
 start().catch((error) => {
@@ -133,7 +154,7 @@ start().catch((error) => {
   root.style.cssText = "padding: 24px; font: 16px/1.5 system-ui, sans-serif";
   root.textContent = error instanceof Error ? error.message : String(error);
 });
-`;
+${options.reloadVersion ? reloadScript(options.reloadVersion, "await app?.flushStorage();") : ""}`;
 
   const bundled = await esbuild({
     stdin: {

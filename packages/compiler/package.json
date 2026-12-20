@@ -1,6 +1,23 @@
 {
   "name": "@weave/compiler",
   "version": "0.8.0",
+  "description": "Compiler of Weave (.wv), the multiplayer-first web language",
+  "keywords": [
+    "weave",
+    "compiler",
+    "crdt",
+    "language",
+    "multiplayer"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/3dnxstudio/Weave.git",
+    "directory": "packages/compiler"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -12,5 +29,11 @@
   },
   "dependencies": {
     "@weave/crdt": "0.8.0"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -1,6 +1,23 @@
 {
   "name": "@weave/cli",
   "version": "0.8.0",
+  "description": "Command line of Weave (.wv): check, build, and a dev server with live reload",
+  "keywords": [
+    "weave",
+    "cli",
+    "crdt",
+    "dev-server",
+    "multiplayer"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/3dnxstudio/Weave.git",
+    "directory": "packages/cli"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -11,6 +28,16 @@
     "@weave/compiler": "0.8.0",
     "@weave/relay": "0.8.0",
     "@weave/runtime": "0.8.0",
-    "esbuild": "^0.25.0"
+    "esbuild": "^0.25.0",
+    "uqr": "^0.1.3"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "jsqr": "^1.4.0"
   }
 }

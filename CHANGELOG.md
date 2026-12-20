@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `undo()` and `redo()` in `.wv` programs, with Ctrl+Z and Ctrl+Y. They only take back what was done in this tab: the votes, edits and texts of others are kept. A deleted item comes back with what others did to it meanwhile.
 - `@weave/crdt`: `UndoManager`, `ORList.restore()`, and `compactTombstones(olderThanMs)` to forget the items deleted long ago from long-lived rooms.
 - The Team Board and Shared Notes examples have Undo and Redo buttons.
+- `weave dev` reloads the open pages when the file is saved, on every device. What the app has stored is kept, and the page of a program that does not compile recovers by itself.
+- `weave dev` prints a QR code to open the app on a phone, and proposes the Wi-Fi address before those of virtual machines.
+- The packages are ready for npm, with a README, a license, and only their built files. They are not published.
 
 ### Changed
 - Deleting a list item is no longer final in the sync format: `restored` tells that the deletion was undone. Peers still running v0.8.0 or earlier keep such an item hidden.

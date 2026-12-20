@@ -174,7 +174,7 @@ npm run playground
 # 6. Or use the Weave CLI directly on any .wv file
 npm run weave -- check examples/ideas.wv
 npm run weave -- build examples/ideas.wv --out dist/ideas.html
-npm run weave -- dev examples/ideas.wv --port 3000   # LAN-ready PC ↔ phone live sync!
+npm run weave -- dev examples/ideas.wv --port 3000   # Reloads on save, with a QR code to open it on a phone
 npm run weave -- build examples/ideas.wv --relay wss://relay.example.com --e2e   # The relay cannot read anything
 npm run weave -- dev examples/ideas.wv --p2p         # Browsers talk directly, the relay puts them in touch
 
@@ -198,7 +198,8 @@ code --install-extension packages/vscode/build/weave.vsix
 - [x] **M4 — Direct connections**: with `--p2p`, browsers talk to each other without the relay, which remains the fallback
 - [x] **M4 — VS Code extension**: colors, errors as you type, and tooltips showing how each shared value is merged
 - [x] **M4 — Undo and redo**: `undo()` and `redo()` only take back what you did, never what others did
-- [ ] **M4 — Next (V1+):** live reload in `weave dev`
+- [x] **M4 — Comfort of `weave dev`**: open pages reload when the file is saved, and a QR code opens the app on a phone
+- [ ] **Next:** npm packages
 
 ---
 
