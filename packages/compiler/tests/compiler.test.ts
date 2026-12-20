@@ -100,7 +100,7 @@ view {
   });
 });
 
-describe("@weave/compiler — Static rules and diagnostics (E001–E006, W001–W002)", () => {
+describe("@weave/compiler — Static rules and diagnostics (E001–E006, W001–W003)", () => {
   it("E001: forbids mutating a peer from `peers`", () => {
     const source = `
 app "Test E001"
@@ -205,6 +205,56 @@ view {
     expect(codes(source("b.remove(y)"))).toEqual([]);
     expect(codes(source("up(y)"))).toEqual(["E006"]);
     expect(codes(source("up(3)"))).toEqual(["E006"]);
+  });
+
+  describe("parameter of an action the view does not use yet", () => {
+    const diagnose = (actions: string, button: string) => {
+      const result = compile(`
+shared cards = []
+action add() { cards.push({ votes: 0, title: "" }) }
+${actions}
+view {
+  button("add", on click: add)
+  for c in cards { button("x", on click: ${button}) }
+}
+`);
+      return { ok: result.ok, codes: result.diagnostics.map((d) => d.code) };
+    };
+    const up = `action up(card) { card.votes += 1 }`;
+
+    it("W003: compiles, with one warning per parameter", () => {
+      expect(diagnose(up, "cards.remove(c)")).toEqual({ ok: true, codes: ["W003"] });
+      expect(diagnose(`action edit(card) { card.votes += 1\n card.title = "a" }`, "cards.remove(c)")).toEqual({
+        ok: true,
+        codes: ["W003"]
+      });
+    });
+
+    it("W003: also applies to an action only called by unused ones", () => {
+      expect(diagnose(`${up}\naction twice(card) { up(card)\n up(card) }`, "cards.remove(c)")).toEqual({
+        ok: true,
+        codes: ["W003"]
+      });
+    });
+
+    it("disappears once the view calls the action, directly or not", () => {
+      expect(diagnose(up, "up(c)")).toEqual({ ok: true, codes: [] });
+      expect(diagnose(`${up}\naction twice(card) { up(card)\n up(card) }`, "twice(c)")).toEqual({
+        ok: true,
+        codes: []
+      });
+    });
+
+    it("E006: still rejects a call without argument", () => {
+      expect(diagnose(up, "up()")).toEqual({ ok: false, codes: ["E006"] });
+      expect(diagnose(up, "up")).toEqual({ ok: false, codes: ["E006"] });
+    });
+
+    it("E006: still rejects what no call site could make valid", () => {
+      expect(diagnose(`action up(card) { card = 1 }`, "cards.remove(c)").codes).toEqual(["E006"]);
+      expect(diagnose(`action up(card) { card.a.b = 1 }`, "cards.remove(c)").codes).toEqual(["E006"]);
+      expect(diagnose(`${up}\naction bad() { up(3) }`, "cards.remove(c)").codes).toEqual(["E006"]);
+    });
   });
 
   it("E004: detects writes to undeclared fields of a shared object", () => {

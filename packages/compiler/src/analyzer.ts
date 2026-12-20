@@ -25,7 +25,9 @@ export type MutationTarget =
   | { kind: "local" | "presence"; name: string; path: Array<string | ExprNode> }
   | { kind: "shared"; name: string }
   | { kind: "shared-field"; name: string; field: string }
-  | { kind: "list-item-field"; listName: string; item: ExprNode; field: string };
+  | { kind: "list-item-field"; listName: string; item: ExprNode; field: string }
+  /** Field of a parameter of an action the view does not use yet: no call site tells its list (W003). */
+  | { kind: "unresolved-param-field"; action: string; param: string };
 
 export interface AnalysisResult {
   schema: AppSchema;
@@ -223,6 +225,13 @@ export function analyze(program: ProgramNode): AnalysisResult {
   );
   let actionParamsChanged = false;
 
+  /** Action whose body is being checked, `undefined` elsewhere. */
+  let currentAction: string | undefined;
+  /** Actions mentioned in the body of each action and, under `undefined`, in the rest of the program. */
+  const actionRefs = new Map<string | undefined, Set<string>>();
+  /** Field writes on action parameters no call site has resolved, judged once the analysis is stable. */
+  const pendingParamWrites: Array<{ target: ExprNode; action: string; param: string; span: SourceSpan }> = [];
+
   const lookupLocalScope = (scopes: Map<string, ScopeEntry>[], name: string): ScopeEntry | undefined => {
     for (let i = scopes.length - 1; i >= 0; i--) {
       const found = scopes[i]!.get(name);
@@ -320,6 +329,10 @@ export function analyze(program: ProgramNode): AnalysisResult {
           return;
         }
         if (sym.kind === "shared") readShared.add(expr.name);
+        if (sym.kind === "action") {
+          const refs = actionRefs.get(currentAction) ?? new Set<string>();
+          actionRefs.set(currentAction, refs.add(expr.name));
+        }
         return;
       }
 
@@ -408,6 +421,18 @@ export function analyze(program: ProgramNode): AnalysisResult {
     return [];
   };
 
+  const reportNotAListItem = (name: string, isParam: boolean, span: SourceSpan): void => {
+    diagnostics.push({
+      code: "E006",
+      severity: "error",
+      message: `Cannot mutate '${name}': it is not known to be an item of a shared list.`,
+      hint: isParam
+        ? "An action can only mutate a parameter that always receives items of the same shared list."
+        : undefined,
+      span
+    });
+  };
+
   /**
    * Resolves what an assignment (or a `bind:`, which has no `value`) writes to.
    * Every target either gets an entry in `mutationTargets` or an error: none may be dropped silently.
@@ -484,12 +509,11 @@ export function analyze(program: ProgramNode): AnalysisResult {
       return;
     }
     if (scoped) {
-      unsupported(
-        `Cannot mutate '${rootName}': it is not known to be an item of a shared list.`,
-        scoped.kind === "param"
-          ? "An action can only mutate a parameter that always receives items of the same shared list."
-          : undefined
-      );
+      if (scoped.pending && currentAction && target.kind === "Member" && target.object.kind === "Ident") {
+        pendingParamWrites.push({ target, action: currentAction, param: rootName, span });
+      } else {
+        reportNotAListItem(rootName, scoped.kind === "param", span);
+      }
       return;
     }
 
@@ -642,7 +666,9 @@ export function analyze(program: ProgramNode): AnalysisResult {
             : [p, { kind: "param", pending: listName === undefined }];
         })
       );
+      currentAction = act.name;
       checkStmts(act.body, [paramScope], false);
+      currentAction = undefined;
     }
   };
 
@@ -713,6 +739,8 @@ export function analyze(program: ProgramNode): AnalysisResult {
     dynamicObjectAssigns.clear();
     mutationTargets.clear();
     objectFields.clear();
+    actionRefs.clear();
+    pendingParamWrites.length = 0;
     for (const st of stateDecls.values()) {
       if (st.scope !== "shared" || st.init.kind !== "Object") continue;
       const fields = new Map<string, FieldInfo>();
@@ -729,6 +757,37 @@ export function analyze(program: ProgramNode): AnalysisResult {
     checkDeclarations();
     checkView();
   } while (actionParamsChanged);
+
+  // An action is often written before the button that calls it. Until the view uses it, its parameters
+  // are only unknown (W003). Once it is used, an unresolved parameter means a call without argument.
+  const usedActions = new Set<string>();
+  const markUsedBy = (caller: string | undefined): void => {
+    for (const name of actionRefs.get(caller) ?? []) {
+      if (usedActions.has(name)) continue;
+      usedActions.add(name);
+      markUsedBy(name);
+    }
+  };
+  markUsedBy(undefined);
+
+  const warnedParams = new Set<string>();
+  for (const { target, action, param, span } of pendingParamWrites) {
+    if (usedActions.has(action)) {
+      reportNotAListItem(param, true, span);
+      continue;
+    }
+    mutationTargets.set(target, { kind: "unresolved-param-field", action, param });
+    const key = `${action}/${param}`;
+    if (warnedParams.has(key)) continue;
+    warnedParams.add(key);
+    diagnostics.push({
+      code: "W003",
+      severity: "warning",
+      message: `Action '${action}' is not used in the view yet, so the shared list behind '${param}' is unknown.`,
+      hint: `Call it with an item of a shared list (e.g. on click: ${action}(item)), or remove it if unused.`,
+      span
+    });
+  }
 
   // 3. Infer CRDT schema and emit E002 & W001 diagnostics
   const sharedSchema: Record<string, CRDTFieldSchema> = {};
