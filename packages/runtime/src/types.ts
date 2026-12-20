@@ -1,4 +1,4 @@
-import type { AppSchema, NodeId, PeerState, SyncTransport, WeaveDoc } from "@weave/crdt";
+import type { AppSchema, NodeId, PeerState, SyncTransport, TextPath, WeaveDoc } from "@weave/crdt";
 import type { StateStorage } from "./storage.js";
 
 export interface CreateAppOptions {
@@ -77,11 +77,11 @@ export interface WeaveAppInstance {
   setShared(key: string, value: unknown): void;
   addShared(key: string, amount: number): void;
   /**
-   * Edits a text declared with `@text`: removes the characters `remove` and types `insert` after `after`.
-   * `onEdited` receives the identities of the new characters, before the view is refreshed.
+   * Edits a text declared with `@text`, a variable or a field: removes the characters `remove` and types
+   * `insert` after `after`. `onEdited` receives the identities of the new characters, before the view is refreshed.
    */
   editText(
-    key: string,
+    at: TextPath,
     after: string | null,
     remove: readonly string[],
     insert: string,

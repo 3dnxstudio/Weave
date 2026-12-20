@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { UndoManager, VirtualNetwork, WeaveDoc } from "../src/index.js";
+import { UndoManager, VirtualNetwork, WeaveDoc, type CRDTFieldSchema, type CRDTMapState, type FieldPath } from "../src/index.js";
 
 /** Deterministic PRNG (Mulberry32) so any fuzz failure is 100% reproducible from its seed. */
 function mulberry32(seed: number): () => number {
@@ -83,4 +83,65 @@ it("collaborative texts converge across 1,000 chaotic scenarios (disconnects, re
     }
   }
   // Its duration depends on the load of the machine, and is not what it checks
+}, 60_000);
+
+it("rooms saved before their field became a text converge too, without losing what is typed since (500 scenarios)", () => {
+  const schemaWith = (body: CRDTFieldSchema): Record<string, CRDTFieldSchema> => ({
+    notes: { kind: "or-list", item: { kind: "crdt-map", fields: { body } }, initial: [{ body: "Welcome" }] }
+  });
+  for (let seed = 1; seed <= 500; seed++) {
+    const rng = mulberry32(seed);
+    const pick = (n: number): number => Math.floor(rng() * n);
+    const start = (body: CRDTFieldSchema, saved: CRDTMapState[]): { net: VirtualNetwork; docs: WeaveDoc[] } => {
+      const net = new VirtualNetwork();
+      const docs = Array.from({ length: 3 }, (_, p) => {
+        let now = 1_700_000_000_000 + pick(120_000);
+        const nodeId = `${body.kind}-${p}`;
+        const doc = new WeaveDoc({ nodeId, room: "fuzz", schema: schemaWith(body), transport: net.createTransport(nodeId), now: () => (now += pick(5)) });
+        if (saved[p]) doc.mergeState(saved[p]);
+        return doc;
+      });
+      return { net, docs };
+    };
+    const idsOf = (doc: WeaveDoc): string[] => doc.getList("notes").items().map(({ id }) => id);
+
+    // Before: the last write wins, and each one leaves with what it has received
+    const before = start({ kind: "lww", initial: "" }, []);
+    for (let step = 0; step < 12; step++) {
+      const doc = before.docs[pick(3)]!;
+      const ids = idsOf(doc);
+      if (pick(3) === 0) doc.listPush("notes", { body: `note ${step}` });
+      else doc.listSetItemField("notes", ids[pick(ids.length)]!, "body", pick(4) ? `[${step}]` : "");
+      if (pick(2)) before.net.deliverRandom(rng);
+    }
+
+    // After: the same rooms, opened with a text
+    const { net, docs } = start({ kind: "rga-text", initial: "" }, before.docs.map((doc) => JSON.parse(JSON.stringify(doc.state()))));
+    const typed = new Map<string, string[]>();
+    for (let step = 0; step < 15; step++) {
+      const doc = docs[pick(3)]!;
+      const ids = idsOf(doc);
+      const id = ids[pick(ids.length)]!;
+      const at: FieldPath = ["notes", id, "body"];
+      const word = String.fromCharCode(0x3041 + step);
+      typed.set(id, [...(typed.get(id) ?? []), word]);
+      doc.textSplice(at, pick(doc.getText(at)!.ids().length + 1), 0, word);
+      if (pick(2)) net.deliverRandom(rng);
+      if (pick(4) === 0) net.duplicateRandom(rng);
+      if (pick(6) === 0) net.dropRandom(rng);
+    }
+    for (const doc of docs) doc.requestSync();
+    net.deliverAll();
+
+    for (const doc of before.docs) doc.requestSync();
+    before.net.deliverAll();
+    const last = before.docs[0]!.getList<{ body: string }>("notes").items();
+    for (const doc of docs) expect(doc.state(), `divergence on seed=${seed}, ${doc.nodeId}`).toEqual(docs[0]!.state());
+    for (const { id, value } of last) {
+      const text = docs[0]!.getText(["notes", id, "body"])!.value();
+      const words = typed.get(id) ?? [];
+      expect([...text].filter((ch) => words.includes(ch)).sort(), `typed on seed=${seed}`).toEqual(words);
+      expect([...text].filter((ch) => !words.includes(ch)).join(""), `saved on seed=${seed}`).toBe(value.body);
+    }
+  }
 }, 60_000);

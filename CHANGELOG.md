@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `@text` on a field of a shared list or object: `notes.push({ body @text: "" })`. Several people can write in the same note, even offline, while others move it. Undo, encrypted rooms and saved rooms work as for the other texts.
+- WeaveBoard, Team Board and Live Stickies use it for their notes.
+
+### Changed
+- Adding `@text` to a variable or a field keeps the text that rooms already hold. It started again from the initial value until now.
+
 ## [0.14.0] - 2026-12-20
 
 ### Added

@@ -32,7 +32,7 @@ A `.wv` file describes a complete collaborative app in up to seven kinds of top-
 When the compiler's automatic inference needs an explicit override, annotate a `shared` declaration:
 - `@counter` — force a `PNCounter` (`shared score @counter = 0`).
 - `@lww` — force a `LWWRegister` (`shared score @lww = 0`).
-- `@text` — text that several people can edit at the same time, merged character by character (`shared notes @text = ""`). Without it, the last write of the whole text wins.
+- `@text` — text that several people can edit at the same time, merged character by character (`shared notes @text = ""`). Without it, the last write of the whole text wins. It is the only one that can also be put on a field: `notes.push({ body @text: "" })`.
 - `@unique` *(planned V1)* — observed-remove set semantics without duplicates.
 
 ### Assigning `shared` State
@@ -64,10 +64,20 @@ Call them on the list itself: on a filtered or computed copy, the write would be
 Each item has an identity, `item.$id`, which never changes and can only be read. Use it to remember an item, for example the one being edited: `openId = task.$id`, then `for task in tasks.filter(t -> t.$id == openId) { ... }`.
 
 ### Writing Together with `@text`
-An `input` or a `textarea` bound to a `@text` variable sends each edit, not the whole text. The caret and the selection stay on the same words when others write around them, and a character being composed (accents, Japanese, phone keyboards) is not interrupted.
+```weave
+shared plan @text = ""
+shared notes = []
 
-- `@text` applies to a variable, not yet to a field of a list item. Those still keep the last write as a whole.
-- Adding `@text` to a variable that rooms already use starts again from its initial value: the text saved before is of another kind.
+action add(x, y) {
+  notes.push({ x: x, y: y, body @text: "" })
+}
+```
+
+An `input` or a `textarea` bound to a `@text` variable, or to a `@text` field such as `note.body`, sends each edit, not the whole text. The caret and the selection stay on the same words when others write around them, and a character being composed (accents, Japanese, phone keyboards) is not interrupted.
+
+- **On a field**, write it once, where the field first appears: in an initial item, in an item given to `push` or `insert`, or in the initial value of a shared object (`shared page = { title: "", body @text: "" }`). It then applies to this field in all the items of the list. Anywhere else, it would have no effect and is refused (`E006`).
+- **Moved or deleted items:** moving an item while others write in it loses nothing. Deleting it wins, and `undo()` brings it back with what they wrote meanwhile.
+- **Adding `@text` later** keeps the texts that rooms already hold. Everyone has to open the new version of the app: one that is still open on the former version no longer receives what is written in these texts.
 
 ### Grouping Writes with `batch`
 The writes of a `batch` block reach the other peers as a single update, so nobody sees an intermediate state:
@@ -95,7 +105,7 @@ button("Redo", on click: redo())
 - **One click, one step:** everything that an event handler writes is undone together. So is a whole drag, however long it lasts, and what is typed without a pause of half a second.
 - **Deleted items** come back where they were, with the edits and votes they got meanwhile, unless someone else has deleted them too.
 - **Added items** disappear for everyone, with what others wrote in them. `redo()` brings all of it back.
-- **Keyboard:** an app that uses `undo()` or `redo()` also gets Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y (Cmd on a Mac). While someone types in a field that is not bound to a `@text` variable, the browser handles these keys itself.
+- **Keyboard:** an app that uses `undo()` or `redo()` also gets Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y (Cmd on a Mac). While someone types in a field that is not bound to a `@text`, the browser handles these keys itself.
 - `local` and `presence` state is not concerned. The last 100 steps are kept, until the page is closed.
 - They are instructions: use them alone, in an action or an event handler (`E003` elsewhere). A program can still declare its own `undo` or `redo`, which then replaces the built-in one.
 
@@ -143,7 +153,7 @@ All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `p
 | `E003` | Error | Direct state mutation inside `view` | `view { count += 1 }`, `text(undo())`, `text(sound("end"))` | Mutations are only allowed inside `action`, `on`, or `bind:` |
 | `E004` | Error | Unknown identifier or component, or duplicate declaration | `text(missingVar)`, `buton("Add")` | Symbol not found in current scope. A misspelled component comes with the closest name |
 | `E005` | Error | Non-deterministic call in `computed` | `computed r = random()` | `computed` expressions must be pure (`random`, `now`, `uid` forbidden) |
-| `E006` | Error | Assignment that cannot be synced | `settings.pos.x = 1`, `notes = notes.sort()` | Nested fields, sorted lists, list writes on a filtered copy, or a parameter that is not always an item of one shared list |
+| `E006` | Error | Assignment that cannot be synced | `settings.pos.x = 1`, `notes = notes.sort()` | Nested fields, sorted lists, list writes on a filtered copy, a parameter that is not always an item of one shared list, or a misplaced `@text` |
 | `E007` | Error | Name giving access to JavaScript internals | `"".constructor`, `{ __proto__: x }` | `constructor`, `prototype` and names starting with `__` are reserved |
 | `E008` | Error | Argument or event a component does not support | `text("x", onclick: "...")`, `modal` without `on close:`, `TaskCard()` without its task | Only the arguments and events listed in section 5, or declared by the component, are accepted |
 | `E009` | Error | Style that could leave its app or load something | `style { card { background: url(...) } }`, `body { ... }` | Only components, `.classes`, states, `@media`, `@keyframes` and a list of functions are available |
@@ -197,7 +207,8 @@ ElementArg    = "on" IDENT ("(" IDENT ("," IDENT)* ")")? ":" (StmtBlock | Stmt)
 Expr          = Lambda | OrExpr ;
 Lambda        = IDENT "->" Expr ;
 (* Precedence: ||, &&, == !=, < <= > >=, + -, * /, unary ! -,
-   postfix .prop / .$id / [idx] / (args), literals, [...], { k: v },
+   postfix .prop / .$id / [idx] / (args), literals, [...],
+   { k: v } or { k @text: v },
    and interpolated strings "Hello ${me.name}" *)
 ```
 
@@ -396,6 +407,6 @@ All seven runnable reference files live in `examples/` and are compiled and exec
 - [examples/kanban.wv](../examples/kanban.wv) — Kanban board (shared columns to add, rename and move, tasks dragged from one to another with `batch` and `move`, private search, a `drawer` to edit a task, `avatar`s showing who is viewing it, components, and a style with a dark theme).
 - [examples/groceries.wv](../examples/groceries.wv) — Offline-first grocery checklist (`ORList` items with `PNCounter` `qty` starting at `1`, `checkbox(bind: item.done)`, and `computed remaining`).
 - [examples/doc.wv](../examples/doc.wv) — Notes written together (a `@text` body next to a title kept as a whole).
-- [examples/stickies.wv](../examples/stickies.wv) — Interactive shared whiteboard (`canvas` with `on dblclick(e)`, draggable `card`s via `on drag(e)`, live `textarea(bind: note.text)`, and remote cursors).
+- [examples/stickies.wv](../examples/stickies.wv) — Interactive shared whiteboard (`canvas` with `on dblclick(e)`, draggable `card`s via `on drag(e)`, a `textarea` on each note that several people can write in, and remote cursors).
 - [examples/board.wv](../examples/board.wv) — WeaveBoard, a whiteboard to think together (`viewport` with a `local` camera, shapes and arrows kept in one `ORList` whose order is the depth, notes, remote cursors). It grows with M5.
 - [examples/startag.wv](../examples/startag.wv) — Multiplayer game (`on tick`, `keys`, `stage` and `sprite`, `me.isHost`, sounds, positions in `presence`, points in a `PNCounter`, rules kept as shared data and changed while playing, and an animated style without any image).

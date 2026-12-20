@@ -17,7 +17,7 @@ computed shown = tasks.filter(t -> t.name.contains(search) && (priority == "All"
 
 action addTask() {
   if draft.trim() != "" {
-    tasks.push({ name: draft.trim(), notes: "", column: columns[0].$id, priority: "Normal", points: 1, votes: 0 })
+    tasks.push({ name: draft.trim(), notes @text: "", column: columns[0].$id, priority: "Normal", points: 1, votes: 0 })
     draft = ""
   }
 }

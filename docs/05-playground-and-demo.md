@@ -69,4 +69,4 @@ Never add `allow-same-origin` to the frame: it would cancel this isolation. The 
    - Show the inline Rust/Elm-style diagnostics blocking compilation before execution (`E001` read-only `peers`, `E002` mixed `=` and `+=` on `score`, `W002` mutating `shared` in `on move`).
 
 5. **2:30 — Live Bonus (30 s)**
-   - Switch to *Stickies* (double-click canvas + drag sticky notes across clients) *Shared Notes* (write in the same text from both sides), or *Team Board* (drag a task to another column while someone votes on it), or click **Try in real tabs ↗** to sync across two real browser windows with zero server.
+   - Switch to *Stickies* (double-click the canvas, drag the notes, write in the same one from both sides), *Shared Notes* (write in the same text from both sides), or *Team Board* (drag a task to another column while someone votes on it), or click **Try in real tabs ↗** to sync across two real browser windows with zero server.

@@ -100,7 +100,7 @@ computed shown = tasks.filter(t -> t.name.contains(search) && (priority == "All"
 
 action addTask() {
   if draft.trim() != "" {
-    tasks.push({ name: draft.trim(), notes: "", column: columns[0].$id, priority: "Normal", points: 1, votes: 0 })
+    tasks.push({ name: draft.trim(), notes @text: "", column: columns[0].$id, priority: "Normal", points: 1, votes: 0 })
     draft = ""
   }
 }
@@ -309,7 +309,7 @@ presence cursor = { x: 0, y: 0 }
 local selection = null
 
 action createSticky(e) {
-  stickies.push({ x: e.x, y: e.y, text: "New note", color: me.color })
+  stickies.push({ x: e.x, y: e.y, text @text: "New note", color: me.color })
 }
 
 view {
@@ -344,7 +344,7 @@ view {
 
 // The order of the list is the order of the layers: the last one is in front
 shared shapes = [
-  { kind: "rect", x: -165, y: -130, w: 130, h: 76, color: "#ffd97a", text: "Someone has an idea", from: "", to: "" },
+  { kind: "rect", x: -165, y: -130, w: 130, h: 76, color: "#ffd97a", text @text: "Someone has an idea", from: "", to: "" },
   { kind: "ellipse", x: 25, y: -140, w: 145, h: 96, color: "#a9d8ff", text: "Everyone draws it", from: "", to: "" },
   { kind: "rect", x: 32, y: 20, w: 130, h: 70, color: "#b9e8b0", text: "Even offline", from: "", to: "" },
   { kind: "arrow", x: -30, y: -92, w: 50, h: 0, color: "#8b86a3", text: "", from: shapes[0].$id, to: shapes[1].$id },

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { UndoManager, VirtualNetwork, WeaveDoc, type CRDTFieldSchema } from "../src/index.js";
+import { UndoManager, VirtualNetwork, WeaveDoc, type CRDTFieldSchema, type FieldPath } from "../src/index.js";
 
 /** Deterministic PRNG (Mulberry32) so any fuzz failure is 100% reproducible from its seed. */
 function mulberry32(seed: number): () => number {
@@ -23,18 +23,19 @@ const schema: Record<string, CRDTFieldSchema> = {
   },
   notes: {
     kind: "or-list",
-    item: { kind: "crdt-map", fields: { text: { kind: "lww", initial: "" }, votes: { kind: "pn-counter", initial: 0 } } }
+    item: { kind: "crdt-map", fields: { text: { kind: "lww", initial: "" }, votes: { kind: "pn-counter", initial: 0 }, memo: { kind: "rga-text", initial: "" } } }
   }
 };
 /** With items that nobody added. */
-const filled = { ...schema, notes: { ...schema.notes!, initial: [{ text: "first", votes: 1 }, { text: "second" }] } };
+const filled = { ...schema, notes: { ...schema.notes!, initial: [{ text: "first", votes: 1, memo: "Remember" }, { text: "second" }] } };
 
 /** Makes one random write. */
 function write(doc: WeaveDoc, step: number, pick: (n: number) => number): void {
   const items = doc.getList("notes").items();
   const id = items.length > 0 ? items[pick(items.length)]!.id : "";
   const value = `${doc.nodeId}-${step}`;
-  switch (pick(id ? 12 : 7)) {
+  const memo: FieldPath = ["notes", id, "memo"];
+  switch (pick(id ? 14 : 7)) {
     case 0:
       return void doc.set("title", value);
     case 1:
@@ -47,7 +48,7 @@ function write(doc: WeaveDoc, step: number, pick: (n: number) => number): void {
       return void doc.textReplace("body", doc.getText("body").value().replace(/[a-m]/, step % 2 ? "" : "#"));
     case 5:
     case 6:
-      return void doc.listInsert("notes", pick(items.length + 1), { text: value, votes: pick(3) });
+      return void doc.listInsert("notes", pick(items.length + 1), { text: value, votes: pick(3), memo: pick(2) ? `memo ${step}` : "" });
     case 7:
       return void doc.listSetItemField("notes", id, "text", value);
     case 8:
@@ -56,6 +57,10 @@ function write(doc: WeaveDoc, step: number, pick: (n: number) => number): void {
       return void doc.listMove("notes", id, pick(items.length));
     case 10:
       return void doc.listRemove("notes", id);
+    case 11:
+      return void doc.textSplice(memo, pick(doc.getText(memo)!.ids().length + 1), pick(4), pick(2) ? `<${step}>` : "");
+    case 12:
+      return void doc.listSetItemField("notes", id, "memo", doc.getText(memo)!.value().replace(/[a-m]/, step % 2 ? "" : "#"));
     default:
       doc.batch(() => {
         write(doc, step, pick);
@@ -106,6 +111,7 @@ it("a peer undoing everything leaves exactly what the others did (500 scenarios)
     const history = new UndoManager(alice, { mergeMs: 0, limit: Infinity });
     let score = 0;
     const votes = new Map<string, number>();
+    const memos = new Map<string, string>();
     const removed = new Set<string>();
 
     for (let step = 0; step < 40; step++) {
@@ -121,6 +127,11 @@ it("a peer undoing everything leaves exactly what the others did (500 scenarios)
         doc.add("score", 1);
       } else if (pick(3) === 0 || !id) {
         votes.set(doc.listPush("notes", { text: "theirs", votes: 0 }), 0);
+      } else if (pick(3) === 0) {
+        // Alone to write there: the order of concurrent passages is not what is checked
+        const letter = doc.nodeId[0]!;
+        if (votes.has(id)) memos.set(id, (memos.get(id) ?? "") + letter);
+        doc.textSplice(["notes", id, "memo"], Infinity, 0, letter);
       } else if (pick(4) === 0) {
         removed.add(id);
         doc.listRemove("notes", id);
@@ -141,7 +152,12 @@ it("a peer undoing everything leaves exactly what the others did (500 scenarios)
     sync();
 
     for (const doc of docs) expect(doc.state(), `divergence on seed=${seed}, ${doc.nodeId}`).toEqual(alice.state());
-    const left = new Map(alice.getList<{ votes: number }>("notes").items().map(({ id, value }) => [id, value.votes]));
+    const left = new Map(alice.getList<{ votes: number; memo: string }>("notes").items().map(({ id, value }) => [id, value.votes]));
+    const sorted = (text: string): string => [...text].sort().join("");
+    for (const [id, text] of memos) {
+      if (removed.has(id)) continue;
+      expect(sorted(alice.getText(["notes", id, "memo"])!.value()), `memo of ${id} on seed=${seed}`).toBe(sorted(text));
+    }
     expect(alice.value().score, `score on seed=${seed}`).toBe(score);
     expect(alice.value().settings, `settings on seed=${seed}`).toEqual({ theme: "light", size: 1 });
     expect(alice.value().body, `text on seed=${seed}`).toBe("Once upon");

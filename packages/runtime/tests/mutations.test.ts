@@ -350,6 +350,32 @@ view { textarea(bind: body) button("x", on click: { append("a"); replace("b") })
     for (const peer of [alice, bob]) expect(peer.app.getShared("body")).toBe("ONE two three");
   });
 
+  it("merge in the fields of an item and of an object too, whoever moves the item", () => {
+    const { alice, bob } = runPeers(`
+shared notes = []
+shared page = { body @text: "Plan" }
+action add(t) { notes.push({ x: 0, body @text: t }) }
+action edit(note, t) { note.body = t }
+action append(note, t) { note.body += t; page.body += t }
+action move(note) { note.x += 10 }
+view {
+  text(page.body)
+  for n in notes { textarea(bind: n.body) button("x", on click: { edit(n, "a"); append(n, "b"); move(n) }) }
+  button("Add", on click: add("a"))
+}`);
+    const item = (peer: typeof alice) => peer.app.getSharedList("notes")[0]!;
+    alice.actions.add!("one two");
+    alice.setOnline(false);
+    alice.actions.append!(item(alice), " three");
+    bob.actions.edit!(item(bob), "ONE two");
+    bob.actions.move!(item(bob));
+    alice.setOnline(true);
+    for (const peer of [alice, bob]) {
+      expect(item(peer)).toMatchObject({ x: 10, body: "ONE two three" });
+      expect(peer.app.getShared("page")).toEqual({ body: "Plan three" });
+    }
+  });
+
   it("refresh the view once per edit, after the caller knows the new characters", () => {
     const { alice, bob } = runPeers(source);
     const events: string[] = [];

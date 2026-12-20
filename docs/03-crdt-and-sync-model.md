@@ -96,6 +96,9 @@ Each character has an identity `[seq, site]` and remembers the one it was typed 
 - **Sites:** `site` is the peer and the start time of its session. A peer reopened without its data therefore never creates an identity twice.
 - **Edits by identity:** a field sends the identities of what it removes and of the character it types after, so an edit stays right even if the text has changed since the field was refreshed.
 - **Same place:** two words typed at the same time at the same place are both kept whole, one after the other.
+- **Anywhere in the document:** a text can be a variable, a field of a shared object, or a field of a list item (`["notes", itemId, "body"]`). Its edits travel without the rest of the item, and merge whatever happens to the item meanwhile: a move, a deletion, or the undo of this deletion.
+- **Initial text:** it has no author, `[1, ""]` for its first character, so that it is the same on every peer. The text given to a new item is in the same case.
+- **Compatibility:** a field saved as a register, before it was declared with `@text`, becomes a text when it is read (`RGAText.inherit`). Its characters get the time of the last write as `site`, so several peers that convert the same value create them once. If they had different values, the latest one replaces the others, as the register would have done. What has been typed since is kept. Peers still running the former program ignore the text, and keep showing what they had.
 - **Limits:** marks of deleted characters are never removed, and two people correcting the same word at the same time get both corrections.
 
 ## 4. Wire Protocol (`WeaveDoc` — 1-RTT Bidirectional Anti-Entropy)

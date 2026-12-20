@@ -1,4 +1,4 @@
-import { diffText } from "@weave/crdt";
+import { diffText, type FieldPath } from "@weave/crdt";
 import type { WeaveAppInstance } from "./types.js";
 
 /**
@@ -35,39 +35,45 @@ export function bindUndoKeys(app: WeaveAppInstance): void {
   app.onDispose(() => document.removeEventListener("keydown", onKey));
 }
 
-/** Binds an `input` or a `textarea` to a `shared` variable declared with `@text`. */
-export function bindSharedText(app: WeaveAppInstance, el: HTMLElement, name: string): void {
+/** Binds an `input` or a `textarea` to the text declared with `@text` that is at `getPath()`. */
+export function bindSharedText(app: WeaveAppInstance, el: HTMLElement, getPath: () => FieldPath): void {
   const field = el as HTMLInputElement | HTMLTextAreaElement;
   // What the field shows. It may be late on the text while a character is being composed.
   let shown = "";
   let ids: readonly string[] = [];
+  /** Text being edited: what is typed goes there, even if the program is about to show another one. */
+  let path: FieldPath | undefined;
   let composing = false;
   sharedFields.add(field);
 
   const sendInput = (): void => {
     const { index, removed, inserted } = diffText(shown, field.value, field.selectionEnd ?? undefined);
-    if (removed === 0 && inserted === "") return;
+    if (!path || (removed === 0 && inserted === "")) return;
     const after = index > 0 ? ids[index - 1]! : null;
     const gone = ids.slice(index, index + removed);
     // Known before the edit, as it refreshes the view
     const [head, tail] = [ids.slice(0, index), ids.slice(index + removed)];
     shown = field.value;
-    app.editText(name, after, gone, inserted, (added) => {
+    app.editText(path, after, gone, inserted, (added) => {
       ids = [...head, ...added, ...tail];
     });
   };
 
   const show = (): void => {
+    const nextPath = getPath();
+    const isAnother = path?.join() !== nextPath.join();
     // Changing the field now would break what is being composed (accents, Japanese, phone keyboards)
-    if (composing) return;
-    const text = app.doc.getText(name);
+    if (composing && !isAnother) return;
+    path = nextPath;
+    const text = app.doc.getText(path);
+    if (!text) return;
     const next = text.value();
     const nextIds = text.ids();
     if (field.value !== next) {
       const { selectionStart, selectionEnd, selectionDirection, scrollTop } = field;
       const isFocused = document.activeElement === field;
       field.value = next;
-      if (isFocused && selectionStart !== null && selectionEnd !== null) {
+      if (isFocused && !isAnother && selectionStart !== null && selectionEnd !== null) {
         field.setSelectionRange(
           moveCaret(selectionStart, ids, nextIds),
           moveCaret(selectionEnd, ids, nextIds),

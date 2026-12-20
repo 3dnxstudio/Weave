@@ -72,7 +72,7 @@ describe("@weave/compiler — Reference examples", () => {
         fields: {
           x: { kind: "lww", initial: "" },
           y: { kind: "lww", initial: "" },
-          text: { kind: "lww", initial: "New note" },
+          text: { kind: "rga-text", initial: "" },
           color: { kind: "lww", initial: "" }
         }
       }
@@ -416,12 +416,60 @@ view {
     const result = source(`"Hello"`);
     expect(result.diagnostics).toEqual([]);
     expect(result.schema.shared.body).toEqual({ kind: "rga-text", initial: "Hello" });
-    expect(result.code).toMatch(/rt\.bindSharedText\(app, textarea_\d+, "body"\);/);
+    expect(result.code).toMatch(/rt\.bindSharedText\(app, textarea_\d+, \(\) => \["body"\]\);/);
     expect(source(`"a"`, `input(bind: body)`).code).toContain("rt.bindSharedText(");
     expect(source(`"a"`, `select(bind: body, options: ["a", "b"])`).code).toContain("rt.bindValue(");
     for (const init of ["0", "[]", "{ a: 1 }"]) {
       expect(source(init).diagnostics.map((d) => d.code), init).toContain("E006");
     }
+  });
+
+  it("compiles @text on a field of a shared list or object, said once", () => {
+    const result = compile(`
+shared notes = [{ body: "Welcome", x: 0 }]
+shared page = { title: "", body @text: "Plan" }
+action add(text) { notes.push({ body @text: text, x: 1 }) }
+action sign(note) { note.body += "!"; page.body = "" }
+component Note(note) { textarea(bind: note.body) input(bind: note.x) }
+view {
+  input(bind: page.body)
+  input(bind: page.title)
+  textarea(bind: notes[0].body)
+  for note in notes.filter(n -> n.body != "") { Note(note) button("Sign", on click: sign(note)) }
+  button("Add", on click: add("x"))
+}`);
+    expect(result.diagnostics).toEqual([]);
+    expect(result.schema.shared).toEqual({
+      notes: {
+        kind: "or-list",
+        item: { kind: "crdt-map", fields: { body: { kind: "rga-text", initial: "" }, x: { kind: "lww", initial: 0 } } },
+        initial: [{ body: "Welcome", x: 0 }]
+      },
+      page: { kind: "crdt-map", fields: { title: { kind: "lww", initial: "" }, body: { kind: "rga-text", initial: "Plan" } } }
+    });
+    const bound = Array.from(result.code.matchAll(/rt\.bindSharedText\(app, \w+, \(\) => (.+)\);/g), ([, path]) => path);
+    expect(bound.sort()).toEqual([
+      `["notes", $note().$id, "body"]`,
+      `["notes", app.getSharedList("notes")[rt.key(0)].$id, "body"]`,
+      `["page", "body"]`
+    ]);
+    expect(result.code.match(/rt\.bindValue\(/g)).toHaveLength(2);
+  });
+
+  it("refuses @text where it would have no effect, or on something else than a text", () => {
+    const errors = (declaration: string, view = ""): string[] =>
+      compile(`${declaration}\nshared notes = []\nview { ${view} for n in notes { text(n.body) } }`)
+        .diagnostics.filter(({ severity }) => severity === "error")
+        .map(({ code, message }) => `${code} ${message}`);
+    expect(errors(`local draft = { body @text: "" }`)).toEqual([expect.stringMatching(/^E006 '@text' has no effect on 'body'/)]);
+    const elsewhere = [`notes.push({ meta: { body @text: "" } })`, `draft = { body @text: "" }`];
+    for (const write of elsewhere) expect(errors("local draft = null", `button("x", on click: ${write})`), write).toHaveLength(1);
+    for (const value of ["0", "null", "[]", "{ a: 1 }", "-1"]) {
+      const push = `button("x", on click: notes.push({ body @text: ${value} }))`;
+      expect(errors("", push), value).toEqual([expect.stringMatching(/^E006 '@text' is for text, but 'notes\[\]\.body'/)]);
+      expect(errors(`shared page = { body @text: ${value} }`), value).toEqual([expect.stringMatching(/^E006 '@text' is for text, but 'page\.body'/)]);
+    }
+    expect(errors(`shared page = { n @counter: 0 }`)).toEqual([expect.stringMatching(/^E000 '@counter' cannot be put on a field/)]);
   });
 
   it("E004: detects writes to undeclared fields of a shared object", () => {

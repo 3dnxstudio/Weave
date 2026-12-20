@@ -1,4 +1,4 @@
-import { UndoManager, WeaveDoc, type ListReplaceEntry } from "@weave/crdt";
+import { UndoManager, WeaveDoc, type ListReplaceEntry, type TextPath } from "@weave/crdt";
 import { keysFrom } from "./game.js";
 import { PresenceManager } from "./presence.js";
 import type {
@@ -233,9 +233,6 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
         case "pn-counter":
           doc.setCounter(key, Number(value));
           return;
-        case "rga-text":
-          doc.textReplace(key, String(value ?? ""));
-          return;
         case "crdt-map":
           if (!value || typeof value !== "object" || Array.isArray(value)) {
             throw new Error(`Shared object '${key}' can only be assigned another object.`);
@@ -255,14 +252,14 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
       doc.add(key, amount);
     },
     editText(
-      key: string,
+      at: TextPath,
       after: string | null,
       remove: readonly string[],
       insert: string,
       onEdited?: (added: string[]) => void
     ): void {
       app.batch(() => {
-        const added = doc.textEdit(key, after, remove, insert);
+        const added = doc.textEdit(at, after, remove, insert);
         onEdited?.(added);
       });
     },

@@ -15,7 +15,7 @@ In **Weave (`.wv`)**, every state declaration explicitly chooses one of three pl
 1. **`local`** — Private to the current tab (draft text, search filter, UI toggles). Never leaves the device.
 2. **`shared`** — **Replicated, conflict-free CRDT state** shared across every peer in the room, including across offline partitions. The compiler inspects every write site to infer the right CRDT automatically:
    - Direct assignment (`=`) → **LWW-Register** (Last-Write-Wins ordered by Hybrid Logical Clock).
-   - Text declared with `@text` → **RGA text** (several people write in it, merged letter by letter).
+   - Text declared with `@text`, a variable or a field of each item → **RGA text** (several people write in it, merged letter by letter).
    - Additive increments (`+=`, `-=`) → **PN-Counter** (two offline `+1` votes merge to `+2`, never overwritten to `+1`).
    - Lists (`push`, `insert`, `move`, `remove`) → **OR-List** (Remove-Wins tombstones + deterministic base-62 fractional order keys).
    - Objects (`{ ... }`) → **CRDT-Map** (field-by-field merge, never clobbering sibling properties).
@@ -39,4 +39,4 @@ In **Weave (`.wv`)**, every state declaration explicitly chooses one of three pl
 | **Since then** | Movable lists and `batch` (`v0.3.0`), drag and drop, modals and drawers (`v0.4.0`) | **Done** |
 | **M4** | Collaborative `@text` (`v0.5.0`), encrypted rooms (`v0.6.0`), direct connections between browsers (`v0.7.0`), VS Code extension (`v0.8.0`), undo/redo, live reload and QR code in `weave dev` (`v0.9.0`) | **Done** |
 | **Since then** | Reusable components, styles and themes (`v0.10.0`), games (`v0.11.0`) | **Done** |
-| **M5** | WeaveBoard: infinite board and shapes (`v0.12.0`), handles and lasso (`v0.13.0`), keyboard shortcuts, then `@text` in list items, several files | **In progress** |
+| **M5** | WeaveBoard: infinite board and shapes (`v0.12.0`), handles and lasso (`v0.13.0`), keyboard shortcuts (`v0.14.0`), texts written together in each note, then several files | **In progress** |

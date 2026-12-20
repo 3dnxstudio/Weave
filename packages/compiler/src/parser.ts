@@ -680,9 +680,18 @@ export function parse(tokens: Token[]): ParseResult {
       if (!check("RBRACE") && !isAtEnd()) {
         do {
           const keyTok = expectIdentOrKeywordName("an object property name");
+          const annotation = match("AT") && expectIdentOrKeywordName("'text'");
+          if (annotation && annotation.value !== "text") {
+            errorAt(annotation.span, `'@${annotation.value}' cannot be put on a field.`, "Only '@text' can.");
+          }
           expect("COLON", "':'");
           const val = parseExpr();
-          properties.push({ key: keyTok.value, value: val, span: mergeSpan(keyTok.span, val.span) });
+          properties.push({
+            key: keyTok.value,
+            ...(annotation?.value === "text" && { isSharedText: true }),
+            value: val,
+            span: mergeSpan(keyTok.span, val.span)
+          });
         } while (match("COMMA"));
       }
       const close = expect("RBRACE", "'}'");
