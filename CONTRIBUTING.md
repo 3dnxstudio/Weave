@@ -71,6 +71,17 @@ Merging into `main` runs the tests. It publishes only when the version in `packa
 
 To redeploy the Playground without a new version, run the **CI** workflow by hand on `main`.
 
+### npm Packages
+
+`crdt`, `compiler`, `runtime`, `relay` and `cli` are ready to be published, but are not yet: their final name is not chosen, and `@weave/...` can only be used by the owner of this scope on npm. To try them as a user would:
+
+```bash
+npm run build
+npm pack -w @weave/crdt -w @weave/compiler -w @weave/runtime -w @weave/relay -w @weave/cli --pack-destination /some/folder
+```
+
+Then install the five files together in another project. They only contain `dist/`, `README.md` and `LICENSE`, which a test checks.
+
 ## Coding Conventions
 
 - Strict TypeScript (`"strict": true`, `"noUncheckedIndexedAccess": true`).

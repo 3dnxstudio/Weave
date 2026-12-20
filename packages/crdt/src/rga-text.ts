@@ -17,6 +17,8 @@ export interface TextEdit {
   delta: RGATextState;
   /** Identities of the inserted characters. */
   ids: string[];
+  /** Characters deleted by the edit. Their values are not kept anywhere else. */
+  removed: { ids: string[]; text: string };
 }
 
 /**
@@ -77,9 +79,12 @@ export class RGAText implements CRDTNode<string, RGATextState> {
    */
   edit(after: string | null, remove: readonly string[], insert: string, site: string): TextEdit | null {
     const runs: RGARun[] = [];
+    const removed: TextEdit["removed"] = { ids: [], text: "" };
     for (const id of remove) {
       const char = this.chars.get(id);
       if (!char || char.deleted) continue;
+      removed.ids.push(id);
+      removed.text += char.value;
       char.deleted = true;
       char.value = "";
       const run = runs[runs.length - 1];
@@ -90,16 +95,46 @@ export class RGAText implements CRDTNode<string, RGATextState> {
 
     const ids: string[] = [];
     if (insert) {
-      const left = after === null ? null : this.chars.get(after);
-      if (left === undefined) throw new Error("Cannot type after an unknown character.");
-      const run: RGARun = { seq: this.lastSeq + 1, site, left: left && [left.seq, left.site], text: insert };
-      this.integrate(run, []);
-      runs.push(run);
-      for (let i = 0; i < insert.length; i++) ids.push(keyOf(run.seq + i, site));
+      runs.push(this.type(after === null ? null : this.known(after), insert, site, ids));
     }
     if (runs.length === 0) return null;
     this.cache = null;
-    return { delta: { kind: "rga-text", runs }, ids };
+    return { delta: { kind: "rga-text", runs }, ids, removed };
+  }
+
+  /**
+   * Types deleted characters again, each one where it was, even if others have typed between them since.
+   * `text` gives their values. The new characters are in the same order as the ones they replace.
+   */
+  retype(deleted: readonly string[], text: string, site: string): TextEdit | null {
+    const runs: RGARun[] = [];
+    const ids: string[] = [];
+    for (let start = 0, end = 0; start < deleted.length; start = end) {
+      let last = this.known(deleted[end++]!);
+      // Neighbors go together. What separates the others may come back too, even if it is deleted for now
+      while (end < deleted.length && last.next === this.known(deleted[end]!)) {
+        last = last.next;
+        end++;
+      }
+      runs.push(this.type(last, text.slice(start, end), site, ids));
+    }
+    if (runs.length === 0) return null;
+    this.cache = null;
+    return { delta: { kind: "rga-text", runs }, ids, removed: { ids: [], text: "" } };
+  }
+
+  private known(id: string): Char {
+    const char = this.chars.get(id);
+    if (!char) throw new Error("Cannot type after an unknown character.");
+    return char;
+  }
+
+  /** Adds new characters after `left`, and their identities to `ids`. */
+  private type(left: Char | null, text: string, site: string, ids: string[]): RGARun {
+    const run: RGARun = { seq: this.lastSeq + 1, site, left: left && [left.seq, left.site], text };
+    this.integrate(run, []);
+    for (let i = 0; i < text.length; i++) ids.push(keyOf(run.seq + i, site));
+    return run;
   }
 
   /** Same as `edit`, with a position in the visible text. */

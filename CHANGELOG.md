@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-20
+
+### Added
+- `undo()` and `redo()` in `.wv` programs, with Ctrl+Z and Ctrl+Y. They only take back what was done in this tab: the votes, edits and texts of others are kept. A deleted item comes back with what others did to it meanwhile.
+- `@weave/crdt`: `UndoManager`, `ORList.restore()`, and `compactTombstones(olderThanMs)` to forget the items deleted long ago from long-lived rooms.
+- The Team Board and Shared Notes examples have Undo and Redo buttons.
+- `weave dev` reloads the open pages when the file is saved, on every device. What the app has stored is kept, and the page of a program that does not compile recovers by itself.
+- `weave dev` prints a QR code to open the app on a phone, and proposes the Wi-Fi address before those of virtual machines.
+- The packages are ready for npm, with a README, a license, and only their built files. They are not published.
+
+### Changed
+- Deleting a list item is no longer final in the sync format: `restored` tells that the deletion was undone. Peers still running v0.8.0 or earlier keep such an item hidden.
+
 ## [0.8.0] - 2026-12-20
 
 ### Added
@@ -134,7 +147,8 @@ First public baseline completing milestones **M0 (CRDT Core)**, **M1 (Compiler &
 - **`@weave/playground` (M2):** Live split-screen browser Playground with sub-2 ms in-browser compilation, 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, 3-tab inspector (Deltas, Inferred CRDT Schema, Generated JS), standalone multi-tab mode (`BroadcastChannel`), and 4 interactive templates.
 - **Examples & Documentation:** Runnable reference apps (`examples/ideas.wv`, `examples/groceries.wv`, `examples/stickies.wv`), full English specification & architecture docs (`docs/00-overview.md`–`docs/06-roadmap-and-scope.md`), two-developer M3 execution plan (`docs/07-dev-plan-m3.md`), CI workflow, and automated GitHub Pages deployment.
 
-[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/3dnxstudio/Weave/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/3dnxstudio/Weave/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/3dnxstudio/Weave/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/3dnxstudio/Weave/compare/v0.5.0...v0.6.0

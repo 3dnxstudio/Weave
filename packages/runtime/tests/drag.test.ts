@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { onEvent } from "../src/index.js";
+import { onEvent, type WeaveAppInstance } from "../src/index.js";
 
 it("'on drag' reports the position of the element inside its canvas, not inside the window", () => {
   const listeners = new Map<string, (raw: unknown) => void>();
@@ -10,8 +10,9 @@ it("'on drag' reports the position of the element inside its canvas, not inside 
     parentElement: { getBoundingClientRect: () => ({ left: 0, top: 0 }) },
     offsetParent: { getBoundingClientRect: () => ({ left: 100, top: 200 }), clientLeft: 1, clientTop: 1 }
   } as unknown as HTMLElement;
+  const app = { asOneStep: (fn: () => void) => fn() } as WeaveAppInstance;
   const positions: Array<{ x: number; y: number }> = [];
-  onEvent(el, "drag", (position) => positions.push(position));
+  onEvent(app, el, "drag", (position) => positions.push(position));
 
   const pointer = (name: string, clientX: number, clientY: number) =>
     listeners.get(name)!({ clientX, clientY, pointerId: 1, target: null });

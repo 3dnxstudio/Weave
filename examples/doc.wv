@@ -9,6 +9,8 @@ shared body @text = "Friday: night train, meet on platform 4.\nSaturday: Alfama,
 view {
   header {
     input(bind: title)
+    button("↶", title: "Undo", on click: undo())
+    button("↷", title: "Redo", on click: redo())
     for p in peers { avatar(p.name, color: p.color) }
     status_bar()
   }

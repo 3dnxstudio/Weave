@@ -281,10 +281,12 @@ function claimsClick(el: HTMLElement, raw: Event): boolean {
  * `event.view` and `event.target` would give `.wv` code access to the whole page.
  */
 export function onEvent(
+  app: WeaveAppInstance,
   el: HTMLElement,
   event: string,
-  handler: (payload: { x: number; y: number }) => void
+  run: (payload: { x: number; y: number }) => void
 ): void {
+  const handler = (payload: { x: number; y: number }): void => app.asOneStep(() => run(payload));
   if (event === "enter") {
     el.addEventListener("keydown", (raw) => {
       if ((raw as KeyboardEvent).key === "Enter") {

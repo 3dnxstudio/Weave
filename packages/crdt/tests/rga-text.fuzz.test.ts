@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { VirtualNetwork, WeaveDoc } from "../src/index.js";
+import { UndoManager, VirtualNetwork, WeaveDoc } from "../src/index.js";
 
 /** Deterministic PRNG (Mulberry32) so any fuzz failure is 100% reproducible from its seed. */
 function mulberry32(seed: number): () => number {
@@ -29,6 +29,7 @@ it("collaborative texts converge across 1,000 chaotic scenarios (disconnects, re
         now: () => (now += pick(5))
       });
     });
+    const histories = new Map(docs.map((doc) => [doc, new UndoManager(doc, { mergeMs: 0 })]));
     /** Everything typed, to check that nothing is lost unless somebody deleted it. */
     const typed: string[] = [];
     let erasing = false;
@@ -53,6 +54,11 @@ it("collaborative texts converge across 1,000 chaotic scenarios (disconnects, re
           doc.textSplice("body", 0, 2, "");
           doc.textSplice("body", pick(3), 0, "@");
         });
+      } else if (roll < 0.8 && seed % 2 === 0) {
+        while (pick(3) > 0) {
+          if (pick(3) > 0) histories.get(doc)!.undo();
+          else histories.get(doc)!.redo();
+        }
       } else {
         const online = !net.isOnline(doc.nodeId);
         net.setOnline(doc.nodeId, online);

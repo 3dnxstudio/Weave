@@ -367,3 +367,66 @@ view { textarea(bind: body) button("x", on click: { append("a"); replace("b") })
     expect(rt.moveCaret(1, before, ["b", "c"])).toBe(0);
   });
 });
+
+describe("undo() and redo()", () => {
+  const source = `
+shared likes = 0
+shared last = ""
+shared notes = []
+action like() { likes += 1; last = me.name }
+action add(text) { notes.push({ text: text }) }
+action clear() { notes = [] }
+action back() { undo() }
+action forward() { redo() }
+view { text("\${likes} \${last}") for n in notes { text(n.text) } }
+`;
+
+  it("only take back what was done on this side", () => {
+    const { alice, bob } = runPeers(source);
+    alice.actions.add!("a");
+    bob.actions.add!("b");
+    alice.actions.clear!();
+    bob.actions.add!("c");
+    const seen = (): string[] => {
+      const texts = ({ app }: Peer) => app.getSharedList("notes").map(({ text }) => text as string);
+      expect(texts(bob)).toEqual(texts(alice));
+      return texts(alice).sort(); // "c" was added while the list was empty: its place is not what matters here
+    };
+    expect(seen()).toEqual(["c"]);
+    alice.actions.back!();
+    expect(seen()).toEqual(["a", "b", "c"]);
+    alice.actions.back!();
+    expect(seen()).toEqual(["b", "c"]);
+    alice.actions.forward!();
+    alice.actions.forward!();
+    expect(seen()).toEqual(["c"]);
+  });
+
+  it("take back at once everything that a click has written", () => {
+    const { alice } = runPeers(source);
+    const listeners: Array<(raw: unknown) => void> = [];
+    const button = {
+      addEventListener: (_: string, fn: (raw: unknown) => void) => listeners.push(fn),
+      getBoundingClientRect: () => ({ left: 0, top: 0 })
+    } as unknown as HTMLElement;
+    rt.onEvent(alice.app, button, "click", () => alice.actions.like!());
+    for (let i = 0; i < 2; i++) listeners[0]!({ target: null });
+    const seen = () => [alice.app.getShared("likes"), alice.app.getShared("last")];
+    expect(seen()).toEqual([2, "alice"]);
+    expect(alice.app.undo()).toBe(true);
+    expect(seen()).toEqual([1, "alice"]);
+    expect(alice.app.undo()).toBe(true);
+    expect(seen()).toEqual([0, ""]);
+    expect(alice.app.undo()).toBe(false);
+  });
+
+  it("refresh the view once", () => {
+    const { alice } = runPeers(source);
+    for (const text of ["a", "b"]) alice.actions.add!(text);
+    alice.actions.clear!();
+    let refreshed = -1; // an effect also runs when it is created
+    alice.app.effect(() => refreshed++);
+    alice.app.undo();
+    expect(refreshed).toBe(1);
+  });
+});

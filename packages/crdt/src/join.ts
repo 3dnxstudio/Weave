@@ -1,5 +1,5 @@
 import { compareHLC, maxHLC, ZERO_HLC } from "./hlc.js";
-import type { CRDTState, NodeId, ORListEntryState } from "./types.js";
+import type { CRDTState, HLC, NodeId, ORListEntryState } from "./types.js";
 
 /**
  * Combines two states or deltas of the same field: merging the result into a replica gives the same
@@ -33,15 +33,23 @@ export function isLaterPosition(
   return compareHLC(candidate.orderClock ?? ZERO_HLC, current.orderClock ?? ZERO_HLC) > 0;
 }
 
+/** A deletion wins over anything concurrent, except an undo of this very deletion. */
+export function isDeleted({ deletedAt, restored }: { deletedAt: HLC | null; restored?: HLC }): boolean {
+  return deletedAt !== null && (!restored || compareHLC(deletedAt, restored) > 0);
+}
+
 function joinEntries(a: ORListEntryState, b: ORListEntryState): ORListEntryState {
   const { orderKey, orderClock } = isLaterPosition(b, a) ? b : a;
+  const deletedAt = a.deletedAt && b.deletedAt ? maxHLC(a.deletedAt, b.deletedAt) : (a.deletedAt ?? b.deletedAt);
+  const restored = a.restored && b.restored ? maxHLC(a.restored, b.restored) : (a.restored ?? b.restored);
   return {
     id: a.id,
     orderKey,
     ...(orderClock && { orderClock }),
     item: joinStates(a.item, b.item),
-    deleted: a.deleted || b.deleted,
-    deletedAt: a.deletedAt && b.deletedAt ? maxHLC(a.deletedAt, b.deletedAt) : (a.deletedAt ?? b.deletedAt)
+    deleted: isDeleted({ deletedAt, restored }),
+    deletedAt,
+    ...(restored && { restored })
   };
 }
 

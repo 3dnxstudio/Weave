@@ -304,6 +304,45 @@ view { button("\${batch}", on click: move(batch + 1)) }
     });
   });
 
+  describe("undo and redo", () => {
+    const view = (code: string) => `
+shared likes = 0
+view { button("Like", on click: likes += 1) text(likes) ${code} }
+`;
+
+    it("are instructions, with or without parentheses, and also give the keyboard shortcuts", () => {
+      const { code, diagnostics } = compile(`
+shared likes = 0
+action back() { if likes > 0 { undo() } }
+view { button("Like", on click: likes += 1) button("Undo", on click: back) button("Redo", on click: { redo }) }
+`);
+      expect(diagnostics).toEqual([]);
+      expect(code).toContain("app.undo();");
+      expect(code).toContain("app.redo();");
+      expect(code).toContain("rt.bindUndoKeys(app);");
+      expect(compile(view("")).code).not.toContain("bindUndoKeys");
+    });
+
+    it("E003: are refused wherever they would not be a user action", () => {
+      const codes = (source: string) => compile(source).diagnostics.map((d) => d.code);
+      for (const misuse of ["text(undo())", "if undo() { text(1) }", 'button("x", on click: likes = undo())', 'button("x", on click: undo(2))']) {
+        expect(codes(view(misuse)), misuse).toContain("E003");
+      }
+      expect(codes(`${view("text(last)")}\ncomputed last = redo()`)).toContain("E003");
+    });
+
+    it("leave these names to the programs that already use them", () => {
+      const { code, diagnostics } = compile(`
+shared likes = 0
+action undo() { likes = 0 }
+view { button("Reset", on click: undo()) button("Again", on click: undo) text(likes) }
+`);
+      expect(diagnostics).toEqual([]);
+      expect(code.match(/actions\.undo\(\);/g)).toHaveLength(2);
+      expect(code).not.toContain("app.undo");
+    });
+  });
+
   describe("drag and drop", () => {
     const source = (zone: string, card: string, extra = "") => `
 shared cards = []

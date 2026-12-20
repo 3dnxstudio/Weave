@@ -1,3 +1,4 @@
+import { historyCommand } from "./ast.js";
 import type {
   ElementArg,
   ElementViewNode,
@@ -25,6 +26,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
   const appName = program.app?.name ?? "Weave App";
   const appRoom = program.app?.room ?? "default";
 
+  let offersUndo = false;
   let tempId = 0;
   const nextVar = (prefix: string): string => `${prefix}_${++tempId}`;
 
@@ -235,8 +237,13 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
         lines.push(emitStmts(stmt.body, scope, indent + "  "));
         lines.push(`${indent}});`);
       } else {
+        const command = historyCommand(stmt.expr);
+        if (command && !scope.locals.has(command) && !symbols.has(command)) {
+          offersUndo = true;
+          lines.push(`${indent}app.${command}();`);
+        }
         // Bare action reference inside an event handler (e.g. `on click: addNote`) invokes the action
-        if (stmt.expr.kind === "Ident" && symbols.get(stmt.expr.name)?.kind === "action") {
+        else if (stmt.expr.kind === "Ident" && symbols.get(stmt.expr.name)?.kind === "action") {
           lines.push(`${indent}actions.${stmt.expr.name}();`);
         } else {
           lines.push(`${indent}${emitExpr(stmt.expr, scope)};`);
@@ -416,7 +423,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
       const paramNames = ev.params.map(bindingName).join(", ") || "_ev";
       const body = emitStmts(ev.body, { locals: evLocals }, indent + "  ");
       const listen =
-        ev.event === "drop" ? `rt.onDrop(app, ${elVar}` : `rt.onEvent(${elVar}, ${JSON.stringify(ev.event)}`;
+        ev.event === "drop" ? `rt.onDrop(app, ${elVar}` : `rt.onEvent(app, ${elVar}, ${JSON.stringify(ev.event)}`;
       lines.push(`${indent}${listen}, (${paramNames}) => {\n${body}\n${indent}});`);
     }
 
@@ -452,7 +459,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
       for (const param of hook.params) hookLocals.set(param, { kind: "param" });
       const paramName = hook.params.map(bindingName).join(", ") || "_ev";
       const body = emitStmts(hook.body, { locals: hookLocals }, "      ");
-      return `    rt.onEvent(shell, ${JSON.stringify(hook.event)}, (${paramName}) => {\n${body}\n    });`;
+      return `    rt.onEvent(app, shell, ${JSON.stringify(hook.event)}, (${paramName}) => {\n${body}\n    });`;
     })
     .join("\n");
 
@@ -506,7 +513,7 @@ ${computedAliases ? computedAliases + "\n" : ""}
     const shell = rt.createElement("app");
 ${viewHooksCode ? viewHooksCode + "\n" : ""}${viewBodyCode}
     root.replaceChildren(shell);
-  }
+${offersUndo ? "    rt.bindUndoKeys(app);\n" : ""}  }
 
   return { app, actions, computeds, destroy: () => app.destroy() };
 }

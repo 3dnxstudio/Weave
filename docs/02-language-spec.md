@@ -52,7 +52,7 @@ When the compiler's automatic inference needs an explicit override, annotate a `
 | `items.push(item)` | Adds an item at the end |
 | `items.insert(index, item)` | Adds an item at `index` |
 | `items.move(item, index)` | Moves an item so that it ends up at `index`, clamped to the list. Edits and votes made on it by others meanwhile are kept, which removing and pushing it again would lose. When two peers move the same item, the latest move wins |
-| `items.remove(item)` | Removes an item. A removal wins over concurrent edits and moves |
+| `items.remove(item)` | Removes an item. A removal wins over concurrent edits and moves, and only `undo()` brings the item back |
 
 Call them on the list itself: on a filtered or computed copy, the write would be lost (`E006`). `index` is a position in the whole list, not in a filtered view of it.
 
@@ -78,6 +78,22 @@ action send(task, status) {
 
 It is not a transaction: concurrent writes by other peers still merge field by field, and writes made before a runtime error are kept.
 
+### Undoing with `undo()` and `redo()`
+Both are built in, and only concern the `shared` writes made in this tab:
+
+```weave
+button("Undo", on click: undo())
+button("Redo", on click: redo())
+```
+
+- **Never what others did:** undoing a vote keeps the votes of others, and a value that someone has overwritten since is left alone. `undo()` then takes back the step before.
+- **One click, one step:** everything that an event handler writes is undone together. So is what is typed, or dragged, without a pause of half a second.
+- **Deleted items** come back where they were, with the edits and votes they got meanwhile, unless someone else has deleted them too.
+- **Added items** disappear for everyone, with what others wrote in them. `redo()` brings all of it back.
+- **Keyboard:** an app that uses `undo()` or `redo()` also gets Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y (Cmd on a Mac). While someone types in a field that is not bound to a `@text` variable, the browser handles these keys itself.
+- `local` and `presence` state is not concerned. The last 100 steps are kept, until the page is closed.
+- They are instructions: use them alone, in an action or an event handler (`E003` elsewhere). A program can still declare its own `undo` or `redo`, which then replaces the built-in one.
+
 Actions can mutate the fields of a parameter when every call passes an item of the same shared list: `action upvote(note) { note.votes += 1 }`. Until the view uses the action, its list is unknown: the program still compiles, with a `W003` warning.
 
 ## 3. Compile-Time Diagnostics (`E000`–`E008`, `W001`–`W004`)
@@ -89,7 +105,7 @@ All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `p
 | `E000` | Error | Lexical or syntax error | Unterminated `"string`, unexpected token | Pinpoints exact line/column and expected token |
 | `E001` | Error | `peers`, `me`, and `network` are strictly read-only | `p.cursor.x = 0` inside `for p in peers` | Cannot mutate read-only peer/built-in state |
 | `E002` | Error | Mixed CRDT mutation operators without annotation | `shared n = 0` mutated with both `n += 1` and `n = 0` | Conflicting CRDT inference (`@counter` vs `@lww`) |
-| `E003` | Error | Direct state mutation inside `view` | `view { count += 1 }` | Mutations are only allowed inside `action`, `on`, or `bind:` |
+| `E003` | Error | Direct state mutation inside `view` | `view { count += 1 }`, `text(undo())` | Mutations are only allowed inside `action`, `on`, or `bind:` |
 | `E004` | Error | Unknown identifier or duplicate declaration | `text(missingVar)` | Symbol not found in current scope |
 | `E005` | Error | Non-deterministic call in `computed` | `computed r = random()` | `computed` expressions must be pure (`random`, `now`, `uid` forbidden) |
 | `E006` | Error | Assignment that cannot be synced | `settings.pos.x = 1`, `notes = notes.sort()` | Nested fields, sorted lists, list writes on a filtered copy, or a parameter that is not always an item of one shared list |

@@ -92,7 +92,7 @@ export function onDrop(
   drop: (item: SharedListItem, index: number) => void
 ): void {
   el.classList.add("wv-dropzone");
-  zones.set(el, { app, drop });
+  zones.set(el, { app, drop: (item, index) => app.asOneStep(() => drop(item, index)) });
 }
 
 /** Follows a press on `el`, which becomes a drag if it moves (mouse) or lasts (touch). */

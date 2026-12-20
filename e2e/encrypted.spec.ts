@@ -11,6 +11,11 @@ async function open(browser: Browser, url: string): Promise<{ page: Page; traffi
   const page = await (await browser.newContext()).newPage();
   const traffic: string[] = [];
   page.on("websocket", (socket) => {
+    // Where the dev server tells the version of the program. The page must never send anything there
+    if (socket.url().endsWith("/__weave_ws?reload")) {
+      socket.on("framesent", ({ payload }) => traffic.push(`sent to the dev server: ${payload}`));
+      return;
+    }
     traffic.push(socket.url());
     for (const event of ["framesent", "framereceived"] as const) {
       socket.on(event as "framesent", ({ payload }) => traffic.push(String(payload)));

@@ -1,4 +1,4 @@
-import { WeaveDoc, type ListReplaceEntry, type PeerState } from "@weave/crdt";
+import { UndoManager, WeaveDoc, type ListReplaceEntry, type PeerState } from "@weave/crdt";
 import { PresenceManager } from "./presence.js";
 import type {
   CreateAppOptions,
@@ -48,6 +48,8 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
   const effects = new Set<() => void>();
   const network: NetworkStatus = { online: true, latencyMs: 0, pendingOps: 0 };
 
+  /** What is created outside of any other scope, and lasts as long as the app. */
+  const rootScope = new Set<() => void>();
   let activeScope: Set<() => void> | null = null;
   let notifyScheduled = false;
   let batchDepth = 0;
@@ -82,6 +84,7 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     transport: options.transport,
     now: options.now
   });
+  const history = new UndoManager(doc, { now: options.now });
 
   const flushStorage = async (): Promise<void> => {
     if (saveTimer !== undefined) {
@@ -302,6 +305,12 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
       }
     },
 
+    undo: () => history.undo(),
+    redo: () => history.redo(),
+    asOneStep(fn: () => void): void {
+      history.asOneStep(fn);
+    },
+
     setOnline(online: boolean): void {
       network.online = online;
       if (online) {
@@ -345,7 +354,7 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     },
 
     onDispose(fn: () => void): void {
-      activeScope?.add(fn);
+      (activeScope ?? rootScope).add(fn);
     },
 
     destroy(): void {
@@ -357,6 +366,7 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
         saveTimer = undefined;
       }
       destroyed = true;
+      for (const dispose of rootScope) dispose();
       unsubscribeStatus?.();
       effects.clear();
       presence.destroy();

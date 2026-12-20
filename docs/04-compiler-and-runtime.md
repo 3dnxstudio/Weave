@@ -6,7 +6,7 @@ Both `@weave/compiler` and `@weave/crdt` are written in **strict, zero-dependenc
 
 1. **Isomorphic execution:** the exact same compiler runs inside the Node.js CLI (`@weave/cli`) and directly in the browser Playground (`@weave/playground`) in < 2 ms per compile.
 2. **Inspectable ES module output:** codegen emits clean, readable JavaScript targeting `@weave/runtime` — inspectable live inside the Playground's *Generated code* tab.
-3. **Tiny footprint:** the entire Playground bundle (compiler + CRDT core + reactive DOM runtime + split-screen UI + 6 examples) builds to about **54 kB gzipped** with Vite.
+3. **Tiny footprint:** the entire Playground bundle (compiler + CRDT core + reactive DOM runtime + split-screen UI + 6 examples) builds to about **57 kB gzipped** with Vite.
 
 ## 2. Monorepo Package Graph
 
@@ -159,6 +159,7 @@ export function mount(root, options = {}) {
   - **Direct connections (`webrtc-transport.ts`)**: `WebRTCTransport` takes over from the transport below it once every peer is connected directly, and gives way when one is not.
   - **Encrypted rooms (`crypto-transport.ts`)**: `EncryptedTransport` wraps any other transport and keeps the messages in order, although encryption is asynchronous.
   - **Collaborative text (`text.ts`)**: turns each `input` event into the smallest edit, using the caret to locate repeated letters (`diffText`), and anchors the caret to the character before it when others write.
+  - **Undo (`app.undo()`, `app.redo()`)**: `onEvent` and `onDrop` wrap each handler in `app.asOneStep`, so that one click is one step. `bindUndoKeys`, emitted when a program uses `undo()` or `redo()`, adds the keyboard shortcuts.
   - **Drag and drop (`dnd.ts`)**: pointer events, since the native HTML drag and drop does not work on touch screens. `dropIndex` converts the neighbors of the drop point into an index of the whole list.
   - **Overlays (`overlay.ts`)**: `modal` and `drawer` use the native `<dialog>`, which handles focus and Escape. They are attached to the root of the app, because moving an open dialog in the DOM closes it.
   - **Built-in drag & canvas support (`onEvent`)**: pointer capture dragging (`on drag(e)`), element-relative coordinates for `on move(e)` and `on dblclick(e)`, and `on enter` keyboard handling.
