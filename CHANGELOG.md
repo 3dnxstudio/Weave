@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-20
+
 ### Added
 - VS Code extension for `.wv` files: colors, errors and warnings as you type, tooltips showing how a shared variable or field is merged, and snippets. Build it with `npm run vscode`, then install `packages/vscode/build/weave.vsix`.
 - `compile()` also returns `analysis`, with the declaration behind each name and the owner of each shared field.
@@ -132,7 +134,8 @@ First public baseline completing milestones **M0 (CRDT Core)**, **M1 (Compiler &
 - **`@weave/playground` (M2):** Live split-screen browser Playground with sub-2 ms in-browser compilation, 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, 3-tab inspector (Deltas, Inferred CRDT Schema, Generated JS), standalone multi-tab mode (`BroadcastChannel`), and 4 interactive templates.
 - **Examples & Documentation:** Runnable reference apps (`examples/ideas.wv`, `examples/groceries.wv`, `examples/stickies.wv`), full English specification & architecture docs (`docs/00-overview.md`–`docs/06-roadmap-and-scope.md`), two-developer M3 execution plan (`docs/07-dev-plan-m3.md`), CI workflow, and automated GitHub Pages deployment.
 
-[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/3dnxstudio/Weave/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/3dnxstudio/Weave/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/3dnxstudio/Weave/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/3dnxstudio/Weave/compare/v0.4.2...v0.5.0

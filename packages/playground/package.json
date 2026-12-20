@@ -1,13 +1,13 @@
 {
   "name": "@weave/playground",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "dependencies": {
-    "@weave/compiler": "0.7.0",
-    "@weave/crdt": "0.7.0",
-    "@weave/runtime": "0.7.0"
+    "@weave/compiler": "0.8.0",
+    "@weave/crdt": "0.8.0",
+    "@weave/runtime": "0.8.0"
   }
 }
