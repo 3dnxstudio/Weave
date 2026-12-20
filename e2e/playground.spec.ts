@@ -124,7 +124,7 @@ test("errors are underlined and stop the clients", async ({ page }) => {
 });
 
 test("sticky notes follow the pointer, and a double-click only adds one on the canvas", async ({ page }) => {
-  await openExample(page, "Live Stickies");
+  await openExample(page, "Stickies");
   const alice = client(page, "Alice");
   const bobNotes = client(page, "Bob").app.locator(".wv-canvas .wv-card");
   await expect(bobNotes).toHaveCount(2);

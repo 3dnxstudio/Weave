@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-20
+
+### Added
+- Games: `on tick(dt)` before each frame, `keys` held down, `stage` and `sprite`, and `sound("pickup")`.
+- `me.isHost`: true for one peer of the room at a time, chosen without any server and replaced as soon as it leaves or hides its page.
+- `let` and `for` in actions, and the functions `random`, `distance`, `clamp` and `round`.
+- StarTag, a multiplayer game in `examples/startag.wv` and in the Playground. Its rules are shared data, that players can change while they play.
+- `@keyframes` in `style` blocks.
+- VS Code extension: colors for the new syntax, and a `game` snippet.
+
+### Changed
+- A newcomer sees the others at once, instead of up to 2 seconds later.
+- Two peers no longer have the same color, as long as there are enough of them.
+
+### Fixed
+- A view showing the `presence` of its own peer did not follow it.
+
 ## [0.10.0] - 2026-12-20
 
 ### Added
@@ -158,7 +175,8 @@ First public baseline completing milestones **M0 (CRDT Core)**, **M1 (Compiler &
 - **`@weave/playground` (M2):** Live split-screen browser Playground with sub-2 ms in-browser compilation, 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, 3-tab inspector (Deltas, Inferred CRDT Schema, Generated JS), standalone multi-tab mode (`BroadcastChannel`), and 4 interactive templates.
 - **Examples & Documentation:** Runnable reference apps (`examples/ideas.wv`, `examples/groceries.wv`, `examples/stickies.wv`), full English specification & architecture docs (`docs/00-overview.md`–`docs/06-roadmap-and-scope.md`), two-developer M3 execution plan (`docs/07-dev-plan-m3.md`), CI workflow, and automated GitHub Pages deployment.
 
-[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/3dnxstudio/Weave/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/3dnxstudio/Weave/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/3dnxstudio/Weave/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/3dnxstudio/Weave/compare/v0.7.0...v0.8.0

@@ -6,7 +6,7 @@ Both `@weave/compiler` and `@weave/crdt` are written in **strict, zero-dependenc
 
 1. **Isomorphic execution:** the exact same compiler runs inside the Node.js CLI (`@weave/cli`) and directly in the browser Playground (`@weave/playground`) in < 2 ms per compile.
 2. **Inspectable ES module output:** codegen emits clean, readable JavaScript targeting `@weave/runtime` — inspectable live inside the Playground's *Generated code* tab.
-3. **Tiny footprint:** the entire Playground bundle (compiler + CRDT core + reactive DOM runtime + split-screen UI + 6 examples) builds to about **62 kB gzipped** with Vite.
+3. **Tiny footprint:** the entire Playground bundle (compiler + CRDT core + reactive DOM runtime + split-screen UI + 6 examples) builds to about **69 kB gzipped** with Vite.
 
 ## 2. Monorepo Package Graph
 
@@ -27,6 +27,7 @@ Inside `@weave/runtime`:
 | `app.ts` | One running app: state, effects, batches, storage, network status |
 | `dom.ts`, `text.ts`, `dnd.ts`, `overlay.ts` | Components, collaborative text fields, drag and drop, modals and drawers |
 | `presence.ts` | Own presence and list of `peers` |
+| `game.ts`, `sound.ts` | Loop, keys, stage and sprites, functions of the language, and sounds |
 | `storage.ts` | Offline copy of the room (IndexedDB) |
 | `transports.ts` | Tabs of the same browser (`BroadcastChannel`) and relay (WebSocket) |
 | `crypto-transport.ts` | Encryption, over any other transport |
@@ -161,6 +162,8 @@ export function mount(root, options = {}) {
   - **Encrypted rooms (`crypto-transport.ts`)**: `EncryptedTransport` wraps any other transport and keeps the messages in order, although encryption is asynchronous.
   - **Collaborative text (`text.ts`)**: turns each `input` event into the smallest edit, using the caret to locate repeated letters (`diffText`), and anchors the caret to the character before it when others write.
   - **Undo (`app.undo()`, `app.redo()`)**: `onEvent` and `onDrop` wrap each handler in `app.asOneStep`, so that one click is one step. `bindUndoKeys`, emitted when a program uses `undo()` or `redo()`, adds the keyboard shortcuts.
+  - **Games (`game.ts`)**: a stage has its own units, converted by CSS alone (`cqw`), so that nothing is computed when its size changes. A sprite glides over the time between its last two updates. Writing `presence` or `keys` only refreshes the view if it reads them.
+  - **Sounds (`sound.ts`)**: computed with Web Audio, without any file. Their brightness comes from filtered noise.
   - **Drag and drop (`dnd.ts`)**: pointer events, since the native HTML drag and drop does not work on touch screens. `dropIndex` converts the neighbors of the drop point into an index of the whole list.
   - **Overlays (`overlay.ts`)**: `modal` and `drawer` use the native `<dialog>`, which handles focus and Escape. They are attached to the root of the app, because moving an open dialog in the DOM closes it.
   - **Built-in drag & canvas support (`onEvent`)**: pointer capture dragging (`on drag(e)`), element-relative coordinates for `on move(e)` and `on dblclick(e)`, and `on enter` keyboard handling.

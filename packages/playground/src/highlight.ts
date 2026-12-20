@@ -53,7 +53,7 @@ function classify(tokens: Token[], i: number, names: Map<string, HighlightClass>
     case "IDENT":
       if (tokens[i - 1]?.kind === "DOT" || next === "COLON") return undefined;
       if (token.value === "batch" && next === "LBRACE") return "keyword";
-      if (token.value === "component" && next === "IDENT") return "keyword";
+      if ((token.value === "component" || token.value === "let") && next === "IDENT") return "keyword";
       if (token.value === "style" && tokens[i + 2]?.kind === "STYLE") return "keyword";
       return names.get(token.value) ?? (next === "LPAREN" || next === "LBRACE" ? "tag" : undefined);
     default:

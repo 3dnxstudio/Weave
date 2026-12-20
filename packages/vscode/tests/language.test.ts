@@ -62,7 +62,8 @@ view {
         hover(document, document.positionAt(length));
       }
     }
-  });
+    // Its duration depends on the load of the machine and on the length of the examples, which is not what it checks
+  }, 60_000);
 });
 
 describe("tooltips", () => {

@@ -31,6 +31,12 @@ export const ALLOWED_NAMED_ARGS: ReadonlySet<string> = new Set([
   "role"
 ]);
 
+/** Arguments that only one component has. Like `bind`, they have their own code and never become attributes. */
+export const OWN_ARGS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["stage", ["w", "h"]],
+  ["sprite", ["size", "shape"]]
+]);
+
 /**
  * Names leading from any value to its prototype or constructor, and from there to `Function`, which
  * evaluates strings as code. Names starting with `__` cover `__proto__` and `__defineGetter__`.
@@ -119,6 +125,13 @@ export function checkSecurity(program: ProgramNode): Diagnostic[] {
       case "BatchStmt":
         stmt.body.forEach(visitStmt);
         return;
+      case "LetStmt":
+        visitExpr(stmt.value);
+        return;
+      case "ForStmt":
+        visitExpr(stmt.iterable);
+        stmt.body.forEach(visitStmt);
+        return;
       case "ExprStmt":
         visitExpr(stmt.expr);
         return;
@@ -130,13 +143,13 @@ export function checkSecurity(program: ProgramNode): Diagnostic[] {
   // Arguments of a custom component are values given to its parameters, checked by the analyzer
   const components = new Set(program.components.map((component) => component.name));
 
-  const visitArg = (arg: ElementArg, isComponent: boolean): void => {
+  const visitArg = (arg: ElementArg, tag: string): void => {
     switch (arg.kind) {
       case "PositionalArg":
         visitExpr(arg.expr);
         return;
       case "NamedArg":
-        if (!isComponent && !ALLOWED_NAMED_ARGS.has(arg.name)) {
+        if (!components.has(tag) && !ALLOWED_NAMED_ARGS.has(arg.name) && !OWN_ARGS.get(tag)?.includes(arg.name)) {
           diagnostics.push({
             code: "E008",
             severity: "error",
@@ -169,7 +182,7 @@ export function checkSecurity(program: ProgramNode): Diagnostic[] {
         node.alternate?.forEach(visitView);
         return;
       case "Element":
-        for (const arg of node.args) visitArg(arg, components.has(node.tag));
+        for (const arg of node.args) visitArg(arg, node.tag);
         node.children.forEach(visitView);
         return;
       default:

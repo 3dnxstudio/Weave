@@ -1,4 +1,4 @@
-import { historyCommand } from "./ast.js";
+import { instructionOf } from "./ast.js";
 import type {
   ComponentDeclNode,
   ElementArg,
@@ -8,7 +8,7 @@ import type {
   StmtNode,
   ViewNode
 } from "./ast.js";
-import type { AnalysisResult } from "./analyzer.js";
+import { FUNCTIONS, type AnalysisResult } from "./analyzer.js";
 import { matchComponentCall } from "./components.js";
 
 interface CodegenScope {
@@ -33,6 +33,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
   const appRoom = program.app?.room ?? "default";
 
   let offersUndo = false;
+  let readsKeys = false;
   let tempId = 0;
   const nextVar = (prefix: string): string => `${prefix}_${++tempId}`;
 
@@ -59,6 +60,10 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
         if (expr.name === "network") return "app.network";
 
         const sym = symbols.get(expr.name);
+        if (!sym && expr.name === "keys") {
+          readsKeys = true;
+          return "app.keys";
+        }
         // Never emit an unresolved name: it would read a JavaScript global such as `eval`
         if (!sym) throw new Error(`Unresolved identifier '${expr.name}' at line ${expr.span.line}.`);
         if (sym.kind === "local") return `app.getLocal(${JSON.stringify(expr.name)})`;
@@ -135,8 +140,12 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
           return `rt.contains(${emitExpr(expr.callee.object, scope)}, ${emitExpr(expr.args[0], scope)})`;
         }
 
-        const calleeCode = emitOperand(expr.callee, scope);
         const argsCode = expr.args.map((a) => emitExpr(a, scope)).join(", ");
+        const { callee } = expr;
+        if (callee.kind === "Ident" && FUNCTIONS.has(callee.name) && !scope.locals.has(callee.name) && !symbols.has(callee.name)) {
+          return `rt.${callee.name}(${argsCode})`;
+        }
+        const calleeCode = emitOperand(callee, scope);
         return `${calleeCode}(${argsCode})`;
       }
     }
@@ -215,10 +224,19 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
     }
   };
 
-  const emitStmts = (stmts: StmtNode[], scope: CodegenScope, indent: string): string => {
+  const emitStmts = (stmts: StmtNode[], outerScope: CodegenScope, indent: string): string => {
     const lines: string[] = [];
+    let scope = outerScope;
+    const withName = (name: string): CodegenScope => ({ locals: new Map(scope.locals).set(name, { kind: "param" }) });
     for (const stmt of stmts) {
-      if (stmt.kind === "AssignStmt") {
+      if (stmt.kind === "LetStmt") {
+        lines.push(`${indent}const ${bindingName(stmt.name)} = ${emitExpr(stmt.value, scope)};`);
+        scope = withName(stmt.name);
+      } else if (stmt.kind === "ForStmt") {
+        lines.push(`${indent}for (const ${bindingName(stmt.iterator)} of ${emitExpr(stmt.iterable, scope)}) {`);
+        lines.push(emitStmts(stmt.body, withName(stmt.iterator), indent + "  "));
+        lines.push(`${indent}}`);
+      } else if (stmt.kind === "AssignStmt") {
         const valCode = emitExpr(stmt.value, scope);
         lines.push(`${indent}${emitAssignment(stmt.target, stmt.op, valCode, scope)}`);
       } else if (stmt.kind === "IfStmt") {
@@ -234,10 +252,15 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
         lines.push(emitStmts(stmt.body, scope, indent + "  "));
         lines.push(`${indent}});`);
       } else {
-        const command = historyCommand(stmt.expr);
-        if (command && !scope.locals.has(command) && !symbols.has(command)) {
-          offersUndo = true;
-          lines.push(`${indent}app.${command}();`);
+        const instruction = instructionOf(stmt.expr);
+        if (instruction && !scope.locals.has(instruction.name) && !symbols.has(instruction.name)) {
+          const { name, args } = instruction;
+          if (name === "sound") {
+            lines.push(`${indent}rt.playSound(${emitExpr(args[0]!, scope)});`);
+          } else {
+            offersUndo = true;
+            lines.push(`${indent}app.${name}();`);
+          }
         }
         // Bare action reference inside an event handler (e.g. `on click: addNote`) invokes the action
         else if (stmt.expr.kind === "Ident" && symbols.get(stmt.expr.name)?.kind === "action") {
@@ -356,6 +379,21 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
       return lines.join("\n");
     }
 
+    if (node.tag === "sprite") {
+      const fields = ["x", "y", "size", "color", "shape", "label"].map((name) => {
+        const arg = named.get(name);
+        return `${name}: ${arg ? emitExpr(arg.expr, scope) : "undefined"}`;
+      });
+      const mount = `rt.mountSprite(app, ${parentVar}, () => ({ ${fields.join(", ")} }))`;
+      const className = named.get("class");
+      lines.push(
+        className
+          ? `${indent}rt.bindClass(app, ${mount}, () => ${emitExpr(className.expr, scope)});`
+          : `${indent}${mount};`
+      );
+      return lines.join("\n");
+    }
+
     if (node.tag === "modal" || node.tag === "drawer") {
       const fragVar = nextVar("frag");
       const title = named.get("title");
@@ -386,6 +424,13 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
       lines.push(
         `${indent}rt.bindText(app, ${elVar}, () => ${emitExpr(positional[0].expr, scope)});`
       );
+    }
+
+    if (node.tag === "stage") {
+      const [w, h] = ["w", "h"].map((name) => (named.has(name) ? emitExpr(named.get(name)!.expr, scope) : "undefined"));
+      lines.push(`${indent}rt.bindStage(app, ${elVar}, () => ({ w: ${w}, h: ${h} }));`);
+      named.delete("w");
+      named.delete("h");
     }
 
     // Named attributes (emit options/min/max/step before bind so initial value selects properly)
@@ -542,7 +587,7 @@ ${componentDefs ? componentDefs + "\n" : ""}  if (root) {
     const shell = rt.createElement("app");
 ${viewHooksCode ? viewHooksCode + "\n" : ""}${viewBodyCode}
     root.replaceChildren(shell);
-${offersUndo ? "    rt.bindUndoKeys(app);\n" : ""}  }
+${offersUndo ? "    rt.bindUndoKeys(app);\n" : ""}${readsKeys ? "    rt.trackKeys(app);\n" : ""}  }
 
   return { app, actions, computeds, destroy: () => app.destroy() };
 }

@@ -103,6 +103,8 @@ export interface PeerState {
   color: string;
   presence: Record<string, unknown>;
   lastSeen: number;
+  /** Its page is hidden: it still receives everything, but nothing moves there. */
+  isAway?: boolean;
 }
 
 /** Messages exchanged over the Weave sync wire protocol. */

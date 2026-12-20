@@ -36,6 +36,8 @@ const COMPONENTS: ReadonlySet<string> = new Set([
   "modal",
   "drawer",
   "cursor",
+  "stage",
+  "sprite",
   "status_bar"
 ]);
 
@@ -243,6 +245,25 @@ export function compileStyle(text: string, start: SourceSpan): CompiledStyle {
     return compiled.join(" ");
   };
 
+  /** Steps of an animation: `from { ... } 40% { ... } to { ... }`. */
+  const compileSteps = (from: number, to: number): string => {
+    let css = "";
+    let at = from;
+    for (;;) {
+      while (at < to && /\s/.test(source[at]!)) at++;
+      if (at >= to) return css;
+      const open = find(at, to, (ch) => ch === "{");
+      const close = open === -1 ? -1 : matchingBrace(open, to);
+      const step = source.slice(at, open === -1 ? to : open).trimEnd();
+      if (close === -1 || !/^(from|to|\d+(\.\d+)?%)(\s*,\s*(from|to|\d+(\.\d+)?%))*$/.test(step)) {
+        report(at, step.length, "Expected a step such as 'from { opacity: 0; }' or '50% { ... }'.");
+        return css;
+      }
+      css += `${step.replace(/\s+/g, " ")} { ${compileDeclarations(open + 1, close)} }\n`;
+      at = close + 1;
+    }
+  };
+
   const compileRules = (from: number, to: number, inMedia: boolean): string => {
     let css = "";
     let at = from;
@@ -265,8 +286,15 @@ export function compileStyle(text: string, start: SourceSpan): CompiledStyle {
           return compiled;
         });
         css += `${selectors.join(", ")} { ${compileDeclarations(open + 1, close)} }\n`;
+      } else if (!inMedia && /^@keyframes\s+(?!wv-)[a-z][\w-]*$/i.test(prelude)) {
+        css += `${prelude.replace(/\s+/g, " ")} {\n${compileSteps(open + 1, close)}}\n`;
       } else if (inMedia || !/^@media\s[\w\s().:,<>=-]+$/.test(prelude)) {
-        report(at, prelude.length, `'${prelude.split(/\s/)[0]}' is not supported here.`, "Only '@media (...) { ... }' is available, at the top level.");
+        report(
+          at,
+          prelude.length,
+          `'${prelude.split(/\s/)[0]}' is not supported here.`,
+          "Only '@media (...) { ... }' and '@keyframes name { ... }' are available, at the top level."
+        );
       } else {
         css += `${prelude.replace(/\s+/g, " ")} {\n${compileRules(open + 1, close, true)}}\n`;
       }

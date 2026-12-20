@@ -108,7 +108,24 @@ export interface IfViewNode {
 
 export type AssignOp = "=" | "+=" | "-=";
 
-export type StmtNode = AssignStmtNode | IfStmtNode | BatchStmtNode | ExprStmtNode;
+export type StmtNode = AssignStmtNode | LetStmtNode | IfStmtNode | ForStmtNode | BatchStmtNode | ExprStmtNode;
+
+/** `let speed = 220 * dt`: a name for a value, until the end of the block. */
+export interface LetStmtNode {
+  kind: "LetStmt";
+  name: string;
+  value: ExprNode;
+  span: SourceSpan;
+}
+
+/** `for star in stars { ... }` in an action. The list is read once, so the block may change it. */
+export interface ForStmtNode {
+  kind: "ForStmt";
+  iterator: string;
+  iterable: ExprNode;
+  body: StmtNode[];
+  span: SourceSpan;
+}
 
 export interface AssignStmtNode {
   kind: "AssignStmt";
@@ -228,10 +245,19 @@ export interface BinaryExprNode {
   span: SourceSpan;
 }
 
-/** `undo()` or `redo()`, also written without parentheses. The program may use these names for something else. */
-export function historyCommand(expr: ExprNode): "undo" | "redo" | undefined {
-  const callee = expr.kind === "Call" && expr.args.length === 0 ? expr.callee : expr;
-  return callee.kind === "Ident" && (callee.name === "undo" || callee.name === "redo") ? callee.name : undefined;
+/** Instructions of the language, with an example. A program may use these names for something else. */
+export const INSTRUCTIONS: ReadonlyMap<string, string> = new Map([
+  ["undo", 'button("Undo", on click: undo())'],
+  ["redo", 'button("Redo", on click: redo())'],
+  ["sound", 'on click: sound("pickup")']
+]);
+
+/** `undo()`, `redo()`, also written without parentheses, or `sound("pickup")`. */
+export function instructionOf(expr: ExprNode): { name: string; args: ExprNode[] } | undefined {
+  const callee = expr.kind === "Call" ? expr.callee : expr;
+  const args = expr.kind === "Call" ? expr.args : [];
+  if (callee.kind !== "Ident" || !INSTRUCTIONS.has(callee.name)) return undefined;
+  return args.length === (callee.name === "sound" ? 1 : 0) ? { name: callee.name, args } : undefined;
 }
 
 export interface LambdaExprNode {

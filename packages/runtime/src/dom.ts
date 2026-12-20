@@ -1,3 +1,4 @@
+import { onTick, unitsPerPixel } from "./game.js";
 import type { WeaveAppInstance } from "./types.js";
 
 const STYLE_ID = "weave-default-styles";
@@ -54,6 +55,13 @@ const DEFAULT_CSS = `
 .wv-cursor { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 50; transition: transform 45ms linear; }
 .wv-cursor-dot { display: block; width: 14px; height: 18px; clip-path: polygon(0 0, 100% 62%, 52% 66%, 27% 100%); }
 .wv-cursor-label { position: absolute; top: 15px; left: 11px; padding: 2px 7px; border-radius: 3px 8px 8px 8px; color: #ffffff; font-size: 0.72rem; font-weight: 600; white-space: nowrap; }
+.wv-stage { position: relative; container-type: inline-size; width: 100%; max-width: calc((100dvh - 170px) * var(--wv-w) / var(--wv-h)); aspect-ratio: var(--wv-w) / var(--wv-h); margin: 0 auto; border-radius: 12px; background: radial-gradient(var(--edge) 1px, transparent 1px) 0 0 / 22px 22px var(--surface); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.wv-sprite { --wv-unit: calc(100cqw / var(--wv-w)); position: absolute; top: 0; left: 0; width: calc(var(--wv-size) * var(--wv-unit)); aspect-ratio: 1; pointer-events: none; transform: translate(calc(var(--wv-x) * var(--wv-unit) - 50%), calc(var(--wv-y) * var(--wv-unit) - 50%)); transition: transform 0ms linear; will-change: transform; }
+.wv-sprite > :first-child { position: absolute; inset: 0; }
+.wv-sprite > .is-circle { border-radius: 50%; }
+.wv-sprite > .is-square { border-radius: 14%; }
+.wv-sprite > .is-star { clip-path: polygon(50% 0, 62% 34%, 98% 35%, 69% 57%, 79% 91%, 50% 71%, 21% 91%, 31% 57%, 2% 35%, 38% 34%); }
+.wv-sprite-label { position: absolute; top: calc(100% + 2px); left: 50%; transform: translateX(-50%); font-size: 0.72rem; font-weight: 600; white-space: nowrap; }
 .wv-status-bar { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: color-mix(in srgb, #1fa97c 14%, var(--surface)); color: color-mix(in srgb, #1fa97c 55%, var(--ink)); }
 .wv-status-bar.is-offline { background: color-mix(in srgb, #e5484d 13%, var(--surface)); color: color-mix(in srgb, #e5484d 66%, var(--ink)); }
 .wv-tag { --wv-tint: var(--wv-color, var(--dim)); display: inline-flex; align-items: center; align-self: var(--wv-badge-self); padding: 2px 9px; border-radius: 6px; font-size: 0.78rem; font-weight: 600; background: color-mix(in srgb, var(--wv-tint) 14%, var(--surface)); color: color-mix(in srgb, var(--wv-tint) 68%, var(--ink)); }
@@ -326,6 +334,11 @@ export function onEvent(
   run: (payload: { x: number; y: number }) => void
 ): void {
   const handler = (payload: { x: number; y: number }): void => app.asOneStep(() => run(payload));
+  if (event === "tick") {
+    onTick(app, run as unknown as (dt: number) => void);
+    return;
+  }
+
   if (event === "enter") {
     el.addEventListener("keydown", (raw) => {
       if ((raw as KeyboardEvent).key === "Enter") {
@@ -337,11 +350,15 @@ export function onEvent(
   }
 
   if (event === "move") {
-    el.addEventListener("pointermove", (raw) => {
+    const follow = (raw: Event): void => {
       const pe = raw as PointerEvent;
       const rect = el.getBoundingClientRect();
-      handler({ x: pe.clientX - rect.left, y: pe.clientY - rect.top });
-    });
+      const scale = unitsPerPixel(el, rect.width);
+      handler({ x: (pe.clientX - rect.left) * scale, y: (pe.clientY - rect.top) * scale });
+    };
+    el.addEventListener("pointermove", follow);
+    // A finger that touches a stage has not moved yet, but already shows where to go
+    if (el.classList?.contains("wv-stage")) el.addEventListener("pointerdown", follow);
     return;
   }
 
@@ -394,9 +411,10 @@ export function onEvent(
     if (!claimsClick(el, raw)) return;
     const me = raw as MouseEvent;
     const rect = el.getBoundingClientRect();
+    const scale = unitsPerPixel(el, rect.width);
     handler({
-      x: typeof me.clientX === "number" ? me.clientX - rect.left : 0,
-      y: typeof me.clientY === "number" ? me.clientY - rect.top : 0
+      x: typeof me.clientX === "number" ? (me.clientX - rect.left) * scale : 0,
+      y: typeof me.clientY === "number" ? (me.clientY - rect.top) * scale : 0
     });
   });
 }

@@ -23,7 +23,7 @@ A `.wv` file describes a complete collaborative app in up to seven kinds of top-
 | `presence` | While connected | Self (write), remote via `peers` (read-only) | Ephemeral (never persisted) | `presence cursor = { x: 0, y: 0 }` |
 
 ### Built-in Read-Only Globals
-- **`me`**: `{ id: string, name: string, color: string, online: boolean }` — current peer identity.
+- **`me`**: `{ id: string, name: string, color: string, online: boolean, isHost: boolean }` — current peer identity. `me.isHost` is true for one peer of the room at a time (see [Games](#games)).
 - **`peers`**: reactive list of **remote** peers currently active in the room. Each peer `p` exposes `p.id`, `p.name`, `p.color`, plus every declared `presence` field (e.g., `p.cursor`).
 - **`peers.count`**: number of connected remote peers.
 - **`network`**: `{ online: boolean, latencyMs: number, pendingOps: number }`.
@@ -97,6 +97,21 @@ button("Redo", on click: redo())
 - `local` and `presence` state is not concerned. The last 100 steps are kept, until the page is closed.
 - They are instructions: use them alone, in an action or an event handler (`E003` elsewhere). A program can still declare its own `undo` or `redo`, which then replaces the built-in one.
 
+### Names and Loops in Actions
+```weave
+action collect() {
+  let reach = 28
+  for star in stars.filter(s -> s.shown) {
+    if distance(player, star) < reach { star.shown = false; score += 1 }
+  }
+}
+```
+
+- **`let`** names a value until the end of its block. It cannot be assigned again, nor have the name of a parameter or of another `let` around it.
+- **`for`** repeats for each item of a list, read once at the start: the block may change the list.
+- Both follow the items of shared lists, so their fields can be written to: `let next = stars.find(s -> !s.shown)`, then `next.x = 10`.
+- **Functions:** `random(min, max)`, `distance(a, b)` between two things with `x` and `y`, `clamp(value, min, max)` and `round(value)`. A program that declares one of these names uses its own.
+
 Actions can mutate the fields of a parameter when every call passes an item of the same shared list: `action upvote(note) { note.votes += 1 }`. Until the view uses the action, its list is unknown: the program still compiles, with a `W003` warning.
 
 ## 3. Compile-Time Diagnostics (`E000`–`E009`, `W001`–`W004`)
@@ -108,13 +123,13 @@ All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `p
 | `E000` | Error | Lexical or syntax error | Unterminated `"string`, unexpected token | Pinpoints exact line/column and expected token |
 | `E001` | Error | `peers`, `me`, and `network` are strictly read-only | `p.cursor.x = 0` inside `for p in peers` | Cannot mutate read-only peer/built-in state |
 | `E002` | Error | Mixed CRDT mutation operators without annotation | `shared n = 0` mutated with both `n += 1` and `n = 0` | Conflicting CRDT inference (`@counter` vs `@lww`) |
-| `E003` | Error | Direct state mutation inside `view` | `view { count += 1 }`, `text(undo())` | Mutations are only allowed inside `action`, `on`, or `bind:` |
+| `E003` | Error | Direct state mutation inside `view` | `view { count += 1 }`, `text(undo())`, `text(sound("end"))` | Mutations are only allowed inside `action`, `on`, or `bind:` |
 | `E004` | Error | Unknown identifier or duplicate declaration | `text(missingVar)` | Symbol not found in current scope |
 | `E005` | Error | Non-deterministic call in `computed` | `computed r = random()` | `computed` expressions must be pure (`random`, `now`, `uid` forbidden) |
 | `E006` | Error | Assignment that cannot be synced | `settings.pos.x = 1`, `notes = notes.sort()` | Nested fields, sorted lists, list writes on a filtered copy, or a parameter that is not always an item of one shared list |
 | `E007` | Error | Name giving access to JavaScript internals | `"".constructor`, `{ __proto__: x }` | `constructor`, `prototype` and names starting with `__` are reserved |
 | `E008` | Error | Argument or event a component does not support | `text("x", onclick: "...")`, `modal` without `on close:`, `TaskCard()` without its task | Only the arguments and events listed in section 5, or declared by the component, are accepted |
-| `E009` | Error | Style that could leave its app or load something | `style { card { background: url(...) } }`, `body { ... }` | Only components, `.classes`, states, `@media` and a list of functions are available |
+| `E009` | Error | Style that could leave its app or load something | `style { card { background: url(...) } }`, `body { ... }` | Only components, `.classes`, states, `@media`, `@keyframes` and a list of functions are available |
 | `W001` | Warning | Unused `shared` variable | `shared ghost = 0` never read | Variable is synced over the network but never read |
 | `W002` | Warning | High-frequency `shared` mutation in `on move` | `view on move(e) -> sharedPos = ...` | `on move` fires at 60 Hz; use `presence` instead of `shared` |
 | `W003` | Warning | Component, or action that mutates a parameter, not used in the view | `action up(note) { note.votes += 1 }` without `up(note)` in the view | The shared list behind a parameter is unknown until it is called |
@@ -141,7 +156,9 @@ Param         = IDENT | "on" IDENT ;
 Style         = "style" "{" CSS "}" ;
 
 StmtBlock     = "{" (Stmt ";"?)* "}" ;
-Stmt          = IfStmt | BatchStmt | AssignStmt | ExprStmt ;
+Stmt          = LetStmt | IfStmt | ForStmt | BatchStmt | AssignStmt | ExprStmt ;
+LetStmt       = "let" IDENT "=" Expr ;
+ForStmt       = "for" IDENT "in" Expr StmtBlock ;
 IfStmt        = "if" Expr StmtBlock ("else" (IfStmt | StmtBlock))? ;
 BatchStmt     = "batch" StmtBlock ;
 AssignStmt    = Expr ("=" | "+=" | "-=") Expr ;
@@ -178,6 +195,7 @@ Every compiled app ships with a clean default stylesheet (`injectDefaultStyles()
 - **Arguments:** `bind`, `class`, `draggable`, `open` (overlays), `placeholder`, `options`, `min`, `max`, `step`, `x`, `y`, `color`, `label`, `title`, `disabled`, `readonly`, `hidden`, `maxlength`, `rows`, `cols`, `role`. Any other name is an `E008` error. `disabled`, `readonly` and `hidden` apply while their value is truthy.
 - **Collaborative Primitives:**
   - `cursor(x:, y:, color:, label:)` — smoothly transformed remote cursor with colored name pill.
+  - `stage(w:, h:)` and `sprite(x:, y:, size:, color:, shape:, label:)` — see [Games](#games).
   - `status_bar()` — live Online/Offline indicator with peer count and pending offline operation counter.
 
 ### Drag and Drop
@@ -244,15 +262,58 @@ style {
 
 - **Selectors** are built-in components (`card`), classes (`.late`), and states (`:hover`, `:focus`, `:focus-visible`, `:focus-within`, `:active`, `:disabled`, `:checked`, `::placeholder`, `::backdrop`), separated by spaces. Custom components have no selector of their own: give a class to what they contain.
 - **Classes** are given with `class:`, as in `card(class: task.isLate && "late")`. A false condition gives none, and several are separated by spaces.
+- **Animations:** `@keyframes beat { from { scale: 0.9; } to { scale: 1.1; } }`, then `animation: beat 1s infinite`. On a `sprite`, use `scale`, `rotate` and `translate` rather than `transform`, which gives its position.
 - **Theme:** every color of the default style derives from four variables of `app`: `--paper` (background of the app), `--surface` (cards, fields, buttons), `--ink` (text) and `--accent`. Changing them inside `@media (prefers-color-scheme: dark)` is enough for a dark theme, as in `examples/kanban.wv`. `--line`, `--edge`, `--hover`, `--soft` and `--dim` derive from them, and can be used too.
 - **Safety:** a program may come from a share link. A style cannot load anything (`url()`, `@import`, fonts), reach what is around the app, or run code (`E009`).
 
-## 8. Reference Examples
+## 8. Games
 
-All five runnable reference files live in `examples/` and are compiled and executed in CI:
+```weave
+presence at = { x: 300, y: 200 }
+
+action step(dt) {
+  at = { x: clamp(at.x + keys.x * 220 * dt, 0, 600), y: clamp(at.y + keys.y * 220 * dt, 0, 400) }
+}
+
+view on tick(dt) -> step(dt) {
+  stage(w: 600, h: 400) {
+    for p in peers { sprite(x: p.at.x, y: p.at.y, color: p.color, label: p.name) }
+    sprite(x: at.x, y: at.y, color: me.color, label: "You")
+  }
+}
+```
+
+- **`on tick(dt)`**, on the view, runs before each frame. `dt` is the time since the last one in seconds, at most 0.05, so nothing jumps after a pause. Everything it writes is a single update. It stops while the page is hidden.
+- **`keys`** tells which keys are held: `keys.left`, `right`, `up`, `down` and `space`, with the arrows or WASD. Keys are found by their position, so WASD is ZQSD on a French keyboard. `keys.x` and `keys.y` give a direction, no faster in diagonal. Typing in a field does not count.
+- **`stage(w:, h:)`** is a scene with its own units, shown as large as the page allows. `on move(e)` and `on click(e)` give positions in these units, with the mouse or a finger.
+- **`sprite`** shows something on it. `x` and `y` are its center, `shape` is `"circle"`, `"square"` or `"star"`, and `class:` gives it a style. What moves at each frame is shown as is, and what comes from others, less often, glides.
+- **`sound("pickup")`** plays a sound on this device: `"pickup"`, `"start"` or `"end"`. Like `undo()`, it is an instruction. Browsers stay silent until the user has clicked or pressed a key.
+
+### Settings as Data
+What is worth tuning is better kept as shared data than written in the code:
+
+```weave
+shared rules = { speed: 220, reach: 28 }
+
+slider(bind: rules.speed, min: 80, max: 500)
+```
+
+Everyone then plays with the same values, which anyone can change during the game, and which the room remembers. `examples/startag.wv` has a panel for them. Two things to know: whoever is in the room can change them, so they do not prevent cheating, and a room where a value was changed keeps it, even if the program starts with another one later.
+
+### Who Decides: `me.isHost`
+Some things must be done by a single player, such as counting the time or placing a star. `if me.isHost { ... }` is true for exactly one of the peers that see each other, without any server. Another one takes over as soon as the host leaves, or hides its page.
+
+- **Cut in two groups**, each group has its own host until they meet again. Write what the host decides so that this does no harm: last-write-wins values such as a time left, rather than counters.
+- **A newcomer** waits for one second before being the host, to find out who is there.
+- **Each player owns its position** (`presence`), and points are counters that only go up. `examples/startag.wv` never sets the score back to zero: a new game remembers where it started, so two players starting it together do no harm.
+
+## 9. Reference Examples
+
+All six runnable reference files live in `examples/` and are compiled and executed in CI:
 
 - [examples/ideas.wv](../examples/ideas.wv) — Collaborative brainstorming board (`LWWRegister` title, `ORList` of `CRDTMap` notes with inferred `PNCounter` votes, private `local filter`, `computed filteredNotes` preserving list provenance, and live `presence cursor`).
 - [examples/kanban.wv](../examples/kanban.wv) — Kanban board (shared columns to add, rename and move, tasks dragged from one to another with `batch` and `move`, private search, a `drawer` to edit a task, `avatar`s showing who is viewing it, components, and a style with a dark theme).
 - [examples/groceries.wv](../examples/groceries.wv) — Offline-first grocery checklist (`ORList` items with `PNCounter` `qty` starting at `1`, `checkbox(bind: item.done)`, and `computed remaining`).
 - [examples/doc.wv](../examples/doc.wv) — Notes written together (a `@text` body next to a title kept as a whole).
 - [examples/stickies.wv](../examples/stickies.wv) — Interactive shared whiteboard (`canvas` with `on dblclick(e)`, draggable `card`s via `on drag(e)`, live `textarea(bind: note.text)`, and remote cursors).
+- [examples/startag.wv](../examples/startag.wv) — Multiplayer game (`on tick`, `keys`, `stage` and `sprite`, `me.isHost`, sounds, positions in `presence`, points in a `PNCounter`, rules kept as shared data and changed while playing, and an animated style without any image).

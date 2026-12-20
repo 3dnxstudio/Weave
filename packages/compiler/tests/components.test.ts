@@ -161,6 +161,12 @@ describe("styles", () => {
     );
   });
 
+  it("can be animated", () => {
+    expect(css("@keyframes beat { from { scale: 1; } 40%, 60.5% { rotate: 5deg; } to { scale: 2; } } card { animation: beat 1s infinite; }")).toBe(
+      "@keyframes beat {\nfrom { scale: 1; }\n40%, 60.5% { rotate: 5deg; }\nto { scale: 2; }\n}\n.wv-app .wv-card { animation: beat 1s infinite; }\n"
+    );
+  });
+
   it("are added to the app only if there are some", () => {
     expect(compile("view { card { } }").code).not.toContain("injectAppStyles");
   });
@@ -188,7 +194,11 @@ describe("styles", () => {
     ["a parenthesis closed twice", "card { width: calc(1px)) }"],
     ["a custom component", "Card { color: red }"],
     ["nested media", "@media (min-width: 1px) { @media (min-width: 2px) { card { gap: 1px } } }"],
-    ["no value", "card { color }"]
+    ["no value", "card { color }"],
+    ["a file in an animation", "@keyframes a { from { background: url(x) } }"],
+    ["an animation of the runtime", "@keyframes wv-modal-in { from { opacity: 1 } }"],
+    ["a selector in an animation", "@keyframes a { body { opacity: 1 } }"],
+    ["an animation in a media query", "@media (min-width: 1px) { @keyframes a { from { opacity: 1 } } }"]
   ])("E009: refuse %s", (_, style) => {
     const result = compile(`view { card { } }\nstyle { ${style} }`);
     expect(result.ok).toBe(false);

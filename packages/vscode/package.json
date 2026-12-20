@@ -2,7 +2,7 @@
   "name": "weave-vscode",
   "displayName": "Weave",
   "description": "Colors, live errors and CRDT hints for Weave (.wv) files",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "publisher": "3dnxstudio",
   "license": "MIT",
   "repository": {
@@ -62,7 +62,7 @@
     "package": "npm run bundle && npx --yes @vscode/vsce@4.1.1 package --no-dependencies --out build/weave.vsix"
   },
   "dependencies": {
-    "@weave/compiler": "0.10.0"
+    "@weave/compiler": "0.11.0"
   },
   "devDependencies": {
     "@types/vscode": "~1.91.0",
