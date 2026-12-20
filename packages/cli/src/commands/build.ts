@@ -5,6 +5,8 @@ import { bundleWeaveToHtml } from "../bundler.js";
 export interface BuildCommandOptions {
   outFile?: string;
   relayUrl?: string;
+  /** Always encrypt the rooms, with a key in their link. Needs `relayUrl`. */
+  e2e?: boolean;
   persist?: boolean;
 }
 
@@ -19,6 +21,9 @@ export async function buildFile(
   filePath: string,
   options: BuildCommandOptions = {}
 ): Promise<BuildCommandResult> {
+  if (options.e2e && !options.relayUrl) {
+    return { ok: false, output: "'--e2e' needs '--relay <url>': without a relay, nothing leaves the browser." };
+  }
   const absIn = resolve(filePath);
   const source = readFileSync(absIn, "utf8");
   const fileName = basename(absIn);
@@ -26,6 +31,7 @@ export async function buildFile(
   const bundled = await bundleWeaveToHtml(source, {
     fileName,
     relayUrl: options.relayUrl,
+    e2e: options.e2e,
     persist: options.persist ?? true,
     minify: true
   });

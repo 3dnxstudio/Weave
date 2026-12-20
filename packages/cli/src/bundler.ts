@@ -8,6 +8,8 @@ export interface BundleHtmlOptions {
   fileName?: string;
   /** Optional WebSocket relay URL (or `"auto"` in dev mode to connect to `ws://<host>/__weave_ws`). */
   relayUrl?: string | "auto";
+  /** Give a key to the rooms opened without one, so that they are always encrypted. Needs a relay. */
+  e2e?: boolean;
   /** Enable IndexedDB offline persistence in the generated app (default: true). */
   persist?: boolean;
   /** Minify the inlined JS bundle (default: true). */
@@ -74,21 +76,48 @@ export async function bundleWeaveToHtml(
 
   const storageExpr = persist ? `new rt.IndexedDBStorage()` : `undefined`;
 
+  // A key in the link is always used, even if the app was not built with --e2e
+  const encryption = relayUrl
+    ? `
+  let key = rt.roomKeyFromHash(location.hash);
+  if (!key && ${options.e2e === true}) {
+    key = rt.generateRoomKey();
+    history.replaceState(null, "", "#key=" + key);
+  }
+  if (key) {
+    const encrypted = await rt.EncryptedTransport.create(transport, key);
+    transport = encrypted;
+    room += "~" + encrypted.fingerprint; // Keeps apart what rooms of the same name have saved
+  }
+  addEventListener("hashchange", () => location.reload());
+`
+    : "";
+
   const entrySource = `
 import * as rt from "@weave/runtime";
 ${compileResult.code.replace(/^import \* as rt from "@weave\/runtime";/m, "")}
 
 const root = document.getElementById("weave-root");
 const peerTag = Math.random().toString(36).slice(2, 6).toUpperCase();
-const roomParam = new URLSearchParams(location.search).get("room") || undefined;
-const nameParam = new URLSearchParams(location.search).get("name") || ("Peer " + peerTag);
+const params = new URLSearchParams(location.search);
 
-mount(root, {
-  room: roomParam,
-  nodeId: "peer-" + peerTag.toLowerCase(),
-  userName: nameParam,
-  transport: ${transportExpr},
-  storage: ${storageExpr}
+async function start() {
+  let room = params.get("room") || appMeta.room;
+  let transport = ${transportExpr};
+${encryption}
+  mount(root, {
+    room,
+    nodeId: "peer-" + peerTag.toLowerCase(),
+    userName: params.get("name") || ("Peer " + peerTag),
+    transport,
+    storage: ${storageExpr}
+  });
+}
+
+start().catch((error) => {
+  console.warn(error);
+  root.style.cssText = "padding: 24px; font: 16px/1.5 system-ui, sans-serif";
+  root.textContent = error instanceof Error ? error.message : String(error);
 });
 `;
 
@@ -119,6 +148,7 @@ mount(root, {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
     <title>${escapeHtmlTitle(titleMatch)}</title>
     <style>html, body, #weave-root { margin: 0; padding: 0; height: 100%; }</style>
   </head>

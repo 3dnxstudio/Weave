@@ -19,9 +19,11 @@ const USAGE = `Usage: weave <command> <file.wv> [options]
 
 Commands:
   check <file.wv>                      Type-check & infer CRDT schema
-  build <file.wv> [--out dist/app.html] [--relay ws://...]
+  build <file.wv> [--out dist/app.html] [--relay wss://...] [--e2e]
                                        Build a standalone single-file HTML app
-  dev <file.wv> [--port 3000]          Start local dev server + WebSocket relay (LAN-ready)`;
+  dev <file.wv> [--port 3000] [--e2e]  Start local dev server + WebSocket relay (LAN-ready)
+
+  --e2e   Always encrypt the rooms, with a key in their link that the relay never sees`;
 
 /** Runs the Weave CLI command and returns a process exit code. */
 export async function runCli(argv: string[]): Promise<number> {
@@ -52,7 +54,7 @@ export async function runCli(argv: string[]): Promise<number> {
     const outFile = parseFlag(rest, "--out") ?? parseFlag(rest, "-o");
     const relayUrl = parseFlag(rest, "--relay");
     try {
-      const res = await buildFile(target, { outFile, relayUrl });
+      const res = await buildFile(target, { outFile, relayUrl, e2e: rest.includes("--e2e") });
       console.log(res.output);
       return res.ok ? 0 : 1;
     } catch (err) {
@@ -65,11 +67,15 @@ export async function runCli(argv: string[]): Promise<number> {
     const portArg = parseFlag(rest, "--port") ?? parseFlag(rest, "-p");
     const port = portArg ? Number(portArg) : 3000;
     try {
-      const srv = await startDevServer(target, { port });
+      const srv = await startDevServer(target, { port, e2e: rest.includes("--e2e") });
       console.log(`\nWeave dev server running for ${target}`);
-      console.log(`  Local:   ${srv.localUrl}`);
-      for (const lan of srv.lanUrls) {
-        console.log(`  Network: ${lan}  (open on your phone on the same Wi-Fi!)`);
+      console.log(`  Local:   ${srv.encryptedUrl ?? srv.localUrl}`);
+      if (srv.encryptedUrl) {
+        console.log("  Network: not available with --e2e, as browsers only encrypt on HTTPS pages and on localhost");
+      } else {
+        for (const lan of srv.lanUrls) {
+          console.log(`  Network: ${lan}  (open on your phone on the same Wi-Fi!)`);
+        }
       }
       console.log(`  Relay:   ${srv.relayUrl}\n`);
       console.log("Press Ctrl+C to stop.");

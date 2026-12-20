@@ -92,3 +92,21 @@ export async function drag(page: Page, from: Point, to: Point, midway?: () => Pr
   await midway?.();
   await page.mouse.up();
 }
+
+/** Runs in the page: everything `IndexedDBStorage` has saved, as text. */
+export async function savedRooms(): Promise<string> {
+  const done = <T>(request: IDBRequest<T>) =>
+    new Promise<T>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  const texts: string[] = [];
+  for (const { name } of await indexedDB.databases()) {
+    const db = await done(indexedDB.open(name!));
+    for (const store of db.objectStoreNames) {
+      texts.push(JSON.stringify(await done(db.transaction(store).objectStore(store).getAll())));
+    }
+    db.close();
+  }
+  return texts.join();
+}

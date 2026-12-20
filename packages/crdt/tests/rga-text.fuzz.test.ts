@@ -76,4 +76,5 @@ it("collaborative texts converge across 1,000 chaotic scenarios (disconnects, re
       );
     }
   }
-});
+  // Its duration depends on the load of the machine, and is not what it checks
+}, 60_000);

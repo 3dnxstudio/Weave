@@ -107,7 +107,9 @@ export type WireMessage =
   | { type: "SYNC_REQ"; room: string; from: NodeId; hlc: HLC; state: CRDTMapState }
   | { type: "SYNC_RES"; room: string; from: NodeId; to: NodeId; hlc: HLC; state: CRDTMapState }
   | { type: "PRESENCE"; room: string; from: NodeId; data: Record<string, unknown>; ttlMs: number }
-  | { type: "PRESENCE_BYE"; room: string; from: NodeId };
+  | { type: "PRESENCE_BYE"; room: string; from: NodeId }
+  /** Any of the others, which only the peers with the key of the room can read. */
+  | { type: "ENCRYPTED"; room: string; from: NodeId; to?: NodeId; iv: string; data: string };
 
 /** Pluggable transport abstraction (VirtualNetwork, BroadcastChannel, WebSocket, WebRTC). */
 export interface SyncTransport {

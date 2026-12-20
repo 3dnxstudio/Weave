@@ -41,6 +41,24 @@ describe("@weave/cli — check, build, and dev", () => {
     expect(html).toContain("<script>");
   });
 
+  it("only encrypts an app that has a relay, and gives a key to every room with --e2e", async () => {
+    tempDir = mkdtempSync(join(tmpdir(), "weave-cli-e2e-"));
+    const build = async (options: Parameters<typeof buildFile>[1]) => {
+      const outFile = join(tempDir!, "app.html");
+      const res = await buildFile(resolve(process.cwd(), "examples/ideas.wv"), { ...options, outFile });
+      return res.ok ? readFileSync(outFile, "utf8") : res.output;
+    };
+    expect(await build({ e2e: true })).toContain("'--e2e' needs '--relay <url>'");
+    expect(await build({})).not.toContain("AES-GCM");
+    const creates = "replaceState(null";
+    expect(await build({ relayUrl: "wss://relay.test" })).toContain("AES-GCM");
+    expect(await build({ relayUrl: "wss://relay.test", e2e: true })).toContain(creates);
+
+    devServer = await startDevServer(resolve(process.cwd(), "examples/ideas.wv"), { port: 0, host: "127.0.0.1", e2e: true });
+    expect(devServer.encryptedUrl).toMatch(/^http:\/\/localhost:\d+\/#key=[\w-]{43}$/);
+    expect(await (await fetch(devServer.localUrl)).text()).toContain(creates);
+  });
+
   it("startDevServer serves compiled HTML over HTTP and WebSocket relay on the same port", async () => {
     devServer = await startDevServer(resolve(process.cwd(), "examples/ideas.wv"), {
       port: 0,

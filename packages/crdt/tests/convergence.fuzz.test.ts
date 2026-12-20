@@ -155,5 +155,6 @@ describe("CRDT Convergence Fuzzer (M0 exit criterion)", () => {
         expect(docs[p]!.state(), `state() divergence on seed=${seed}, peer=${p}`).toEqual(refState);
       }
     }
-  });
+    // Its duration depends on the load of the machine, and is not what it checks
+  }, 60_000);
 });

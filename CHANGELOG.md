@@ -6,9 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Encrypted rooms: with a key in the link (`#key=...`), the relay forwards messages it cannot read, and does not even get the name of the room. `weave build --relay <url> --e2e` and `weave dev --e2e` give a key to every room opened without one.
+
+### Changed
+- An app built by `weave build` or `weave dev` shows an error in the page when it cannot start.
+
+### Fixed
+- Apps no longer make the browser ask for a missing `favicon.ico`.
+
 ### Planned (M4 / V1+)
 - Pure P2P `WebRTCTransport` (WebSocket used for signaling only)
-- End-to-end room encryption via URL fragment key (`#key=...`)
 - VS Code extension (TextMate grammar + LSP powered by `@weave/compiler`)
 
 ## [0.5.0] - 2026-12-20
