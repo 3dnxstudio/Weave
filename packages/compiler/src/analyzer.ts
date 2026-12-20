@@ -1,5 +1,5 @@
 import type { AppSchema, CRDTFieldSchema } from "@weave/crdt";
-import { historyCommand } from "./ast.js";
+import { INSTRUCTIONS, instructionOf } from "./ast.js";
 import type {
   AssignOp,
   CRDTAnnotation,
@@ -71,6 +71,10 @@ interface FieldInfo {
 
 const BUILTINS = new Set(["me", "peers", "network"]);
 const NON_DETERMINISTIC = new Set(["random", "now", "uid"]);
+/** Functions of the language, with the number of arguments they need. A program may declare its own instead. */
+export const FUNCTIONS: ReadonlyMap<string, number> = new Map([["random", 2], ["distance", 2], ["clamp", 3], ["round", 1]]);
+/** Sounds of `sound("...")`. Keep in sync with `SOUND_NAMES` in `@weave/runtime` (checked by `game.test.ts`). */
+export const SOUNDS: readonly string[] = ["pickup", "start", "end"];
 /** Methods writing to a shared list, with the number of arguments they need. */
 const LIST_WRITES = new Map([["push", 1], ["insert", 2], ["move", 2], ["remove", 1]]);
 
@@ -380,6 +384,17 @@ export function analyze(program: ProgramNode): AnalysisResult {
     }
   };
 
+  /** What a loop over `iterable` gives. */
+  const loopOver = (
+    iterable: ExprNode,
+    scopes: Map<string, ScopeEntry>[]
+  ): { entry: ScopeEntry; provenance: { kind: "shared-list"; listName: string } | { kind: "peers" } | { kind: "local" } } => {
+    if (isPeersList(iterable, scopes)) return { entry: { kind: "peer-item" }, provenance: { kind: "peers" } };
+    const listName = resolveListOrigin(iterable, scopes);
+    if (listName) return { entry: { kind: "shared-list-item", listName }, provenance: { kind: "shared-list", listName } };
+    return { entry: { kind: "local-item", pending: isPending(iterable, scopes) }, provenance: { kind: "local" } };
+  };
+
   /** True when `expr` yields items of `listName` in their original order (filter/slice only). */
   const keepsListOrder = (expr: ExprNode, listName: string): boolean => {
     if (expr.kind === "Ident") {
@@ -427,6 +442,10 @@ export function analyze(program: ProgramNode): AnalysisResult {
     }
   };
 
+  /** True for a name that the program does not use, which may then be the one of the language. */
+  const isUndeclared = (name: string, scopes: Map<string, ScopeEntry>[]): boolean =>
+    !lookupLocalScope(scopes, name) && !symbols.has(name);
+
   /** True for an event parameter of a component (`on open`), which can only be called. */
   const isCallback = (expr: ExprNode, scopes: Map<string, ScopeEntry>[]): boolean =>
     expr.kind === "Ident" && lookupLocalScope(scopes, expr.name)?.kind === "callback";
@@ -459,12 +478,13 @@ export function analyze(program: ProgramNode): AnalysisResult {
         if (lookupLocalScope(scopes, expr.name)) return;
         if (BUILTINS.has(expr.name)) return;
         const sym = symbols.get(expr.name);
-        if (!sym && historyCommand(expr)) {
+        if (!sym && expr.name === "keys") return;
+        if (!sym && INSTRUCTIONS.has(expr.name)) {
           diagnostics.push({
             code: "E003",
             severity: "error",
-            message: `'${expr.name}()' changes the shared state: it can only be used alone, without arguments, in an action or an 'on' event handler.`,
-            hint: `For example: button("${expr.name === "undo" ? "Undo" : "Redo"}", on click: ${expr.name}()).`,
+            message: `'${expr.name}' is an instruction: it can only be used alone, in an action or an 'on' event handler.`,
+            hint: `For example: ${INSTRUCTIONS.get(expr.name)}.`,
             span: expr.span
           });
           return;
@@ -563,7 +583,18 @@ export function analyze(program: ProgramNode): AnalysisResult {
           }
         }
 
-        if (!isCallback(expr.callee, scopes)) checkExpr(expr.callee, scopes, inComputed);
+        const name = expr.callee.kind === "Ident" ? expr.callee.name : "";
+        const arity = isUndeclared(name, scopes) ? FUNCTIONS.get(name) : undefined;
+        if (arity === undefined) {
+          if (!isCallback(expr.callee, scopes)) checkExpr(expr.callee, scopes, inComputed);
+        } else if (expr.args.length !== arity) {
+          diagnostics.push({
+            code: "E008",
+            severity: "error",
+            message: `'${name}' needs ${arity} value${arity > 1 ? "s" : ""}, got ${expr.args.length}.`,
+            span: expr.span
+          });
+        }
         for (const arg of expr.args) checkExpr(arg, scopes, inComputed);
       }
     }
@@ -610,7 +641,8 @@ export function analyze(program: ProgramNode): AnalysisResult {
     const scoped = rootName ? lookupLocalScope(scopes, rootName) : undefined;
 
     // E001: peers, peer loop items, me, and network are strictly read-only
-    if (rootName === "peers" || rootName === "me" || rootName === "network" || scoped?.kind === "peer-item") {
+    const isKeys = rootName === "keys" && isUndeclared("keys", scopes);
+    if (rootName === "peers" || rootName === "me" || rootName === "network" || isKeys || scoped?.kind === "peer-item") {
       diagnostics.push({
         code: "E001",
         severity: "error",
@@ -793,13 +825,35 @@ export function analyze(program: ProgramNode): AnalysisResult {
     mutationTargets.set(target, { kind: "shared", name: rootName });
   };
 
+  /** Names a value, or the items of a loop, in an action. What they hold is followed, as for a parameter. */
+  const declare = (
+    name: string,
+    entry: ScopeEntry,
+    span: SourceSpan,
+    scopes: Map<string, ScopeEntry>[]
+  ): Map<string, ScopeEntry> => {
+    if (lookupLocalScope(scopes, name)) {
+      diagnostics.push({ code: "E004", severity: "error", message: `'${name}' is already declared here.`, span });
+    }
+    return new Map([[name, entry]]);
+  };
+
   const checkStmts = (
     stmts: StmtNode[],
-    scopes: Map<string, ScopeEntry>[],
+    outerScopes: Map<string, ScopeEntry>[],
     inHighFreqEvent: boolean
   ): void => {
+    let scopes = outerScopes;
     for (const stmt of stmts) {
-      if (stmt.kind === "AssignStmt") {
+      if (stmt.kind === "LetStmt") {
+        checkExpr(stmt.value, scopes, false);
+        const entry = paramEntry(isPending(stmt.value, scopes) ? undefined : originOf(stmt.value, scopes));
+        scopes = [...scopes, declare(stmt.name, entry, stmt.span, scopes)];
+      } else if (stmt.kind === "ForStmt") {
+        checkExpr(stmt.iterable, scopes, false);
+        const { entry } = loopOver(stmt.iterable, scopes);
+        checkStmts(stmt.body, [...scopes, declare(stmt.iterator, entry, stmt.span, scopes)], inHighFreqEvent);
+      } else if (stmt.kind === "AssignStmt") {
         checkMutationTarget(stmt.target, stmt.op, stmt.value, stmt.span, scopes, inHighFreqEvent);
         checkExpr(stmt.value, scopes, false);
       } else if (stmt.kind === "IfStmt") {
@@ -809,9 +863,16 @@ export function analyze(program: ProgramNode): AnalysisResult {
       } else if (stmt.kind === "BatchStmt") {
         checkStmts(stmt.body, scopes, inHighFreqEvent);
       } else if (!isCallback(stmt.expr, scopes)) {
-        const command = historyCommand(stmt.expr);
-        const isBuiltIn = command && !lookupLocalScope(scopes, command) && !symbols.has(command);
-        if (!isBuiltIn) checkExpr(stmt.expr, scopes, false);
+        const instruction = instructionOf(stmt.expr);
+        if (!instruction || !isUndeclared(instruction.name, scopes)) {
+          checkExpr(stmt.expr, scopes, false);
+          continue;
+        }
+        for (const arg of instruction.args) {
+          checkExpr(arg, scopes, false);
+          if (arg.kind !== "Literal" || SOUNDS.includes(String(arg.value))) continue;
+          unsupportedInView(`There is no sound '${String(arg.value)}'.`, arg.span, `Available sounds: ${SOUNDS.join(", ")}.`);
+        }
       }
     }
   };
@@ -856,6 +917,9 @@ export function analyze(program: ProgramNode): AnalysisResult {
     if (event === "drop") {
       firstDrop ??= span;
       if (tag === undefined) unsupportedInView("'on drop' belongs on a component, not on the view.", span);
+    }
+    if (event === "tick" && tag !== undefined) {
+      unsupportedInView("'on tick' belongs on the view: view on tick(dt) -> ... { ... }.", span);
     }
     if (event === "close" && !(tag && OVERLAYS.has(tag))) {
       unsupportedInView("'on close' only exists on 'modal' and 'drawer'.", span);
@@ -938,24 +1002,20 @@ export function analyze(program: ProgramNode): AnalysisResult {
     }
   };
 
+  const checkSprite = (node: ElementViewNode): void => {
+    for (const arg of node.args) {
+      if (arg.kind === "NamedArg" && ["x", "y", "size", "color", "shape", "label"].includes(arg.name)) continue;
+      unsupportedInView("'sprite' only accepts 'x:', 'y:', 'size:', 'color:', 'shape:' and 'label:'.", arg.span);
+    }
+    if (node.children.length > 0) unsupportedInView("'sprite' does not accept a block.", node.span);
+  };
+
   const checkViewNodes = (nodes: ViewNode[], scopes: Map<string, ScopeEntry>[]): void => {
     for (const node of nodes) {
       if (node.kind === "For") {
         checkExpr(node.iterable, scopes, false);
-        let entry: ScopeEntry = { kind: "local-item" };
-        if (isPeersList(node.iterable, scopes)) {
-          entry = { kind: "peer-item" };
-          forProvenance.set(node, { kind: "peers" });
-        } else {
-          const origin = resolveListOrigin(node.iterable, scopes);
-          if (origin) {
-            entry = { kind: "shared-list-item", listName: origin };
-            forProvenance.set(node, { kind: "shared-list", listName: origin });
-          } else {
-            entry.pending = isPending(node.iterable, scopes);
-            forProvenance.set(node, { kind: "local" });
-          }
-        }
+        const { entry, provenance } = loopOver(node.iterable, scopes);
+        forProvenance.set(node, provenance);
         const loopScope = new Map<string, ScopeEntry>([[node.iterator, entry]]);
         checkViewNodes(node.children, [...scopes, loopScope]);
       } else if (node.kind === "If") {
@@ -975,6 +1035,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
           });
         }
         if (OVERLAYS.has(node.tag)) checkOverlay(node);
+        if (node.tag === "sprite") checkSprite(node);
         for (const arg of node.args) {
           if (arg.kind === "PositionalArg") {
             checkExpr(arg.expr, scopes, false);

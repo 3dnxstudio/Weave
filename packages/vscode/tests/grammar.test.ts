@@ -76,7 +76,7 @@ function disagreements(source: string): string[] {
     if (kind === "STYLE") {
       const outside = [...scopes.slice(start, end)].findIndex((at, j) => /\S/.test(source[start + j]!) && !at.includes("meta.embedded.block.css"));
       if (outside !== -1) problems.push(`style left at ${start + outside}`);
-    } else if (value === "component" && next === "IDENT") expectScope(start, end, /^storage\.type/);
+    } else if ((value === "component" || value === "let") && next === "IDENT") expectScope(start, end, /^storage\.type/);
     else if (value === "style" && tokens[i + 2]?.kind === "STYLE") expectScope(start, end, /^storage\.type/);
     else if (before?.value === "component" && kind === "IDENT") expectScope(start, end, /^entity\.name\.tag/);
     else if (kind === "NUMBER") expectScope(start, end, /^constant\.numeric/);
@@ -89,10 +89,10 @@ function disagreements(source: string): string[] {
     else if (next === "COLON") expectScope(start, end, /^entity\.other\.attribute-name/);
     else if (kind === "KEYWORD") expectScope(start, end, /^(storage\.type|keyword\.control|constant\.language)/);
     else if (follows("action")) expectScope(start, end, /^entity\.name\.function/);
-    else if (follows("local", "shared", "presence", "computed")) expectScope(start, end, /^variable\.other\.readwrite/);
+    else if (follows("local", "shared", "presence", "computed") || before?.value === "let") expectScope(start, end, /^variable\.other\.readwrite/);
     else if (components.has(start)) expectScope(start, end, /^entity\.name\.tag/);
     else if (value === "batch" && next === "LBRACE") expectScope(start, end, /^keyword\.control/);
-    else if (["me", "peers", "network"].includes(value)) expectScope(start, end, /^variable\.language/);
+    else if (["me", "peers", "network", "keys"].includes(value)) expectScope(start, end, /^variable\.language/);
     else expectScope(start, end, next === "LPAREN" ? /^entity\.name\.function/ : /^variable\.other\.readwrite/);
   });
   return problems;
@@ -126,6 +126,7 @@ describe("snippets", () => {
     body.join("\n").replace(/\\\$|\$\{\d+:([^}]*)\}|\$\d+/g, (found, value?: string) => (found === "\\$" ? "$" : (value ?? "")));
   const place: Record<string, (code: string) => string> = {
     app: (code) => code,
+    game: (code) => code,
     view: (code) => code,
     component: (code) => `shared items = []\n${code}\nview { for item in items { ItemCard(item) } }`,
     style: (code) => `view { card { } }\n${code}`,

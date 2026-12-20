@@ -120,6 +120,10 @@ export type WireMessage =
 ### Ephemeral Presence Protocol (`PresenceManager`)
 - **Throttled broadcast:** max ~30 Hz (`33 ms` default) to prevent flooding on mouse moves. The last update of a burst is always sent when the window ends.
 - **Heartbeat & TTL:** periodic heartbeat every `2 s`; peers silent for `6 s` are automatically pruned.
+- **Newcomers:** everyone answers at once to a peer they do not know, so that it does not wait for the next heartbeat to see the others.
+- **Hidden pages:** a page that is hidden says so (`__away`), and leaves the role of host.
+- **Host (`me.isHost`):** the peer whose ID comes first among those that are not hidden. Everyone computes it from what they receive, without any message. Peers cut off from each other may therefore have a host each.
+- **Colors:** when two peers without a chosen color have the same one, the one whose ID comes last takes another that is free.
 - **Clean disconnect:** `destroy()` emits `PRESENCE_BYE` so remote cursors disappear immediately.
 
 ### Encrypted Rooms (`EncryptedTransport`)

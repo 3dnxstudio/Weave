@@ -36,6 +36,8 @@ const COMPONENTS: ReadonlySet<string> = new Set([
   "modal",
   "drawer",
   "cursor",
+  "stage",
+  "sprite",
   "status_bar"
 ]);
 

@@ -167,5 +167,27 @@
       "\t${1:card}:hover { ${2:border-color: var(--accent);} }$0",
       "}"
     ]
+  },
+  "Game": {
+    "prefix": "game",
+    "description": "A game: players moving on a stage with the arrows",
+    "body": [
+      "app \"${1:My game}\" room \"${2:arena}\"",
+      "",
+      "presence at = { x: 300, y: 200 }",
+      "",
+      "action step(dt) {",
+      "\tif keys.x != 0 || keys.y != 0 {",
+      "\t\tat = { x: clamp(at.x + keys.x * 220 * dt, 0, 600), y: clamp(at.y + keys.y * 220 * dt, 0, 400) }",
+      "\t}$0",
+      "}",
+      "",
+      "view on tick(dt) -> step(dt) {",
+      "\tstage(w: 600, h: 400) {",
+      "\t\tfor p in peers { sprite(x: p.at.x, y: p.at.y, color: p.color, label: p.name) }",
+      "\t\tsprite(x: at.x, y: at.y, color: me.color, label: me.name)",
+      "\t}",
+      "}"
+    ]
   }
 }

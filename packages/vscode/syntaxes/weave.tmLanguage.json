@@ -153,6 +153,17 @@
           }
         },
         {
+          "match": "\\b(let)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.weave"
+            },
+            "2": {
+              "name": "variable.other.readwrite.weave"
+            }
+          }
+        },
+        {
           "match": "\\b(component)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
           "captures": {
             "1": {
@@ -188,7 +199,7 @@
         },
         {
           "name": "entity.name.tag.weave",
-          "match": "\\b(?:(?:header|main|section|row|col|grid|card|canvas|empty|title|text|badge|tag|avatar|modal|drawer|button|input|textarea|checkbox|slider|select|cursor|status_bar)(?=\\s*[({])|(?:divider|spacer)\\b)"
+          "match": "\\b(?:(?:header|main|section|row|col|grid|card|canvas|empty|title|text|badge|tag|avatar|modal|drawer|button|input|textarea|checkbox|slider|select|cursor|stage|sprite|status_bar)(?=\\s*[({])|(?:divider|spacer)\\b)"
         },
         {
           "name": "entity.name.tag.weave",
@@ -220,7 +231,7 @@
         },
         {
           "name": "variable.language.weave",
-          "match": "\\b(?:me|peers|network)\\b"
+          "match": "\\b(?:me|peers|network|keys)\\b"
         },
         {
           "name": "entity.name.function.weave",

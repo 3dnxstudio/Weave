@@ -5,6 +5,8 @@ export interface PresenceManagerOptions {
   nodeId: NodeId;
   name: string;
   color: string;
+  /** Colors to choose from when another peer already has this one. None if the color must not change. */
+  palette?: readonly string[];
   initial: Record<string, unknown>;
   transport?: SyncTransport;
   throttleMs?: number;
@@ -21,7 +23,8 @@ export class PresenceManager {
   private readonly room: string;
   private readonly nodeId: NodeId;
   private readonly name: string;
-  private readonly color: string;
+  private ownColor: string;
+  private readonly palette: readonly string[];
   private readonly localPresence: Record<string, unknown>;
   private readonly peersMap = new Map<NodeId, PeerState>();
   private readonly transport: SyncTransport | undefined;
@@ -30,6 +33,7 @@ export class PresenceManager {
   private readonly now: () => number;
   private readonly onChange: () => void;
 
+  private isAway = false;
   private lastBroadcastAt = 0;
   private unsubscribeTransport: (() => void) | undefined;
   private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
@@ -39,7 +43,8 @@ export class PresenceManager {
     this.room = options.room;
     this.nodeId = options.nodeId;
     this.name = options.name;
-    this.color = options.color;
+    this.ownColor = options.color;
+    this.palette = options.palette ?? [];
     this.localPresence = { ...options.initial };
     this.transport = options.transport;
     this.throttleMs = options.throttleMs ?? 33;
@@ -62,6 +67,10 @@ export class PresenceManager {
     }
   }
 
+  get color(): string {
+    return this.ownColor;
+  }
+
   get(key: string): unknown {
     return this.localPresence[key];
   }
@@ -69,6 +78,22 @@ export class PresenceManager {
   set(key: string, value: unknown): void {
     this.localPresence[key] = value;
     this.broadcast(false);
+  }
+
+  /** Tells the others whether this page is hidden. */
+  setAway(isAway: boolean): void {
+    if (this.isAway === isAway) return;
+    this.isAway = isAway;
+    this.broadcast(true);
+    this.onChange();
+  }
+
+  /**
+   * True for exactly one of the peers that see each other: the one whose identifier comes first. A hidden page
+   * leaves its turn, as browsers stop its animations.
+   */
+  isHost(): boolean {
+    return !this.isAway && this.getPeers().every((peer) => peer.isAway || this.nodeId < peer.id);
   }
 
   getPeers(): PeerState[] {
@@ -96,6 +121,7 @@ export class PresenceManager {
       data: {
         __name: this.name,
         __color: this.color,
+        ...(this.isAway && { __away: true }),
         ...this.localPresence
       }
     });
@@ -143,16 +169,31 @@ export class PresenceManager {
     }
 
     if (msg.type === "PRESENCE") {
-      const { __name, __color, ...rest } = msg.data;
+      const isNew = !this.peersMap.has(msg.from);
+      const { __name, __color, __away, ...rest } = msg.data;
       this.peersMap.set(msg.from, {
         id: msg.from,
         name: typeof __name === "string" ? __name : msg.from,
         color: typeof __color === "string" ? __color : "#6366f1",
         presence: rest,
-        lastSeen: this.now()
+        lastSeen: this.now(),
+        ...(__away === true && { isAway: true })
       });
+      this.avoidSameColor();
       this.onChange();
+      // It knows nobody yet, and should not have to wait for the next heartbeat
+      if (isNew) this.broadcast(true);
     }
+  }
+
+  /** Of two peers with the same color, the one whose identifier comes last takes another, if one is free. */
+  private avoidSameColor(): void {
+    const peers = Array.from(this.peersMap.values());
+    if (!peers.some((peer) => peer.color === this.ownColor && peer.id < this.nodeId)) return;
+    const free = this.palette.find((color) => peers.every((peer) => peer.color !== color));
+    if (!free) return;
+    this.ownColor = free;
+    this.broadcast(true);
   }
 
   private pruneExpired(): void {

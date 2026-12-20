@@ -219,7 +219,7 @@ style {
   },
   {
     id: "groceries",
-    label: "Offline Groceries",
+    label: "Groceries",
     description: "Collaborative grocery checklist with PN-Counter quantities (initial = 1)",
     seed: {
       items: [
@@ -294,7 +294,7 @@ view {
   },
   {
     id: "stickies",
-    label: "Live Stickies",
+    label: "Stickies",
     description: "Shared whiteboard canvas with double-click, drag & drop, and cursors",
     seed: {
       stickies: [
@@ -332,6 +332,125 @@ view {
     for p in peers {
       cursor(x: p.cursor.x, y: p.cursor.y, color: p.color, label: p.name)
     }
+  }
+}
+`
+  },
+  {
+    id: "startag",
+    label: "StarTag",
+    description: "Multiplayer game: catch the stars together, without any server to decide who does what",
+    source: `app "StarTag" room "arena-1"
+
+// Always the same eight stars: a collected one waits until the host puts it somewhere else
+shared stars = [
+  { x: 90, y: 70, shown: true }, { x: 300, y: 60, shown: true }, { x: 510, y: 80, shown: true },
+  { x: 80, y: 320, shown: true }, { x: 300, y: 340, shown: true }, { x: 520, y: 310, shown: true },
+  { x: 200, y: 200, shown: true }, { x: 420, y: 190, shown: true }
+]
+
+// A game is the stars collected since it started: nothing is ever set back to zero
+shared collected = 0
+shared before = 0
+shared game @lww = 1
+shared timeLeft @lww = 60
+
+presence player = { x: 300, y: 200 }
+presence score = 0
+local target = null
+local playing = 0
+local isOver = false
+local second = 0
+local pause = 0
+
+computed team = collected - before
+
+action walk(dx, dy) {
+  player = { x: clamp(player.x + dx, 14, 586), y: clamp(player.y + dy, 14, 386) }
+}
+
+action begin() {
+  playing = game
+  isOver = timeLeft <= 0
+  score = 0
+  target = null
+  player = { x: random(60, 540), y: random(60, 340) }
+}
+
+action again() {
+  batch { before = collected; timeLeft = 60; game += 1 }
+  sound("start")
+}
+
+action step(dt) {
+  if playing != game { begin() }
+  if timeLeft <= 0 {
+    if !isOver { isOver = true; sound("end") }
+  } else {
+    let reach = 220 * dt
+    if keys.x != 0 || keys.y != 0 {
+      target = null
+      walk(keys.x * reach, keys.y * reach)
+    } else if target != null {
+      let left = distance(player, target)
+      if left > 1 {
+        let part = clamp(reach / left, 0, 1)
+        walk((target.x - player.x) * part, (target.y - player.y) * part)
+      }
+    }
+
+    for star in stars.filter(s -> s.shown) {
+      if distance(player, star) < 28 {
+        star.shown = false
+        collected += 1
+        score += 1
+        sound("pickup")
+      }
+    }
+
+    // One player decides for everyone. If they leave, another one takes over
+    if me.isHost { direct(dt) }
+  }
+}
+
+action direct(dt) {
+  second += dt
+  if second >= 1 { second -= 1; timeLeft -= 1 }
+
+  pause += dt
+  let hidden = stars.find(s -> !s.shown)
+  if hidden && pause >= 1.2 {
+    pause = 0
+    batch { hidden.x = random(30, 570); hidden.y = random(30, 370); hidden.shown = true }
+  }
+}
+
+view on tick(dt) -> step(dt) {
+  header {
+    title("StarTag")
+    badge("\${timeLeft} s")
+    badge("\${team} stars")
+    if me.isHost { tag("Host", color: "#6a70f5") }
+    status_bar()
+  }
+
+  stage(w: 600, h: 400, on move(e): target = { x: e.x, y: e.y }) {
+    for star in stars.filter(s -> s.shown) {
+      sprite(x: star.x, y: star.y, size: 26, color: "#f59e0b", shape: "star")
+    }
+    for p in peers {
+      sprite(x: p.player.x, y: p.player.y, size: 28, color: p.color, label: "\${p.name}: \${p.score}")
+    }
+    sprite(x: player.x, y: player.y, size: 28, color: me.color, label: "You: \${score}")
+  }
+
+  if timeLeft <= 0 {
+    row {
+      text("Time! \${team} stars together, \${score} of them by you.")
+      button("Play again", on click: again)
+    }
+  } else {
+    text("Catch the stars with the pointer, a finger, the arrows or WASD.")
   }
 }
 `

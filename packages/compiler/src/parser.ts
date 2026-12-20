@@ -273,6 +273,21 @@ export function parse(tokens: Token[]): ParseResult {
       const body = parseStmtBlock();
       return { kind: "BatchStmt", body, span: mergeSpan(start.span, previous().span) };
     }
+    if (check("IDENT", "let") && peek(1).kind === "IDENT") {
+      const start = advance();
+      const name = advance().value;
+      expect("ASSIGN", "'='");
+      const value = parseExpr();
+      return { kind: "LetStmt", name, value, span: mergeSpan(start.span, value.span) };
+    }
+    if (check("KEYWORD", "for")) {
+      const start = advance();
+      const iterator = expect("IDENT", "a loop variable").value;
+      expect("KEYWORD", "'in'", "in");
+      const iterable = parseExpr();
+      const body = parseStmtBlock();
+      return { kind: "ForStmt", iterator, iterable, body, span: mergeSpan(start.span, previous().span) };
+    }
     const expr = parseExpr();
     if (check("ASSIGN") || check("PLUS_ASSIGN") || check("MINUS_ASSIGN")) {
       const opTok = advance();

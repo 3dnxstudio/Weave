@@ -1,4 +1,5 @@
 import { UndoManager, WeaveDoc, type ListReplaceEntry } from "@weave/crdt";
+import { keysFrom } from "./game.js";
 import { PresenceManager } from "./presence.js";
 import type {
   CreateAppOptions,
@@ -53,11 +54,25 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
   const rootScope = new Set<() => void>();
   let activeScope: Set<() => void> | null = null;
   let notifyScheduled = false;
+  let keys = keysFrom(new Set());
+  /** Effects being run, and what they have read that changes too often to refresh the view for nothing. */
+  let effectDepth = 0;
+  const watched = { presence: false, keys: false };
+  let isSettled = !options.transport;
   let batchDepth = 0;
   let notifyAfterBatch = false;
   let destroyed = false;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let pendingSave = false;
+
+  const runEffect = (fn: () => void): void => {
+    effectDepth++;
+    try {
+      fn();
+    } finally {
+      effectDepth--;
+    }
+  };
 
   const notifyAll = (): void => {
     if (batchDepth > 0) {
@@ -70,7 +85,7 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
       // Snapshot array in case an effect dynamically adds/disposes sibling effects
       for (const fn of Array.from(effects)) {
         if (effects.has(fn)) {
-          fn();
+          runEffect(fn);
         }
       }
     } finally {
@@ -128,6 +143,7 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     nodeId,
     name: userName,
     color: userColor,
+    palette: options.userColor ? undefined : PALETTE,
     initial: options.schema.presence,
     transport: options.transport,
     throttleMs: options.presenceThrottleMs,
@@ -190,8 +206,9 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
       return {
         id: nodeId,
         name: userName,
-        color: userColor,
-        online: network.online
+        color: presence.color,
+        online: network.online,
+        isHost: isSettled && presence.isHost()
       };
     },
     get peers(): PeersList {
@@ -286,13 +303,25 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     },
 
     getPresence(key: string): unknown {
+      if (effectDepth > 0) watched.presence = true;
       return presence.get(key);
     },
     setPresence(key: string, value: unknown): void {
       presence.set(key, value);
+      // A pointer moves all the time: the view is only refreshed if it shows what this peer sends
+      if (watched.presence) notifyAll();
     },
     getPeers(): PeersList {
       return makePeersList();
+    },
+
+    get keys() {
+      if (effectDepth > 0) watched.keys = true;
+      return keys;
+    },
+    setKeys(next): void {
+      keys = next;
+      if (watched.keys) notifyAll();
     },
 
     batch(fn: () => void): void {
@@ -337,7 +366,7 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
         effects.delete(fn);
       };
       activeScope?.add(dispose);
-      fn();
+      runEffect(fn);
       return dispose;
     },
 
@@ -376,6 +405,21 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
       doc.detachTransport();
     }
   };
+
+  if (options.transport) {
+    const settling = setTimeout(() => {
+      isSettled = true;
+      notifyAll();
+    }, options.hostDelayMs ?? 1000);
+    (settling as unknown as { unref?: () => void }).unref?.();
+    rootScope.add(() => clearTimeout(settling));
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      const onVisibility = (): void => presence.setAway(document.hidden);
+      document.addEventListener("visibilitychange", onVisibility);
+      rootScope.add(() => document.removeEventListener("visibilitychange", onVisibility));
+      onVisibility();
+    }
+  }
 
   return app;
 }

@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Games: `on tick(dt)` before each frame, `keys` held down, `stage` and `sprite`, and `sound("pickup")`.
+- `me.isHost`: true for one peer of the room at a time, chosen without any server and replaced as soon as it leaves or hides its page.
+- `let` and `for` in actions, and the functions `random`, `distance`, `clamp` and `round`.
+- StarTag, a multiplayer game in `examples/startag.wv` and in the Playground.
+- VS Code extension: colors for the new syntax, and a `game` snippet.
+
+### Changed
+- A newcomer sees the others at once, instead of up to 2 seconds later.
+- Two peers no longer have the same color, as long as there are enough of them.
+
+### Fixed
+- A view showing the `presence` of its own peer did not follow it.
+
 ## [0.10.0] - 2026-12-20
 
 ### Added

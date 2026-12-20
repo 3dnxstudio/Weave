@@ -17,6 +17,8 @@ export interface CreateAppOptions {
   presenceThrottleMs?: number;
   /** Injectable physical clock for deterministic tests. */
   now?: () => number;
+  /** Time left to find out who is already there before being the host (default: 1 s). */
+  hostDelayMs?: number;
 }
 
 export interface NetworkStatus {
@@ -30,6 +32,19 @@ export interface LocalIdentity {
   readonly name: string;
   readonly color: string;
   readonly online: boolean;
+  /** True for one peer of the room at a time, which can then decide for the others, such as in a game. */
+  readonly isHost: boolean;
+}
+
+/** Keys held down, for `keys`. `x` and `y` are the direction they give, between -1 and 1. */
+export interface Keys {
+  readonly up: boolean;
+  readonly down: boolean;
+  readonly left: boolean;
+  readonly right: boolean;
+  readonly space: boolean;
+  readonly x: number;
+  readonly y: number;
 }
 
 export interface SharedListItem {
@@ -89,6 +104,10 @@ export interface WeaveAppInstance {
   getPresence(key: string): unknown;
   setPresence(key: string, value: unknown): void;
   getPeers(): PeersList;
+
+  /** Keys held down. Only followed if the program reads `keys`. */
+  readonly keys: Keys;
+  setKeys(keys: Keys): void;
 
   /** Runs `fn`, then sends all its shared writes as one delta and refreshes the view once. */
   batch(fn: () => void): void;
