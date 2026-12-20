@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { arrowPaths, cameraFrom, followGrip, gridStep, gripOf, isMouseWheel, zoomAt, type Camera } from "../src/board.js";
+import { cameraFrom, followGrip, gridStep, gripOf, isMouseWheel, zoomAt, type Camera } from "../src/board.js";
+import { arrowPaths, boundsOf, dragSides, lineEnds, overlaps, resizeItem, type Box } from "../src/shapes.js";
 
 /** The point of the board shown at this place, in pixels from the center of the viewport. */
 const under = (camera: Camera, at: { x: number; y: number }) => ({
@@ -73,5 +74,70 @@ describe("an arrow", () => {
   it("is never longer than asked, and shows nothing without a length", () => {
     expect(arrowPaths(5, 0, 2)).toEqual({ line: "M0 0L1 0", head: "M5 0L0 2.25L0 -2.25Z" });
     expect(arrowPaths(0, 0, 2)).toEqual({ line: "", head: "" });
+  });
+});
+
+const box = (x: number, y: number, w: number, h: number): Box => ({ x, y, w, h });
+
+describe("places on a board", () => {
+  it("overlap as soon as they touch, whatever the direction they were drawn in", () => {
+    const shape = box(0, 0, 100, 50);
+    expect(overlaps(shape, box(90, 40, 100, 100))).toBe(true);
+    expect(overlaps(shape, box(120, 70, -30, -30))).toBe(true);
+    expect(overlaps(shape, box(100, 0, 10, 10))).toBe(true);
+    expect(overlaps(shape, box(101, 0, 10, 10))).toBe(false);
+    expect(overlaps(shape, box(0, -20, 100, 10))).toBe(false);
+    expect([overlaps(shape, null), overlaps(undefined, shape)]).toEqual([false, false]);
+  });
+
+  it("are held by the smallest frame", () => {
+    expect(boundsOf([box(10, 10, 20, 20), box(50, 0, -70, 5), box(0, 90, 0, -30)])).toEqual(box(-20, 0, 70, 90));
+    expect(boundsOf([])).toBeUndefined();
+  });
+});
+
+describe("resizing", () => {
+  const start = box(0, 0, 100, 50);
+
+  it("moves the sides that are dragged, and no other", () => {
+    expect(dragSides(start, "se", 10, 5)).toEqual(box(0, 0, 110, 55));
+    expect(dragSides(start, "nw", 10, 5)).toEqual(box(10, 5, 90, 45));
+    expect(dragSides(start, "e", 10, 5)).toEqual(box(0, 0, 110, 50));
+    expect(dragSides(start, "n", 10, 5)).toEqual(box(0, 5, 100, 45));
+  });
+
+  it("keeps the items in proportion", () => {
+    const to = box(0, 0, 200, 50);
+    expect(resizeItem(box(50, 10, 20, 20), start, to)).toEqual(box(100, 10, 40, 20));
+    expect(resizeItem(box(100, 50, -100, -50), start, to)).toEqual(box(200, 50, -200, -50));
+  });
+
+  it("turns them over past the opposite side, and can come back", () => {
+    const to = dragSides(start, "e", -160, 0);
+    const turned = resizeItem(box(50, 0, 50, 50), start, to);
+    expect(turned).toEqual(box(-30, 0, -30, 50));
+    expect(boundsOf([turned])).toEqual(box(-60, 0, 30, 50));
+  });
+
+  it("gives a size to a flat line", () => {
+    const line = box(20, 0, 0, 80);
+    expect(resizeItem(line, line, dragSides(line, "ne", 35, -10))).toEqual(box(20, -10, 35, 90));
+    expect(resizeItem(line, line, dragSides(line, "s", 35, 20))).toEqual(box(20, 0, 0, 100));
+  });
+});
+
+describe("a line attached to shapes", () => {
+  const [left, right] = [box(0, 0, 100, 50), box(300, 10, 100, 50)];
+
+  it("goes from the closest side of one to the closest side of the other", () => {
+    expect(lineEnds({ from: left, to: right })).toEqual([{ x: 105, y: 25 }, { x: 295, y: 35 }]);
+    expect(lineEnds({ from: right, to: left })).toEqual([{ x: 295, y: 35 }, { x: 105, y: 25 }]);
+    expect(lineEnds({ from: left, to: box(0, 200, 100, 50) })).toEqual([{ x: 50, y: 55 }, { x: 50, y: 195 }]);
+  });
+
+  it("falls back to its coordinates for a shape that is gone", () => {
+    const line = { x1: 1, y1: 2, x2: 400, y2: 25 };
+    expect(lineEnds({ ...line, from: undefined, to: undefined })).toEqual([{ x: 1, y: 2 }, { x: 400, y: 25 }]);
+    expect(lineEnds({ ...line, from: left, to: null })).toEqual([{ x: 105, y: 25 }, { x: 400, y: 25 }]);
   });
 });

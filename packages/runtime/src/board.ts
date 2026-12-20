@@ -1,4 +1,6 @@
-import { clamp, glide } from "./game.js";
+import { clamp } from "./game.js";
+import { isClaimed, isOnControl, slopOf } from "./press.js";
+import type { Box } from "./shapes.js";
 import type { WeaveAppInstance } from "./types.js";
 
 /** What a `viewport` shows: the point of the board at its center, and how many pixels one unit takes. */
@@ -63,14 +65,20 @@ export function isMouseWheel(event: { deltaX: number; deltaY: number; deltaMode:
 
 /** Pauses longer than this, in milliseconds, separate two gestures on a wheel or a trackpad. */
 const WHEEL_PAUSE = 200;
-/** Below this distance, in pixels, a press is a click. */
-const CLICK_SLOP = 3;
+/** How long a finger stays still before it draws a lasso, in milliseconds. A mouse draws it at once. */
+const LASSO_HOLD = 350;
 
 const cameras = new WeakMap<Element, () => Camera>();
-/** Presses that already move a shape, and must not move the board. */
-const claimedPresses = new WeakSet<Event>();
+const lassos = new WeakMap<Element, (area: Box | null) => void>();
 
-export const claimPress = (event: Event): void => void claimedPresses.add(event);
+/**
+ * Subscribes `on lasso(area)`: a drag on the empty board gives the area it covers, again and again, then `null`
+ * at the end. The mouse then no longer moves the board from there.
+ */
+export function onLasso(app: WeaveAppInstance, el: HTMLElement, run: (area: Box | null) => void): void {
+  el.classList.add("has-lasso");
+  lassos.set(el, (area) => app.asOneStep(() => run(area)));
+}
 
 /** Position on the board around `el`, or `undefined` if it is not in a `viewport`. */
 export function boardPoint(el: Element, clientX: number, clientY: number): Point | undefined {
@@ -149,8 +157,27 @@ export function mountViewport(
   /** False when a shape or a field has taken the press. */
   let isFree = false;
   let holdsSpace = false;
+  /** Where the lasso started, on the board. */
+  let lassoFrom: Point | undefined;
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const drawLasso = (event: PointerEvent): void => {
+    const at = boardPoint(el, event.clientX, event.clientY)!;
+    lassoFrom ??= at;
+    const [x, y] = [Math.min(lassoFrom.x, at.x), Math.min(lassoFrom.y, at.y)];
+    lassos.get(el)!({ x, y, w: Math.abs(at.x - lassoFrom.x), h: Math.abs(at.y - lassoFrom.y) });
+    el.setPointerCapture(event.pointerId);
+    wasMoved = true;
+  };
+  const endLasso = (): void => {
+    clearTimeout(holdTimer);
+    if (!lassoFrom) return;
+    lassoFrom = undefined;
+    lassos.get(el)!(null);
+  };
 
   const begin = (): void => {
+    endLasso();
     isMoving = wasMoved = true;
     el.classList.add("is-panning");
     // Only now: a captured press would give its click to the viewport instead of the shape under it.
@@ -159,6 +186,7 @@ export function mountViewport(
   };
   const release = (event: PointerEvent): void => {
     if (!pressed.delete(event.pointerId) || pressed.size > 0) return;
+    endLasso();
     isMoving = false;
     el.classList.remove("is-panning");
   };
@@ -179,8 +207,8 @@ export function mountViewport(
   );
   // Comes after the shapes, which have claimed the press if they follow it
   el.addEventListener("pointerdown", (event) => {
-    const isControl = (event.target as Element).closest("input, textarea, select, button");
-    isFree = event.button === 0 && !isControl && !claimedPresses.has(event);
+    isFree = event.button === 0 && !isOnControl(event) && !isClaimed(event);
+    if (isFree && event.pointerType === "touch" && lassos.has(el)) holdTimer = setTimeout(() => drawLasso(event), LASSO_HOLD);
   });
   el.addEventListener("mousedown", (event) => {
     if (event.button === 1) event.preventDefault(); // Scrolling by itself, on Windows
@@ -194,7 +222,11 @@ export function mountViewport(
       const to = fromCenter(el, event.clientX, event.clientY);
       if (!isMoving) {
         if (!isFree) return void pressed.set(event.pointerId, to);
-        if (Math.hypot(to.x - from.x, to.y - from.y) <= CLICK_SLOP) return;
+        if (!lassoFrom && Math.hypot(to.x - from.x, to.y - from.y) <= slopOf(event)) return;
+        if (lassoFrom || (lassos.has(el) && event.pointerType !== "touch")) {
+          lassoFrom ??= { x: camera.x + from.x / camera.zoom, y: camera.y + from.y / camera.zoom };
+          return drawLasso(event);
+        }
         begin();
       }
       const before = gripOf([...pressed.values()]);
@@ -216,9 +248,13 @@ export function mountViewport(
     if (event.code !== "Space") return;
     const isTyping = event.target instanceof Element && event.target.matches("input, textarea, select, button");
     holdsSpace = event.type === "keydown" && !isTyping && el.matches(":hover");
+    el.classList.toggle("is-ready", holdsSpace);
     if (holdsSpace) event.preventDefault(); // Scrolling the page
   };
-  const onBlur = (): void => void (holdsSpace = false);
+  const onBlur = (): void => {
+    holdsSpace = false;
+    el.classList.remove("is-ready");
+  };
   addEventListener("keydown", onSpace);
   addEventListener("keyup", onSpace);
   addEventListener("blur", onBlur);
@@ -233,90 +269,4 @@ export function mountViewport(
     removeEventListener("blur", onBlur);
   });
   return world;
-}
-
-// --- Shapes ---
-
-export type ShapeKind = "rect" | "ellipse" | "line" | "arrow";
-/** Arguments given to the shape. Those a program leaves out are `undefined`. */
-export type ShapeArgs = Readonly<Record<string, unknown>>;
-
-const number = (value: unknown, fallback = 0): number => {
-  const read = Number(value ?? fallback);
-  return Number.isFinite(read) ? read : fallback;
-};
-const rounded = (value: number): number => Math.round(value * 100) / 100;
-
-/** Outlines of an arrow going to (dx, dy): its line, which stops inside the head, and the head. */
-export function arrowPaths(dx: number, dy: number, thickness: number): { line: string; head: string } {
-  const length = Math.hypot(dx, dy);
-  if (length === 0) return { line: "", head: "" };
-  const [ux, uy] = [dx / length, dy / length];
-  const size = Math.min(length, 7 + thickness * 2.5);
-  const at = (back: number, side: number): string =>
-    `${rounded(dx - ux * back - uy * side)} ${rounded(dy - uy * back + ux * side)}`;
-  return {
-    line: `M0 0L${at(size * 0.8, 0)}`,
-    head: `M${at(0, 0)}L${at(size, size * 0.45)}L${at(size, -size * 0.45)}Z`
-  };
-}
-
-/** Shows a shape on the board around it, and returns it. */
-export function mountShape(app: WeaveAppInstance, parent: Node, kind: ShapeKind, read: () => ShapeArgs): HTMLElement {
-  const el = document.createElement("div");
-  el.className = `wv-shape wv-${kind}`;
-  const draw = kind === "rect" || kind === "ellipse" ? drawBox(el) : drawLine(el, kind);
-  parent.appendChild(el);
-  const move = glide(el);
-  app.effect(() => {
-    const args = read();
-    const { x, y } = draw(args);
-    move(x, y, () => void (el.style.translate = `${x}px ${y}px`));
-    el.style.opacity = args.opacity === undefined ? "" : String(clamp(number(args.opacity, 1), 0, 1));
-  });
-  return el;
-}
-
-function drawBox(el: HTMLElement): (args: ShapeArgs) => Point {
-  const label = document.createElement("span");
-  label.className = "wv-shape-label";
-  el.appendChild(label);
-  return (args) => {
-    const [x, y, w, h] = [number(args.x), number(args.y), number(args.w, 100), number(args.h, 100)];
-    el.style.width = `${Math.abs(w)}px`;
-    el.style.height = `${Math.abs(h)}px`;
-    // Properties that only take colors: a `url(...)` would send data to another site
-    el.style.backgroundColor = String(args.color ?? "");
-    el.style.borderColor = String(args.border ?? "");
-    el.style.borderWidth = args.border ? `${Math.max(0, number(args.thickness, 2))}px` : "0";
-    const text = String(args.label ?? "");
-    if (label.textContent !== text) label.textContent = text;
-    // Drawn towards the left or the top, its size is negative
-    return { x: Math.min(x, x + w), y: Math.min(y, y + h) };
-  };
-}
-
-function drawLine(el: HTMLElement, kind: "line" | "arrow"): (args: ShapeArgs) => Point {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  const [reach, line, head] = ["wv-line-reach", "wv-line-stroke", "wv-line-head"].map((name) => {
-    const path = document.createElementNS(svg.namespaceURI, "path");
-    path.setAttribute("class", name);
-    svg.appendChild(path);
-    return path;
-  });
-  el.appendChild(svg);
-  return (args) => {
-    const [x, y] = [number(args.x1), number(args.y1)];
-    const [dx, dy] = [number(args.x2) - x, number(args.y2) - y];
-    const thickness = Math.max(0.5, number(args.thickness, 2));
-    const straight = `M0 0L${rounded(dx)} ${rounded(dy)}`;
-    const arrow = kind === "arrow" ? arrowPaths(dx, dy, thickness) : { line: straight, head: "" };
-    reach!.setAttribute("d", straight);
-    line!.setAttribute("d", arrow.line);
-    head!.setAttribute("d", arrow.head);
-    el.style.setProperty("--wv-thickness", `${thickness}px`);
-    // `color` only takes a color, while `stroke` would accept a `url(...)`. The paths use it
-    el.style.color = String(args.color ?? "");
-    return { x, y };
-  };
 }

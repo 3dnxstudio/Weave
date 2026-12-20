@@ -20,7 +20,8 @@ export {
   trackKeys,
   type Sprite
 } from "./game.js";
-export { mountShape, mountViewport, type Camera, type ShapeArgs, type ShapeKind } from "./board.js";
+export { mountViewport, onLasso, type Camera } from "./board.js";
+export { bindBox, mountFrame, mountShape, overlaps, type Box, type FrameOptions, type ShapeArgs, type ShapeKind } from "./shapes.js";
 export { playSound, scheduleSound, SOUND_NAMES } from "./sound.js";
 export { bindDraggable, dropIndex, onDrop } from "./dnd.js";
 export { bindAvatar, initials, mountOverlay, type OverlayOptions } from "./overlay.js";

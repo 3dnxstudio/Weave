@@ -1,4 +1,4 @@
-import type { AppSchema, CRDTFieldSchema } from "@weave/crdt";
+import { initialItemId, type AppSchema, type CRDTFieldSchema } from "@weave/crdt";
 import { INSTRUCTIONS, instructionOf } from "./ast.js";
 import type {
   AssignOp,
@@ -73,7 +73,7 @@ interface FieldInfo {
 const BUILTINS = new Set(["me", "peers", "network"]);
 const NON_DETERMINISTIC = new Set(["random", "now", "uid"]);
 /** Functions of the language, with the number of arguments they need. A program may declare its own instead. */
-export const FUNCTIONS: ReadonlyMap<string, number> = new Map([["random", 2], ["distance", 2], ["clamp", 3], ["round", 1]]);
+export const FUNCTIONS: ReadonlyMap<string, number> = new Map([["random", 2], ["distance", 2], ["clamp", 3], ["round", 1], ["overlaps", 2]]);
 /** Sounds of `sound("...")`. Keep in sync with `SOUND_NAMES` in `@weave/runtime` (checked by `game.test.ts`). */
 export const SOUNDS: readonly string[] = ["pickup", "start", "end"];
 /** Methods writing to a shared list, with the number of arguments they need. */
@@ -81,29 +81,32 @@ const LIST_WRITES = new Map([["push", 1], ["insert", 2], ["move", 2], ["remove",
 
 const OVERLAYS = new Set(["modal", "drawer"]);
 /** Components that are a drawing, and hold nothing. */
-const DRAWN = new Set(["sprite", "rect", "ellipse", "line", "arrow"]);
+const DRAWN = new Set(["sprite", "rect", "ellipse", "line", "arrow", "frame"]);
+/** Events that a single component gives. */
+const OWN_EVENTS = new Map([["lasso", "viewport"], ["resize", "frame"]]);
 
-function evalStaticLiteral(expr: ExprNode): unknown {
+/** Value known before the app starts. `refer` gives the one of an expression about another variable. */
+function evalStaticLiteral(expr: ExprNode, refer: (expr: ExprNode) => unknown): unknown {
   switch (expr.kind) {
     case "Literal":
       return expr.value;
     case "Array":
-      return expr.elements.map(evalStaticLiteral);
+      return expr.elements.map((element) => evalStaticLiteral(element, refer));
     case "Object": {
       const obj: Record<string, unknown> = {};
       for (const prop of expr.properties) {
-        obj[prop.key] = evalStaticLiteral(prop.value);
+        obj[prop.key] = evalStaticLiteral(prop.value, refer);
       }
       return obj;
     }
     case "Unary": {
-      const v = evalStaticLiteral(expr.operand);
+      const v = evalStaticLiteral(expr.operand, refer);
       if (expr.op === "-" && typeof v === "number") return -v;
       if (expr.op === "!") return !v;
       return null;
     }
     default:
-      return null;
+      return refer(expr) ?? null;
   }
 }
 
@@ -261,13 +264,22 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
   };
 
   /** Infers item fields from an object literal stored into a shared list. */
+  /** `columns[0].$id` in an initial value: the identity of an initial item, the same on every peer. */
+  const initialIdentity = (expr: ExprNode): unknown => {
+    if (expr.kind !== "Member" || expr.property !== "$id" || expr.object.kind !== "Index") return undefined;
+    const { object: list, index } = expr.object;
+    const init = list.kind === "Ident" ? stateDecls.get(list.name) : undefined;
+    if (init?.scope !== "shared" || init.init.kind !== "Array" || index.kind !== "Literal") return undefined;
+    return typeof index.value === "number" && index.value < init.init.elements.length ? initialItemId(index.value) : undefined;
+  };
+
   const seedItemFields = (listName: string, item: ExprNode): void => {
     if (item.kind !== "Object") return;
     for (const prop of item.properties) {
       const info = getListFieldInfo(listName, prop.key);
       if (info.seeded) continue;
       info.seeded = true;
-      info.initial = evalStaticLiteral(prop.value) ?? "";
+      info.initial = evalStaticLiteral(prop.value, initialIdentity) ?? "";
       info.isText = isTextExpr(prop.value);
     }
   };
@@ -917,7 +929,13 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
   };
 
   /** Scope of the parameters of an event handler, after checking that the event provides them. */
-  const eventScope = (event: string, params: string[], span: SourceSpan, tag?: string): Map<string, ScopeEntry> => {
+  const eventScope = (
+    event: string,
+    params: string[],
+    span: SourceSpan,
+    tag?: string,
+    resized?: ScopeEntry
+  ): Map<string, ScopeEntry> => {
     if (event === "drop") {
       firstDrop ??= span;
       if (tag === undefined) unsupportedInView("'on drop' belongs on a component, not on the view.", span);
@@ -928,16 +946,19 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
     if (event === "close" && !(tag && OVERLAYS.has(tag))) {
       unsupportedInView("'on close' only exists on 'modal' and 'drawer'.", span);
     }
-    const provided = event === "drop" ? 2 : event === "close" ? 0 : 1;
+    const owner = OWN_EVENTS.get(event);
+    if (owner && tag !== owner) unsupportedInView(`'on ${event}' only exists on '${owner}'.`, span);
+    const provided = event === "drop" || event === "resize" ? 2 : event === "close" ? 0 : 1;
     if (params.length > provided) {
       unsupportedInView(
         `'on ${event}' provides ${provided || "no"} value${provided === 1 ? "" : "s"}, not ${params.length}.`,
         span,
-        event === "drop" ? "Use 'on drop(item, index): ...'." : undefined
+        event === "drop" ? "Use 'on drop(item, index): ...'." : event === "resize" ? "Use 'on resize(item, box): ...'." : undefined
       );
     }
     return new Map(
       params.map((name, i): [string, ScopeEntry] => {
+        if (event === "resize" && i === 0) return [name, resized ?? { kind: "param" }];
         if (event !== "drop" || i > 0) return [name, { kind: "param" }];
         const [listName] = draggedLists;
         return draggedLists.size === 1
@@ -1047,6 +1068,10 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
       } else {
         if (!COMPONENTS.has(node.tag)) reportUnknownComponent(node);
         if (OVERLAYS.has(node.tag)) checkOverlay(node);
+        const around = node.tag === "frame" ? node.args.find((arg) => arg.kind === "NamedArg" && arg.name === "around") : undefined;
+        if (node.tag === "frame" && !around) {
+          unsupportedInView("'frame' needs 'around:'.", node.span, "Give it the items to outline: frame(around: shapes.filter(...)).");
+        }
         if (DRAWN.has(node.tag) && node.children.length > 0) unsupportedInView(`'${node.tag}' does not accept a block.`, node.span);
         for (const arg of node.args) {
           if (arg.kind === "PositionalArg") {
@@ -1067,7 +1092,8 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
               unsupportedInView("'open:' only exists on 'modal' and 'drawer'.", arg.span);
             }
           } else {
-            const evScope = eventScope(arg.event, arg.params, arg.span, node.tag);
+            const resized = around?.kind === "NamedArg" ? loopOver(around.expr, scopes).entry : undefined;
+            const evScope = eventScope(arg.event, arg.params, arg.span, node.tag, resized);
             checkStmts(arg.body, [...scopes, evScope], arg.event === "move");
           }
         }
@@ -1107,7 +1133,7 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
       const fields = new Map<string, FieldInfo>();
       for (const prop of st.init.properties) {
         fields.set(prop.key, {
-          initial: evalStaticLiteral(prop.value),
+          initial: evalStaticLiteral(prop.value, initialIdentity),
           seeded: true,
           isText: isTextExpr(prop.value),
           mutations: emptyMutationRecord()
@@ -1209,7 +1235,7 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
   };
 
   for (const st of program.states) {
-    const initVal = evalStaticLiteral(st.init);
+    const initVal = evalStaticLiteral(st.init, initialIdentity);
 
     if (st.scope === "local") {
       localSchema[st.name] = initVal;

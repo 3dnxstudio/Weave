@@ -119,7 +119,7 @@ export interface WeaveAppInstance {
   /** Makes again the last step undone. Returns false if there is none, or if something was written since. */
   redo(): boolean;
   /** Runs `fn`, whose shared writes are undone together. They still reach the other peers one by one. */
-  asOneStep(fn: () => void): void;
+  asOneStep(fn: () => void, gesture?: object): void;
   setOnline(online: boolean): void;
   requestSync(): void;
   flushStorage(): Promise<void>;

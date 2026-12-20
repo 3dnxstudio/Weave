@@ -57,6 +57,8 @@ When the compiler's automatic inference needs an explicit override, annotate a `
 | `items.move(item, index)` | Moves an item so that it ends up at `index`, clamped to the list. Edits and votes made on it by others meanwhile are kept, which removing and pushing it again would lose. When two peers move the same item, the latest move wins |
 | `items.remove(item)` | Removes an item. A removal wins over concurrent edits and moves, and only `undo()` brings the item back |
 
+Initial items can refer to each other, or to those of another list, with a fixed position: `shared tasks = [{ name: "Poster", column: columns[0].$id }]`. Their identity is the same for everyone.
+
 Call them on the list itself: on a filtered or computed copy, the write would be lost (`E006`). `index` is a position in the whole list, not in a filtered view of it.
 
 Each item has an identity, `item.$id`, which never changes and can only be read. Use it to remember an item, for example the one being edited: `openId = task.$id`, then `for task in tasks.filter(t -> t.$id == openId) { ... }`.
@@ -90,7 +92,7 @@ button("Redo", on click: redo())
 ```
 
 - **Never what others did:** undoing a vote keeps the votes of others, and a value that someone has overwritten since is left alone. `undo()` then takes back the step before.
-- **One click, one step:** everything that an event handler writes is undone together. So is what is typed, or dragged, without a pause of half a second.
+- **One click, one step:** everything that an event handler writes is undone together. So is a whole drag, however long it lasts, and what is typed without a pause of half a second.
 - **Deleted items** come back where they were, with the edits and votes they got meanwhile, unless someone else has deleted them too.
 - **Added items** disappear for everyone, with what others wrote in them. `redo()` brings all of it back.
 - **Keyboard:** an app that uses `undo()` or `redo()` also gets Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y (Cmd on a Mac). While someone types in a field that is not bound to a `@text` variable, the browser handles these keys itself.
@@ -110,7 +112,7 @@ action collect() {
 - **`let`** names a value until the end of its block. It cannot be assigned again, nor have the name of a parameter or of another `let` around it.
 - **`for`** repeats for each item of a list, read once at the start: the block may change the list.
 - Both follow the items of shared lists, so their fields can be written to: `let next = stars.find(s -> !s.shown)`, then `next.x = 10`.
-- **Functions:** `random(min, max)`, `distance(a, b)` between two things with `x` and `y`, `clamp(value, min, max)` and `round(value)`. A program that declares one of these names uses its own.
+- **Functions:** `random(min, max)`, `distance(a, b)` between two things with `x` and `y`, `clamp(value, min, max)`, `round(value)`, and `overlaps(a, b)`, true when two things with `x`, `y`, `w` and `h` touch each other. A program that declares one of these names uses its own.
 
 Actions can mutate the fields of a parameter when every call passes an item of the same shared list: `action upvote(note) { note.votes += 1 }`. Until the view uses the action, its list is unknown: the program still compiles, with a `W003` warning.
 
@@ -191,12 +193,12 @@ Every compiled app ships with a clean default stylesheet (`injectDefaultStyles()
 - **Display:** `title`, `text`, `badge`, `tag("High", color: "#e5484d")` (tinted label), `avatar(p.name, color: p.color)` (initials, with the full name as a tooltip)
 - **Overlays:** `modal` and `drawer` (slides in from the right)
 - **Inputs & Interactions:** `button`, `input` (supports `bind:`, `placeholder:`, `on enter:`), `textarea` (`bind:`), `checkbox` (`bind:`)
-- **Events:** `on click`, `on dblclick(e)`, `on enter`, `on move(e)`, `on drag(e)` (with element-relative `e.x`, `e.y`; the DOM event itself is not exposed), `on drop(item, index)`, `on close` (overlays). A click on a button or in a field of a card does not count as a click on the card
+- **Events:** `on click`, `on dblclick(e)`, `on enter`, `on move(e)`, `on drag(e)` (with element-relative `e.x`, `e.y`; the DOM event itself is not exposed). `on drag` also gives `e.dx` and `e.dy`, the distance since the last time, and `on click` gives `e.shift`, `on drop(item, index)`, `on close` (overlays). A click on a button or in a field of a card does not count as a click on the card
 - **Arguments:** `bind`, `class`, `draggable`, `open` (overlays), `placeholder`, `options`, `min`, `max`, `step`, `x`, `y`, `color`, `label`, `title`, `disabled`, `readonly`, `hidden`, `maxlength`, `rows`, `cols`, `role`. Any other name is an `E008` error. `disabled`, `readonly` and `hidden` apply while their value is truthy.
 - **Collaborative Primitives:**
   - `cursor(x:, y:, color:, label:)` — smoothly transformed remote cursor with colored name pill.
   - `stage(w:, h:)` and `sprite(x:, y:, size:, color:, shape:, label:)` — see [Games](#8-games).
-  - `viewport(bind:)`, `rect`, `ellipse`, `line` and `arrow` — see [Boards](#9-boards).
+  - `viewport(bind:)`, `rect`, `ellipse`, `line`, `arrow` and `frame` — see [Boards](#9-boards).
   - `status_bar()` — live Online/Offline indicator with peer count and pending offline operation counter.
 
 ### Drag and Drop
@@ -332,8 +334,43 @@ view {
 - **Positions:** everything on the board is placed in its own units, and so are the positions given by `on move`, `on click`, `on dblclick` and `on drag` inside it. One unit is one pixel when the zoom is 1.
 - **`rect` and `ellipse`** take `x:`, `y:`, `w:`, `h:`, `color:`, `border:` (color of the outline), `thickness:` (of the outline), `opacity:` and `label:`. A negative size draws towards the left or the top.
 - **`line` and `arrow`** take `x1:`, `y1:`, `x2:`, `y2:`, `color:`, `thickness:` and `opacity:`. They react a little around them, so that a thin one is easy to point at. `on drag(e)` gives the new place of their start.
-- **Next to them**, a board holds `card`, `text` and `cursor`, which keeps its size on the screen. What comes last is in front: `shapes.move(shape, shapes.count)` brings a shape forward.
+- **Attached to shapes:** with `from: a` or `to: b`, an end is held by the closest side of that shape and follows it. When the shape is missing, for instance because someone has deleted it, the coordinates are used instead.
+- **Next to them**, a board holds `card`, which then also takes `w:` and `h:`, `text`, and `cursor`, which keeps its size on the screen. What comes last is in front: `shapes.move(shape, shapes.count)` brings a shape forward.
+- **A shape without any event** lets the pointer through: what is under it still reacts.
 - **Number of shapes:** each one is an element of the page. `examples/board.wv` stays smooth with 250 of them. Thousands would need another renderer.
+
+### Selecting, Moving and Resizing
+What is selected is ordinary data: a list of identities, in `presence` so that the others see it.
+
+```weave
+shared shapes = []
+presence selection = []
+computed chosen = shapes.filter(s -> selection.contains(s.$id))
+
+action drag(dx, dy) {
+  batch {
+    for s in chosen { s.x = s.x + dx; s.y = s.y + dy }
+  }
+}
+
+view {
+  viewport(on click: selection = [],
+           on lasso(area): if area { selection = shapes.filter(s -> overlaps(s, area)).map(s -> s.$id) }) {
+    for s in shapes {
+      rect(x: s.x, y: s.y, w: s.w, h: s.h, on click: selection = [s.$id], on drag(e): drag(e.dx, e.dy))
+    }
+    for p in peers {
+      frame(around: shapes.filter(s -> p.selection.contains(s.$id)), color: p.color, label: p.name)
+    }
+    frame(around: chosen, on resize(shape, box): { shape.x = box.x; shape.y = box.y; shape.w = box.w; shape.h = box.h })
+  }
+}
+```
+
+- **`on lasso(area)`**, on a `viewport`, runs while the user draws an area on the empty board, then once with `null`. The mouse then no longer moves the board from there: the middle button and the space bar still do. A finger moves the board, and draws a lasso after a short press.
+- **`frame(around: items)`** outlines items, in `color:` and under a name given by `label:`. Its lines and handles keep their size on the screen.
+- **`on resize(item, box)`** adds handles to the frame. While one is dragged, it runs for each item with its new `x`, `y`, `w` and `h`, in proportion. Everything it writes is a single update. Past the opposite side, sizes become negative: shapes, cards and `overlaps` accept it.
+- **A drag is not a click**, and is undone at once, even if it lasts. `batch` makes a single update of a move that writes several items.
 
 ## 10. Reference Examples
 

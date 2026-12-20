@@ -1,3 +1,4 @@
+import { initialItemId } from "@weave/crdt";
 import { describe, expect, it } from "vitest";
 import { closestName } from "../src/components.js";
 import { COMPONENTS, compile } from "../src/index.js";
@@ -50,12 +51,67 @@ view {
 
   it("says what each of its components accepts", () => {
     expect(errors("view { line(x: 1) }")).toEqual([
-      "E008 'line' only accepts 'x1:', 'y1:', 'x2:', 'y2:', 'color:', 'thickness:', 'opacity:', 'class:', 'on click', 'on dblclick' and 'on drag'."
+      "E008 'line' only accepts 'x1:', 'y1:', 'x2:', 'y2:', 'from:', 'to:', 'color:', 'thickness:', 'opacity:', 'class:', 'on click', 'on dblclick' and 'on drag'."
     ]);
     for (const view of ['rect("Hello")', "rect(onclick: 1)", "ellipse(on move(e): 1)", "viewport(x: 1) { text(1) }", "viewport(on drag(e): 1) { text(1) }"]) {
       expect(errors(`view { ${view} }`), view).toHaveLength(1);
     }
     expect(errors("view { rect(x: 1) { text(1) } }")).toEqual(["E008 'rect' does not accept a block."]);
+  });
+});
+
+describe("a selection", () => {
+  const state = `shared shapes = [{ x: 0, y: 0, w: 10, h: 10, votes: 0 }]
+presence lasso = null
+presence selection = []
+computed chosen = shapes.filter(s -> selection.contains(s.$id))`;
+
+  it("is framed, and each of its items gets its new place", () => {
+    const { diagnostics, code, schema } = compile(`${state}
+view {
+  viewport(on lasso(area): lasso = area) {
+    frame(around: chosen, color: me.color, label: me.name, on resize(shape, box): { shape.x = box.x; shape.votes += 1 })
+    for s in shapes { card(x: s.x, y: s.y, w: s.w, h: s.h, title: "Note") { text(1) } }
+  }
+  text("${"$"}{lasso} ${"$"}{shapes.count}")
+}`);
+    expect(diagnostics).toEqual([]);
+    for (const part of [
+      "rt.onLasso(app, viewport_1, (",
+      "rt.mountFrame(app, world_2, {",
+      "  resize: (",
+      "rt.bindBox(app, card_",
+      ', "title", () => "Note");'
+    ]) {
+      expect(code).toContain(part);
+    }
+    expect(code).not.toMatch(/bindProp\(app, card_\d+, "[xywh]"/);
+    // The item of 'on resize' comes from the list given to 'around:'
+    expect(schema.shared.shapes).toMatchObject({ item: { fields: { x: { kind: "lww" }, votes: { kind: "pn-counter" } } } });
+  });
+
+  it("says where each event belongs, and what a frame needs", () => {
+    const only = (event: string, tag: string) => `E008 'on ${event}' only exists on '${tag}'.`;
+    expect(errors(`${state} view { card(on lasso(a): lasso = a) { text(1) } }`)).toEqual([only("lasso", "viewport")]);
+    expect(errors(`${state} view { card(on resize(a, b): lasso = b) { text(1) } }`)).toEqual([only("resize", "frame")]);
+    expect(errors(`${state} view { frame(color: "red") }`)).toEqual(["E008 'frame' needs 'around:'."]);
+    expect(errors(`${state} view { frame(around: chosen, on resize(a, b, c): lasso = b) }`)).toEqual([
+      "E008 'on resize' provides 2 values, not 3."
+    ]);
+    expect(errors(`${state} view { frame(around: peers, on resize(p, box): p.name = "x") }`)[0]).toMatch(/^E001/);
+  });
+});
+
+describe("initial items", () => {
+  it("can refer to each other, and to those of another list", () => {
+    const { diagnostics, schema } = compile(`
+shared boxes = [{ name: "A" }, { name: "B" }]
+shared links = [{ from: boxes[1].$id, to: boxes[0].$id, next: links[0].$id }]
+view { for b in boxes { text(b.name) } for l in links { text("${"$"}{l.from} ${"$"}{l.to} ${"$"}{l.next}") } }`);
+    expect(diagnostics).toEqual([]);
+    expect(schema.shared.links).toMatchObject({
+      initial: [{ from: initialItemId(1), to: initialItemId(0), next: initialItemId(0) }]
+    });
   });
 });
 

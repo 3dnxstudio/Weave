@@ -55,12 +55,28 @@ test.describe("with the mouse", () => {
     await expect.poll(() => width(ellipse(alice))).toBeCloseTo(before, 0);
   });
 
-  test("the board moves with the background, the middle button, the space bar or a trackpad", async ({ page }) => {
+  test("without a lasso, the background moves the board, which is not a click on it", async ({ page }) => {
+    await openProgram(page, `app "Pan" room "r"
+local clicks = 0
+view {
+  text("Clicks: \${clicks}")
+  viewport(on click: clicks += 1) { rect(x: 0, y: 0, w: 60, h: 40) }
+}`);
+    const { app } = client(page, "Alice");
+    const start = await pointIn(app.locator(".wv-rect"));
+    const from = await emptySpot(app);
+    await drag(page, from, { x: from.x - 70, y: from.y + 50 });
+    await near(pointIn(app.locator(".wv-rect")), { x: start.x - 70, y: start.y + 50 });
+    await page.mouse.click(from.x, from.y);
+    await expect(app.getByText("Clicks: 1")).toBeVisible();
+  });
+
+  test("the board moves with the middle button, the space bar or a trackpad", async ({ page }) => {
     const { alice } = await openBoard(page);
     const shape = ellipse(alice);
     const placed = await place(shape);
     await shape.click();
-    const selected = alice.getByRole("button", { name: "Delete" });
+    const selected = alice.getByTitle("Delete");
     await expect(selected).toBeVisible();
 
     const moves = async (act: (from: Point) => Promise<void>, from: Point): Promise<void> => {
@@ -69,9 +85,6 @@ test.describe("with the mouse", () => {
       await near(pointIn(shape), { x: start.x - 40, y: start.y + 30 });
     };
     const by = (from: Point): Point => ({ x: from.x - 40, y: from.y + 30 });
-    await moves((from) => drag(page, from, by(from)), await emptySpot(alice));
-    await expect(selected).toBeVisible(); // moving the board is not a click on it
-
     await moves(async (from) => {
       await page.mouse.move(from.x, from.y);
       await page.mouse.down({ button: "middle" });
@@ -89,6 +102,7 @@ test.describe("with the mouse", () => {
     }, await pointIn(shape));
 
     expect(await place(shape)).toBe(placed); // only the view has moved
+    await expect(selected).toBeVisible();
     const empty = await emptySpot(alice);
     await page.mouse.click(empty.x, empty.y);
     await expect(selected).toHaveCount(0);
@@ -131,10 +145,11 @@ test.describe("with the mouse", () => {
     await expect(bob.locator(".wv-arrow")).toHaveCount(3);
 
     await ellipse(alice).click();
-    await alice.getByRole("button", { name: "To front" }).click();
+    await alice.getByTitle("To front").click();
     await expect(bob.locator(".wv-world :is(.wv-shape, .wv-card)").last()).toHaveClass(/wv-ellipse/);
-    await alice.getByRole("button", { name: "Delete" }).click();
+    await alice.getByTitle("Delete").click();
     await expect(ellipse(bob)).toHaveCount(0);
+    await expect(bob.locator(".wv-arrow")).toHaveCount(1); // both arrows attached to it are gone too
 
     const empty = await emptySpot(alice);
     await page.mouse.dblclick(empty.x, empty.y);

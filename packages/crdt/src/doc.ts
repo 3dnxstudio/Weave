@@ -48,6 +48,7 @@ export class WeaveDoc {
   private transport: SyncTransport | undefined;
   private unsubscribeTransport: (() => void) | undefined;
   private readonly listeners = new Set<DocListener>();
+  private changes = 0;
   private batchDepth = 0;
   private batchedPatches: CRDTMapState[] = [];
   private recorder: ChangeRecorder | undefined;
@@ -91,6 +92,11 @@ export class WeaveDoc {
   /** Tells `recorder` about every write made here from now on (see `UndoManager`). */
   attachRecorder(recorder: ChangeRecorder): void {
     this.recorder = recorder;
+  }
+
+  /** Different after each change, even in the middle of a batch: what was read before may be out of date. */
+  get revision(): number {
+    return this.changes;
   }
 
   getClock(): HLC {
@@ -430,6 +436,7 @@ export class WeaveDoc {
     }
     const changed = this.root.merge(remote);
     if (changed) {
+      this.changes++;
       this.notify("remote");
     }
     return changed;
@@ -465,6 +472,7 @@ export class WeaveDoc {
   }
 
   private emitLocalDelta(patch: CRDTMapState, hlc: HLC): void {
+    this.changes++;
     if (this.batchDepth > 0) {
       this.batchedPatches.push(patch);
       return;

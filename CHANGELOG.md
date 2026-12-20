@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Selecting on a board: `on lasso(area)` on a `viewport`, the function `overlaps(a, b)`, and `frame(around:)`, which outlines items and resizes them together with `on resize(item, box)`.
+- `arrow` and `line` can be attached to shapes with `from:` and `to:`, and follow them.
+- `on drag` gives `e.dx` and `e.dy`, `on click` gives `e.shift`, and a `card` on a board takes `w:` and `h:`.
+- Initial items can refer to each other: `column: columns[0].$id`. It was silently empty until now.
+- WeaveBoard: several shapes can be selected, moved, resized and connected, and everyone sees what the others have selected.
+
+### Changed
+- A whole drag is undone at once, even with a pause in the middle.
+- A drag is no longer followed by a click, and starts after 3 pixels, or 8 with a finger.
+- A shape without any event lets the pointer through.
+- Reading a shared list no longer copies it every time, which makes apps with long lists faster.
+
 ## [0.12.0] - 2026-12-20
 
 ### Added
