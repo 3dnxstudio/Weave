@@ -371,6 +371,20 @@ view {
     expect(codes(`card(on close: o = false)`)).toEqual(["E008"]);
   });
 
+  it("compiles @text into a text edited character by character", () => {
+    const source = (init: string, view = "textarea(bind: body)") =>
+      compile(`shared body @text = ${init}\naction sign() { body += "!" }\nview { ${view} button(body, on click: sign) }`);
+    const result = source(`"Hello"`);
+    expect(result.diagnostics).toEqual([]);
+    expect(result.schema.shared.body).toEqual({ kind: "rga-text", initial: "Hello" });
+    expect(result.code).toMatch(/rt\.bindSharedText\(app, textarea_\d+, "body"\);/);
+    expect(source(`"a"`, `input(bind: body)`).code).toContain("rt.bindSharedText(");
+    expect(source(`"a"`, `select(bind: body, options: ["a", "b"])`).code).toContain("rt.bindValue(");
+    for (const init of ["0", "[]", "{ a: 1 }"]) {
+      expect(source(init).diagnostics.map((d) => d.code), init).toContain("E006");
+    }
+  });
+
   it("E004: detects writes to undeclared fields of a shared object", () => {
     const result = compile(`shared s = { theme: "a" }\naction go() { s.thme = "b" }\nview { text(s.theme) }`);
     expect(result.diagnostics.map((d) => d.code)).toEqual(["E004"]);

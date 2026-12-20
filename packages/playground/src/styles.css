@@ -656,7 +656,8 @@ body {
 
 .pg-kind-badge.shared,
 .pg-schema-title .pg-kind-badge.lww,
-.pg-schema-title .pg-kind-badge.pn-counter { color: var(--shared); }
+.pg-schema-title .pg-kind-badge.pn-counter,
+.pg-schema-title .pg-kind-badge.rga-text { color: var(--shared); }
 .pg-kind-badge.presence { color: var(--presence); }
 .pg-kind-badge.local { color: var(--local); }
 

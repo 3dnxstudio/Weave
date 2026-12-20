@@ -13,6 +13,9 @@ export function joinStates(a: CRDTState, b: CRDTState): CRDTState {
   if (a.kind === "pn-counter" && b.kind === "pn-counter") {
     return { ...a, pos: joinTotals(a.pos, b.pos), neg: joinTotals(a.neg, b.neg) };
   }
+  if (a.kind === "rga-text" && b.kind === "rga-text") {
+    return { kind: "rga-text", runs: [...a.runs, ...b.runs] };
+  }
   if (a.kind === "crdt-map" && b.kind === "crdt-map") {
     return { kind: "crdt-map", fields: joinRecords(a.fields, b.fields, joinStates) };
   }

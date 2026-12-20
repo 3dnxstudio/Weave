@@ -388,7 +388,11 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
       }
     }
 
-    if (bindArg) {
+    const bound = bindArg && mutationTargets.get(bindArg.expr);
+    const isSharedText = bound?.kind === "shared" && schema.shared[bound.name]?.kind === "rga-text";
+    if (isSharedText && (node.tag === "input" || node.tag === "textarea")) {
+      lines.push(`${indent}rt.bindSharedText(app, ${elVar}, ${JSON.stringify(bound.name)});`);
+    } else if (bindArg) {
       const setter = emitAssignment(bindArg.expr, "=", "val", scope);
       if (node.tag === "checkbox") {
         lines.push(

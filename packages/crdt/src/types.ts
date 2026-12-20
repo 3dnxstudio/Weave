@@ -12,10 +12,11 @@ export interface HLC {
 export type CRDTFieldSchema =
   | { kind: "lww"; initial: unknown }
   | { kind: "pn-counter"; initial: number }
+  | { kind: "rga-text"; initial: string }
   | { kind: "crdt-map"; fields: Record<string, CRDTFieldSchema> }
   | { kind: "or-list"; item: CRDTFieldSchema };
 
-/** Serializable state (and delta) representations of the four CRDT primitives. */
+/** Serializable state (and delta) representations of the CRDT primitives. */
 export interface LWWRegisterState<T = unknown> {
   kind: "lww";
   value: T;
@@ -27,6 +28,26 @@ export interface PNCounterState {
   initial: number;
   pos: Record<NodeId, number>;
   neg: Record<NodeId, number>;
+}
+
+/** Identity of a character: `seq` grows with each character, `site` tells who typed it. */
+export type RGAId = [seq: number, site: string];
+
+/**
+ * Characters of one site whose `seq` follow each other, each one typed after the previous one, and the first
+ * one after `left` (`null` for the start of the text). Has either a `text`, or a number of `deleted` ones.
+ */
+export interface RGARun {
+  seq: number;
+  site: string;
+  left: RGAId | null;
+  text?: string;
+  deleted?: number;
+}
+
+export interface RGATextState {
+  kind: "rga-text";
+  runs: RGARun[];
 }
 
 export interface CRDTMapState {
@@ -52,6 +73,7 @@ export interface ORListState {
 export type CRDTState =
   | LWWRegisterState<unknown>
   | PNCounterState
+  | RGATextState
   | CRDTMapState
   | ORListState;
 

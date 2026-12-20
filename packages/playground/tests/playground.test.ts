@@ -9,7 +9,7 @@ import { TEMPLATES } from "../src/templates.js";
 
 describe("@weave/playground", () => {
   it("compiles and loads every application template, identical to its file in examples/", () => {
-    for (const id of ["ideas", "kanban", "groceries", "stickies"]) {
+    for (const id of ["ideas", "kanban", "groceries", "doc", "stickies"]) {
       const tpl = TEMPLATES.find((t) => t.id === id)!;
       expect(tpl.source).toBe(readFileSync(resolve(process.cwd(), `examples/${id}.wv`), "utf8"));
       const { compileResult, room } = compileSource(tpl.source);
