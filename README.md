@@ -94,7 +94,7 @@ The compiler inspects every write site for each `shared` variable (including lis
 | `push` / `insert` / `move` / `remove` | **OR-List** (fractional base-62 order keys) | Concurrent inserts, moves & removes converge, and moving an item keeps concurrent edits |
 | Text with `@text` | **RGA text** | Merges what several people write, letter by letter |
 | Nested object `{ ... }` | **CRDT-Map** | Field-by-field merge (edit text + upvote concurrently) |
-| Invalid distributed ops (`peers` write, mixed `=` & `+=`) | **Diagnostics `E001`–`E008`, `W001`–`W004`** | Caught **at compile time** with Rust/Elm-style hints |
+| Invalid distributed ops (`peers` write, mixed `=` & `+=`) | **Diagnostics `E001`–`E009`, `W001`–`W004`** | Caught **at compile time** with Rust/Elm-style hints |
 
 ---
 
@@ -189,7 +189,7 @@ code --install-extension packages/vscode/build/weave.vsix
 
 - [x] **M0 — CRDT Core & Convergence Proof**: HLC, `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList` (base-62 order keys), `WeaveDoc` (1-RTT bidirectional anti-entropy), `VirtualNetwork`, and 1,000-scenario chaotic fuzzing (100% convergence)
 - [x] **M1 — Compiler & Runtime v0**: Lexer (with `"${...}"` interpolation), Parser, CRDT inference through `computed` provenance, diagnostics `E001`–`E005` / `W001`–`W002`, ES module codegen, fine-grained DOM runtime with keyed `$id` Proxy reconciliation, `PresenceManager`, `BroadcastChannelTransport`, and `weave check`
-- [x] **M2 — Interactive Split-Screen Playground**: Live `.wv` editor (< 2 ms compile), 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, live delta/schema/JS inspector, live state preservation across edits, `#code=` shareable URLs, and standalone real-tab mode (`BroadcastChannel`) — static bundle of about **57 kB gzipped**
+- [x] **M2 — Interactive Split-Screen Playground**: Live `.wv` editor (< 2 ms compile), 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, live delta/schema/JS inspector, live state preservation across edits, `#code=` shareable URLs, and standalone real-tab mode (`BroadcastChannel`) — static bundle of about **62 kB gzipped**
 - [x] **M3 — Full CLI, Offline Persistence & Cross-Device Relay**: Schema-blind `@weave/relay` WebSocket server, `WebSocketRelayTransport` with exponential reconnect, `IndexedDBStorage` offline persistence, `slider`/`select` components, scoped effect disposal, and `weave check` / `weave build` (single-file HTML) / `weave dev` (LAN-ready PC ↔ phone sync)
 - [x] **v0.3.0 — Movable lists**: `move` and `batch` keep concurrent edits when items are reordered, *Team Board* Kanban example, Playground with scope colors, live packets and a guided offline scenario
 - [x] **v0.4.0 — Drag and drop**: `draggable` and `on drop` with the mouse or a finger, `modal`, `drawer`, `tag` and `avatar`
@@ -199,6 +199,7 @@ code --install-extension packages/vscode/build/weave.vsix
 - [x] **M4 — VS Code extension**: colors, errors as you type, and tooltips showing how each shared value is merged
 - [x] **M4 — Undo and redo**: `undo()` and `redo()` only take back what you did, never what others did
 - [x] **M4 — Comfort of `weave dev`**: open pages reload when the file is saved, and a QR code opens the app on a phone
+- [x] **Components and styles**: reusable `component`s that keep track of shared items, and `style` blocks with themes
 - [ ] **Next:** npm packages
 
 ---
@@ -210,7 +211,7 @@ code --install-extension packages/vscode/build/weave.vsix
 | [docs/README.md](docs/README.md) | Documentation index and reading order |
 | [docs/00-overview.md](docs/00-overview.md) | Executive summary: thesis, core design, current status |
 | [docs/01-motivation-and-prior-art.md](docs/01-motivation-and-prior-art.md) | The 5-layer tax of collaborative web apps & comparison with existing tools |
-| [docs/02-language-spec.md](docs/02-language-spec.md) | Complete syntax, EBNF grammar, static rules `E000`–`E008` and `W001`–`W004`, and annotated examples |
+| [docs/02-language-spec.md](docs/02-language-spec.md) | Complete syntax, EBNF grammar, static rules `E000`–`E009` and `W001`–`W004`, and annotated examples |
 | [docs/03-crdt-and-sync-model.md](docs/03-crdt-and-sync-model.md) | CRDT math, HLC, base-62 order keys, 1-RTT sync protocol, transports & honest limits |
 | [docs/04-compiler-and-runtime.md](docs/04-compiler-and-runtime.md) | Compiler pipeline, real generated JS output, diagnostics, and reactive DOM runtime |
 | [docs/05-playground-and-demo.md](docs/05-playground-and-demo.md) | Split-screen Playground architecture and scripted 3-minute live demo |

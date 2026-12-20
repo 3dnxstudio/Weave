@@ -23,6 +23,12 @@ interface InternalEntry {
   restored?: HLC;
 }
 
+/** Clock of the item at `index` of the initial content of a list. Earlier than any real one. */
+const initialClock = (index: number): HLC => ({ ts: 0, count: index + 1, node: "" });
+
+/** Identity of this item. The same on every peer: nobody added it. */
+export const initialItemId = (index: number): string => formatHLC(initialClock(index));
+
 export interface ORListItemView<T = unknown> {
   id: string;
   value: T;
@@ -43,10 +49,13 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
   private readonly itemSchema: CRDTFieldSchema;
   private readonly buildNode: NodeBuilder;
   private readonly entries = new Map<string, InternalEntry>();
+  private readonly initialIds: ReadonlySet<string>;
 
-  constructor(itemSchema: CRDTFieldSchema, buildNode: NodeBuilder) {
+  constructor(itemSchema: CRDTFieldSchema, buildNode: NodeBuilder, initial: readonly unknown[] = []) {
     this.itemSchema = itemSchema;
     this.buildNode = buildNode;
+    initial.forEach((value, index) => this.push(value as T, initialClock(index)));
+    this.initialIds = new Set(this.entries.keys());
   }
 
   private sortedActiveEntries(): InternalEntry[] {
@@ -220,6 +229,7 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
     let forgotten = 0;
     for (const entry of this.entries.values()) {
       if (!isDeleted(entry) || entry.deletedAt!.ts >= now - olderThanMs) continue;
+      if (this.initialIds.has(entry.id)) continue; // It would be back the next time the app starts
       this.entries.delete(entry.id);
       forgotten++;
     }

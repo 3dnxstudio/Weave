@@ -17,6 +17,6 @@ export function createNodeFromSchema(schema: CRDTFieldSchema): CRDTNode {
     case "crdt-map":
       return new CRDTMap(schema.fields, createNodeFromSchema);
     case "or-list":
-      return new ORList(schema.item, createNodeFromSchema);
+      return new ORList(schema.item, createNodeFromSchema, schema.initial);
   }
 }

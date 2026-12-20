@@ -1,8 +1,9 @@
-import { UndoManager, WeaveDoc, type ListReplaceEntry, type PeerState } from "@weave/crdt";
+import { UndoManager, WeaveDoc, type ListReplaceEntry } from "@weave/crdt";
 import { PresenceManager } from "./presence.js";
 import type {
   CreateAppOptions,
   NetworkStatus,
+  Peer,
   PeersList,
   SharedListItem,
   WeaveAppInstance
@@ -164,7 +165,9 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     : Promise.resolve();
 
   const makePeersList = (): PeersList => {
-    const arr = presence.getPeers() as PeerState[] & { count: number };
+    const arr = presence.getPeers().map(
+      ({ id, name, color, presence: values, lastSeen }): Peer => ({ lastSeen, ...values, id, name, color, presence: values })
+    ) as Peer[] & { count: number };
     Object.defineProperty(arr, "count", {
       value: arr.length,
       enumerable: false,

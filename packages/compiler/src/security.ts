@@ -5,10 +5,11 @@ import type { Diagnostic, SourceSpan } from "./types.js";
  * Named arguments accepted by UI components. Everything else is refused: most are written to the DOM
  * with `setAttribute`, where a name such as `onclick` or `srcdoc` would turn a string into code.
  * Keep in sync with `SAFE_PROPS` in `@weave/runtime` (checked by `security.test.ts`), except for `bind`,
- * `draggable` and `open`, which have their own code and never become attributes.
+ * `class`, `draggable` and `open`, which have their own code and never become attributes.
  */
 export const ALLOWED_NAMED_ARGS: ReadonlySet<string> = new Set([
   "bind",
+  "class",
   "draggable",
   "open",
   "placeholder",
@@ -126,13 +127,16 @@ export function checkSecurity(program: ProgramNode): Diagnostic[] {
     }
   };
 
-  const visitArg = (arg: ElementArg): void => {
+  // Arguments of a custom component are values given to its parameters, checked by the analyzer
+  const components = new Set(program.components.map((component) => component.name));
+
+  const visitArg = (arg: ElementArg, isComponent: boolean): void => {
     switch (arg.kind) {
       case "PositionalArg":
         visitExpr(arg.expr);
         return;
       case "NamedArg":
-        if (!ALLOWED_NAMED_ARGS.has(arg.name)) {
+        if (!isComponent && !ALLOWED_NAMED_ARGS.has(arg.name)) {
           diagnostics.push({
             code: "E008",
             severity: "error",
@@ -165,7 +169,7 @@ export function checkSecurity(program: ProgramNode): Diagnostic[] {
         node.alternate?.forEach(visitView);
         return;
       case "Element":
-        node.args.forEach(visitArg);
+        for (const arg of node.args) visitArg(arg, components.has(node.tag));
         node.children.forEach(visitView);
         return;
       default:
@@ -186,6 +190,10 @@ export function checkSecurity(program: ProgramNode): Diagnostic[] {
   for (const action of program.actions) {
     checkName(action.name, action.span);
     action.body.forEach(visitStmt);
+  }
+  for (const component of program.components) {
+    checkName(component.name, component.span);
+    component.children.forEach(visitView);
   }
   for (const hook of program.view?.hooks ?? []) hook.body.forEach(visitStmt);
   program.view?.children.forEach(visitView);

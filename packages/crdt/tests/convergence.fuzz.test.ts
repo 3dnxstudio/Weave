@@ -25,7 +25,8 @@ const fuzzSchema: Record<string, CRDTFieldSchema> = {
         votes: { kind: "pn-counter", initial: 0 },
         done: { kind: "lww", initial: false }
       }
-    }
+    },
+    initial: [{ text: "First", votes: 1, done: false }, { text: "Second" }]
   }
 };
 

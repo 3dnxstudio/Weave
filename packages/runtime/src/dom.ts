@@ -2,12 +2,22 @@ import type { WeaveAppInstance } from "./types.js";
 
 const STYLE_ID = "weave-default-styles";
 
+/** `paper`, `surface`, `ink` and `accent` are the theme: the other colors of the app derive from them. */
 const DEFAULT_CSS = `
 .wv-app {
+  --paper: #faf9fc;
+  --surface: #ffffff;
+  --ink: #22202b;
+  --accent: #6a70f5;
+  --dim: color-mix(in srgb, var(--ink) 76%, var(--surface));
+  --line: color-mix(in srgb, var(--ink) 12%, var(--surface));
+  --edge: color-mix(in srgb, var(--ink) 20%, var(--surface));
+  --hover: color-mix(in srgb, var(--ink) 5%, var(--surface));
+  --soft: color-mix(in srgb, var(--ink) 8%, var(--surface));
   position: relative;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #22202b;
-  background: #faf9fc;
+  color: var(--ink);
+  background: var(--paper);
   min-height: 100%;
   padding: 16px;
   box-sizing: border-box;
@@ -20,61 +30,72 @@ const DEFAULT_CSS = `
 .wv-app, .wv-col, .wv-card, .wv-overlay-body { --wv-field-flex: 0 1 auto; --wv-badge-self: flex-start; }
 .wv-header, .wv-row { --wv-field-flex: 1; --wv-badge-self: auto; }
 .wv-app [hidden] { display: none; }
-.wv-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid #e6e3ed; }
+.wv-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .wv-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .wv-col { display: flex; flex-direction: column; gap: 8px; }
 .wv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; align-items: start; }
-.wv-card { background: #ffffff; border: 1px solid #e6e3ed; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 1px 2px rgba(34, 32, 43, 0.06); }
+.wv-card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 1px 2px rgba(34, 32, 43, 0.06); }
 .wv-title { margin: 0; font-size: 1.2rem; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
 .wv-text { margin: 0; font-size: 0.95rem; line-height: 1.45; overflow-wrap: anywhere; }
 .wv-row > .wv-text { flex: 1 1 auto; }
-.wv-badge { display: inline-flex; align-items: center; align-self: var(--wv-badge-self); padding: 2px 9px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; font-variant-numeric: tabular-nums; background: #eeebf4; color: #57516a; }
-.wv-button { padding: 6px 12px; border: 1px solid #d5d0e0; border-radius: 8px; background: #ffffff; color: #22202b; font: inherit; font-weight: 600; font-size: 0.88rem; font-variant-numeric: tabular-nums; cursor: pointer; transition: background 120ms, border-color 120ms; }
-.wv-button:hover { background: #f3f1f8; border-color: #bcb5cc; }
-.wv-button:active { background: #e9e5f1; }
+.wv-badge { display: inline-flex; align-items: center; align-self: var(--wv-badge-self); padding: 2px 9px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; font-variant-numeric: tabular-nums; background: var(--soft); color: var(--dim); }
+.wv-button { padding: 6px 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; font-weight: 600; font-size: 0.88rem; font-variant-numeric: tabular-nums; cursor: pointer; transition: background 120ms, border-color 120ms; }
+.wv-button:hover { background: var(--hover); border-color: color-mix(in srgb, var(--ink) 32%, var(--surface)); }
+.wv-button:active { background: var(--soft); }
 .wv-button:disabled { opacity: 0.45; cursor: not-allowed; }
-.wv-input, .wv-textarea, .wv-select { padding: 7px 10px; border: 1px solid #d5d0e0; border-radius: 8px; font: inherit; font-size: 0.95rem; background: #ffffff; color: inherit; flex: var(--wv-field-flex); min-width: 120px; }
-.wv-input::placeholder, .wv-textarea::placeholder { color: #756e87; }
-.wv-app :is(.wv-button, .wv-input, .wv-textarea, .wv-select, .wv-checkbox, .wv-slider, .wv-overlay-close):focus-visible { outline: 2px solid #6a70f5; outline-offset: 1px; }
-.wv-checkbox { width: 18px; height: 18px; margin: 0; accent-color: #6a70f5; cursor: pointer; }
-.wv-slider { accent-color: #6a70f5; cursor: pointer; min-width: 120px; }
-.wv-canvas { position: relative; min-height: 360px; flex: 1; border: 1px solid #e6e3ed; border-radius: 12px; background: radial-gradient(#d5d0e0 1px, transparent 1px) 0 0 / 18px 18px #ffffff; overflow: hidden; }
+.wv-input, .wv-textarea, .wv-select { padding: 7px 10px; border: 1px solid var(--edge); border-radius: 8px; font: inherit; font-size: 0.95rem; background: var(--surface); color: inherit; flex: var(--wv-field-flex); min-width: 120px; }
+.wv-input::placeholder, .wv-textarea::placeholder { color: color-mix(in srgb, var(--ink) 62%, var(--surface)); }
+.wv-app :is(.wv-button, .wv-input, .wv-textarea, .wv-select, .wv-checkbox, .wv-slider, .wv-overlay-close):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wv-checkbox { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.wv-slider { accent-color: var(--accent); cursor: pointer; min-width: 120px; }
+.wv-canvas { position: relative; min-height: 360px; flex: 1; border: 1px solid var(--line); border-radius: 12px; background: radial-gradient(var(--edge) 1px, transparent 1px) 0 0 / 18px 18px var(--surface); overflow: hidden; }
 /* Top-level cards of a canvas: for and if blocks wrap them in <div>s without a class, so ">" would miss them */
 .wv-canvas .wv-card:not(.wv-canvas [class] .wv-card) { position: absolute; width: 190px; cursor: grab; user-select: none; touch-action: none; }
 .wv-cursor { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 50; transition: transform 45ms linear; }
 .wv-cursor-dot { display: block; width: 14px; height: 18px; clip-path: polygon(0 0, 100% 62%, 52% 66%, 27% 100%); }
 .wv-cursor-label { position: absolute; top: 15px; left: 11px; padding: 2px 7px; border-radius: 3px 8px 8px 8px; color: #ffffff; font-size: 0.72rem; font-weight: 600; white-space: nowrap; }
-.wv-status-bar { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: #e5f5ee; color: #14694d; }
-.wv-status-bar.is-offline { background: #fdeceb; color: #a3302a; }
-.wv-tag { --wv-tint: var(--wv-color, #57516a); display: inline-flex; align-items: center; align-self: var(--wv-badge-self); padding: 2px 9px; border-radius: 6px; font-size: 0.78rem; font-weight: 600; background: color-mix(in srgb, var(--wv-tint) 14%, white); color: color-mix(in srgb, var(--wv-tint) 72%, black); }
+.wv-status-bar { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: color-mix(in srgb, #1fa97c 14%, var(--surface)); color: color-mix(in srgb, #1fa97c 55%, var(--ink)); }
+.wv-status-bar.is-offline { background: color-mix(in srgb, #e5484d 13%, var(--surface)); color: color-mix(in srgb, #e5484d 66%, var(--ink)); }
+.wv-tag { --wv-tint: var(--wv-color, var(--dim)); display: inline-flex; align-items: center; align-self: var(--wv-badge-self); padding: 2px 9px; border-radius: 6px; font-size: 0.78rem; font-weight: 600; background: color-mix(in srgb, var(--wv-tint) 14%, var(--surface)); color: color-mix(in srgb, var(--wv-tint) 68%, var(--ink)); }
 .wv-avatar { display: inline-flex; align-items: center; justify-content: center; align-self: var(--wv-badge-self); flex: none; width: 26px; height: 26px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; background-color: var(--wv-color, #57516a); color: #ffffff; cursor: default; }
 .wv-draggable { cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .wv-draggable :is(input, textarea) { user-select: text; -webkit-user-select: text; }
 .wv-draggable.is-lifted { opacity: 0.35; cursor: grabbing; }
 .wv-app .wv-drag-ghost { position: fixed; top: 0; left: 0; z-index: 1000; margin: 0; pointer-events: none; box-shadow: 0 14px 30px rgba(34, 32, 43, 0.24); }
-.wv-drop-line { position: fixed; z-index: 1001; border-radius: 2px; background: #6a70f5; pointer-events: none; }
+.wv-drop-line { position: fixed; z-index: 1001; border-radius: 2px; background: var(--accent); pointer-events: none; }
 .wv-dropzone { align-self: stretch; min-height: 84px; border-radius: 10px; }
-.wv-dropzone.is-drop-target { background: rgba(106, 112, 245, 0.07); box-shadow: 0 0 0 5px rgba(106, 112, 245, 0.07); }
-.wv-modal, .wv-drawer { padding: 0; border: 0; overflow: auto; background: #ffffff; color: inherit; outline: none; box-shadow: 0 20px 60px rgba(34, 32, 43, 0.3); }
+.wv-dropzone.is-drop-target { background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 8%, transparent); }
+.wv-modal, .wv-drawer { padding: 0; border: 0; overflow: auto; background: var(--surface); color: inherit; outline: none; box-shadow: 0 20px 60px rgba(34, 32, 43, 0.3); }
 .wv-modal { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border-radius: 14px; animation: wv-modal-in 140ms ease-out; }
 .wv-drawer { width: min(360px, calc(100vw - 44px)); max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 auto; border-radius: 14px 0 0 14px; animation: wv-drawer-in 160ms ease-out; }
 .wv-modal::backdrop, .wv-drawer::backdrop { background: rgba(34, 32, 43, 0.4); }
 .wv-overlay-body { display: flex; flex-direction: column; gap: 14px; min-height: 100%; box-sizing: border-box; padding: 16px 20px 22px; }
 .wv-overlay-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.wv-overlay-close { width: 34px; height: 34px; margin-right: -8px; border: 0; border-radius: 8px; background: transparent; color: #57516a; font: inherit; cursor: pointer; }
-.wv-overlay-close:hover { background: #f3f1f8; }
+.wv-overlay-close { width: 34px; height: 34px; margin-right: -8px; border: 0; border-radius: 8px; background: transparent; color: var(--dim); font: inherit; cursor: pointer; }
+.wv-overlay-close:hover { background: var(--hover); }
 @keyframes wv-modal-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes wv-drawer-in { from { opacity: 0; transform: translateX(32px); } }
 @media (prefers-reduced-motion: reduce) { .wv-modal, .wv-drawer { animation: none; } }
 `;
 
-export function injectDefaultStyles(): void {
+function injectStyles(id: string, text: string): void {
   if (typeof document === "undefined") return;
-  if (document.getElementById(STYLE_ID)) return;
-  const style = document.createElement("style");
-  style.id = STYLE_ID;
-  style.textContent = DEFAULT_CSS;
-  document.head.appendChild(style);
+  let style = document.getElementById(id);
+  if (!style) {
+    style = document.createElement("style");
+    style.id = id;
+    document.head.appendChild(style);
+  }
+  if (style.textContent !== text) style.textContent = text;
+}
+
+export function injectDefaultStyles(): void {
+  injectStyles(STYLE_ID, DEFAULT_CSS);
+}
+
+/** Adds the `style { ... }` blocks of the app, already checked by the compiler, after the default ones. */
+export function injectAppStyles(css: string): void {
+  injectStyles(`${STYLE_ID}-app`, css);
 }
 
 const TAG_MAP: Record<string, string> = {
@@ -235,6 +256,24 @@ export const SAFE_PROPS: ReadonlySet<string> = new Set([
 
 /** HTML attributes that apply as soon as they are present: even `disabled="false"` disables an element. */
 const BOOLEAN_PROPS: ReadonlySet<string> = new Set(["disabled", "readonly", "hidden"]);
+
+/**
+ * Sets the classes of `class:`, separated by spaces. A false condition gives none: `class: isOpen && "open"`.
+ * They may come from shared data, so anything else than letters, digits, `-` and `_` is replaced. Their prefix
+ * keeps them apart from the internal `wv-` classes.
+ */
+export function bindClass(app: WeaveAppInstance, el: HTMLElement, getter: () => unknown): void {
+  let current: string[] = [];
+  app.effect(() => {
+    const value = getter();
+    const names = value === false ? [] : String(value ?? "").split(/\s+/).filter(Boolean);
+    const next = names.map((name) => `c-${name.replace(/[^\w-]/g, "-")}`);
+    if (next.join(" ") === current.join(" ")) return;
+    el.classList.remove(...current);
+    el.classList.add(...next);
+    current = next;
+  });
+}
 
 export function bindProp(
   app: WeaveAppInstance,

@@ -1,5 +1,6 @@
 import type {
   ActionDeclNode,
+  ComponentDeclNode,
   AppDeclNode,
   AssignOp,
   CRDTAnnotation,
@@ -14,6 +15,7 @@ import type {
   ProgramNode,
   StateDeclNode,
   StmtNode,
+  StyleNode,
   TemplatePart,
   ViewDeclNode,
   ViewEventHook,
@@ -172,6 +174,40 @@ export function parse(tokens: Token[]): ParseResult {
       body,
       span: mergeSpan(start.span, previous().span)
     };
+  };
+
+  const parseComponentDecl = (): ComponentDeclNode => {
+    const start = advance(); // 'component'
+    const nameTok = expect("IDENT", "a component name");
+    const params: ComponentDeclNode["params"] = [];
+    if (match("LPAREN")) {
+      if (!check("RPAREN") && !isAtEnd()) {
+        do {
+          const event = match("KEYWORD", "on") !== null;
+          const param = event
+            ? expectIdentOrKeywordName("an event name")
+            : expect("IDENT", "a parameter name, or 'on' followed by an event name");
+          params.push({ name: param.value, event, span: param.span });
+        } while (match("COMMA"));
+      }
+      expect("RPAREN", "')'");
+    }
+    const children = parseViewBlock();
+    return {
+      kind: "ComponentDecl",
+      name: nameTok.value,
+      params,
+      children,
+      span: mergeSpan(start.span, previous().span)
+    };
+  };
+
+  const parseStyle = (): StyleNode => {
+    advance(); // 'style'
+    const open = expect("LBRACE", "'{'");
+    const text = match("STYLE");
+    expect("RBRACE", "'}'");
+    return { kind: "Style", text: text?.value ?? "", span: text?.span ?? open.span };
   };
 
   const parseEventParams = (): string[] => {
@@ -641,6 +677,8 @@ export function parse(tokens: Token[]): ParseResult {
   const states: StateDeclNode[] = [];
   const computeds: ComputedDeclNode[] = [];
   const actions: ActionDeclNode[] = [];
+  const components: ComponentDeclNode[] = [];
+  const styles: StyleNode[] = [];
   let view: ViewDeclNode | undefined;
 
   while (!isAtEnd()) {
@@ -668,10 +706,20 @@ export function parse(tokens: Token[]): ParseResult {
       }
     }
 
+    // Only special at the top level, so they stay available as names
+    if (check("IDENT", "component") && peek(1).kind === "IDENT") {
+      components.push(parseComponentDecl());
+      continue;
+    }
+    if (check("IDENT", "style") && peek(1).kind === "LBRACE") {
+      styles.push(parseStyle());
+      continue;
+    }
+
     errorAt(
       tok.span,
       `Unexpected top-level token '${tok.value || tok.kind}'.`,
-      "Expected one of: app, local, shared, presence, computed, action, or view."
+      "Expected one of: app, local, shared, presence, computed, action, component, style, or view."
     );
     advance();
   }
@@ -682,6 +730,8 @@ export function parse(tokens: Token[]): ParseResult {
     states,
     computeds,
     actions,
+    components,
+    styles,
     view,
     span: mergeSpan(startSpan, previous().span)
   };

@@ -61,6 +61,9 @@ A move only writes a new `orderKey` and the `orderClock` at which it was chosen.
 - **Delta:** the position alone travels. The fields of an object item are not repeated.
 - **Compatibility:** `orderClock` is absent until an item moves for the first time, and an absent clock loses against any other. Lists saved by v0.2.1 and earlier load unchanged, but peers still running these versions ignore moves and keep showing the previous order.
 
+### Initial Content of a List
+The items of `shared columns = [{ name: "To do" }]` are created by every peer, with the same ID, order key and clock, earlier than any real one (`initialItemId`). Two peers that start offline therefore have the same items, not two copies, and any later change wins over the initial one. Deleted ones are never forgotten by `compactTombstones`: they would be back the next time the app starts.
+
 ### Deleted Items (`ORList.restore`, `ORList.compactTombstones`)
 A deleted item stays in the list as a tombstone, with its content, so that a peer that was away does not bring it back.
 

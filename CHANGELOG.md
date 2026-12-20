@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-20
+
+### Added
+- `component TaskCard(task, on open) { ... }`: pieces of view to use several times. They can write to the shared items they receive, and what they show follows the values given to them.
+- `style { ... }`: CSS limited to the app, with classes given by `class:`, states, `@media`, and theme variables from which all the default colors derive. It cannot load anything nor reach the page around the app (`E009`).
+- The Team Board example has shared columns to add, rename and reorder, a private search, notes and points for each task, and a dark theme.
+- VS Code extension: colors for components and styles, and a snippet for each.
+
+### Fixed
+- The initial content of a shared list, as in `shared columns = [{ name: "To do" }]`, was silently ignored. It is now the same for everyone, without duplicates.
+
 ## [0.9.0] - 2026-12-20
 
 ### Added
@@ -147,7 +158,8 @@ First public baseline completing milestones **M0 (CRDT Core)**, **M1 (Compiler &
 - **`@weave/playground` (M2):** Live split-screen browser Playground with sub-2 ms in-browser compilation, 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, 3-tab inspector (Deltas, Inferred CRDT Schema, Generated JS), standalone multi-tab mode (`BroadcastChannel`), and 4 interactive templates.
 - **Examples & Documentation:** Runnable reference apps (`examples/ideas.wv`, `examples/groceries.wv`, `examples/stickies.wv`), full English specification & architecture docs (`docs/00-overview.md`–`docs/06-roadmap-and-scope.md`), two-developer M3 execution plan (`docs/07-dev-plan-m3.md`), CI workflow, and automated GitHub Pages deployment.
 
-[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/3dnxstudio/Weave/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/3dnxstudio/Weave/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/3dnxstudio/Weave/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/3dnxstudio/Weave/compare/v0.6.0...v0.7.0

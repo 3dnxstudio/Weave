@@ -17,8 +17,9 @@ beforeAll(async () => {
       createOnigScanner: (patterns) => new oniguruma.OnigScanner(patterns),
       createOnigString: (text) => new oniguruma.OnigString(text)
     })),
-    loadGrammar: async () =>
-      textmate.parseRawGrammar(read("packages/vscode/syntaxes/weave.tmLanguage.json"), "weave.tmLanguage.json")
+    // The grammar of CSS comes from VS Code
+    loadGrammar: async (scope) =>
+      scope !== "source.weave" ? null : textmate.parseRawGrammar(read("packages/vscode/syntaxes/weave.tmLanguage.json"), "weave.tmLanguage.json")
   });
   grammar = (await registry.loadGrammar("source.weave"))!;
 });
@@ -51,7 +52,8 @@ function componentsOf(nodes: ViewNode[]): number[] {
 function disagreements(source: string): string[] {
   const scopes = scopesOf(source);
   const { tokens } = lex(source);
-  const components = new Set(componentsOf(parse(tokens).program.view?.children ?? []));
+  const { view, components: custom } = parse(tokens).program;
+  const components = new Set(componentsOf([...(view?.children ?? []), ...custom.flatMap(({ children }) => children)]));
   const problems: string[] = [];
   const expectScope = (start: number, end: number, scope: RegExp): void => {
     for (let i = start; i < end; i++) {
@@ -71,7 +73,13 @@ function disagreements(source: string): string[] {
     const next = tokens[i + 1]!.kind;
     const follows = (...keywords: string[]) => before?.kind === "KEYWORD" && keywords.includes(before.value);
 
-    if (kind === "NUMBER") expectScope(start, end, /^constant\.numeric/);
+    if (kind === "STYLE") {
+      const outside = [...scopes.slice(start, end)].findIndex((at, j) => /\S/.test(source[start + j]!) && !at.includes("meta.embedded.block.css"));
+      if (outside !== -1) problems.push(`style left at ${start + outside}`);
+    } else if (value === "component" && next === "IDENT") expectScope(start, end, /^storage\.type/);
+    else if (value === "style" && tokens[i + 2]?.kind === "STYLE") expectScope(start, end, /^storage\.type/);
+    else if (before?.value === "component" && kind === "IDENT") expectScope(start, end, /^entity\.name\.tag/);
+    else if (kind === "NUMBER") expectScope(start, end, /^constant\.numeric/);
     else if (/^(STRING|TEMPLATE)/.test(kind)) expectScope(start, end, /^(string\.quoted|constant\.character|punctuation\.definition\.interpolation)/);
     else if (kind === "ITEM_ID") expectScope(start, end, /^variable\.other\.property/);
     else if (kind === "AT" || before?.kind === "AT") expectScope(start, end, /^storage\.modifier/);
@@ -98,6 +106,8 @@ describe("colors", () => {
   it.each([
     ["objects inside an interpolation", 'view { text("a ${[{ x: 1 }].count} b ${"c ${1} d"} e") divider text("f") }'],
     ["quotes and braces in strings and comments", 'local a = "{ \\" ${" // "not a string\nlocal b = 1 /* " { */ local c = 2'],
+    ["styles, then what follows", 'style { card:hover { color: red; } /* } */ .a { content: "}"; } @media (min-width: 1px) { .a { gap: 1px; } } } local a = 1'],
+    ["components", "component Row(item, on pick) { card(on click: pick()) { Cell { text(item) } } } view { Row(1, on pick: a()) }"],
     ["texts over several lines", 'local a = "one\nshared two ${me.name}\nthree" local b = 2'],
     ["fields named like keywords", "action go(e) { e.shared.in.view = e.on(1) }"],
     ["names with accents", 'shared idées = [] view { for idée in idées { text(idée.été) } }'],
@@ -117,6 +127,8 @@ describe("snippets", () => {
   const place: Record<string, (code: string) => string> = {
     app: (code) => code,
     view: (code) => code,
+    component: (code) => `shared items = []\n${code}\nview { for item in items { ItemCard(item) } }`,
+    style: (code) => `view { card { } }\n${code}`,
     batch: (code) => `action add() { ${code} }`
   };
   const declaration = (code: string) => `shared items = []\n${code}`;

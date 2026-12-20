@@ -1,3 +1,4 @@
+import { initialItemId } from "@weave/crdt";
 import type { Seed } from "./seed.js";
 
 export interface PlaygroundTemplate {
@@ -71,38 +72,43 @@ view on move(e) -> cursor = { x: e.x, y: e.y } {
   {
     id: "kanban",
     label: "Team Board",
-    description: "Kanban board: drag cards between columns without losing concurrent edits or votes",
+    description: "Kanban board: drag cards between shared columns without losing concurrent edits or votes",
     seed: {
       tasks: [
-        { name: "Draw the poster", status: "todo", priority: "High", votes: 2 },
-        { name: "Book the room", status: "todo", priority: "Normal", votes: 0 },
-        { name: "Record the trailer", status: "doing", priority: "Normal", votes: 1 },
-        { name: "Pick a date", status: "done", priority: "Low", votes: 4 }
+        { name: "Draw the poster", notes: "A2 and a square one for the feed", column: initialItemId(0), priority: "High", points: 3, votes: 2 },
+        { name: "Book the room", notes: "", column: initialItemId(0), priority: "Normal", points: 1, votes: 0 },
+        { name: "Record the trailer", notes: "", column: initialItemId(1), priority: "Normal", points: 8, votes: 1 },
+        { name: "Pick a date", notes: "", column: initialItemId(2), priority: "Low", points: 1, votes: 4 }
       ]
     },
-    source: `app "Team Board" room "sprint-1"
+    source: `app "Team Board" room "board-1"
 
+shared columns = [
+  { name: "To do", color: "#94a3b8" },
+  { name: "Doing", color: "#f59e0b" },
+  { name: "Done", color: "#10b981" }
+]
 shared tasks = []
 presence viewing = null
+
 local draft = ""
+local search = ""
+local priority = "All"
 local openId = null
-local columns = [
-  { id: "todo", name: "To do", color: "#94a3b8" },
-  { id: "doing", name: "Doing", color: "#f59e0b" },
-  { id: "done", name: "Done", color: "#10b981" }
-]
+
+computed shown = tasks.filter(t -> t.name.contains(search) && (priority == "All" || t.priority == priority))
 
 action addTask() {
   if draft.trim() != "" {
-    tasks.push({ name: draft.trim(), status: "todo", priority: "Normal", votes: 0 })
+    tasks.push({ name: draft.trim(), notes: "", column: columns[0].$id, priority: "Normal", points: 1, votes: 0 })
     draft = ""
   }
 }
 
 // One update for the others: nobody sees a task halfway
-action send(task, status, index) {
+action send(task, column, index) {
   batch {
-    task.status = status
+    task.column = column
     tasks.move(task, index)
   }
 }
@@ -110,6 +116,56 @@ action send(task, status, index) {
 action show(id) {
   openId = id
   viewing = id
+}
+
+component Column(column, items) {
+  col(class: "column", on drop(task, index): send(task, column.$id, index)) {
+    row {
+      input(class: "name", bind: column.name)
+      badge(items.count)
+      if column.$id != columns[0].$id {
+        button("⇤", title: "Put this column first", on click: columns.move(column, 0))
+      }
+    }
+    for task in items {
+      TaskCard(task, color: column.color, on open: show(task.$id))
+    }
+  }
+}
+
+component TaskCard(task, color, on open) {
+  card(draggable: task, color: color, on click: open()) {
+    text(task.name)
+    row {
+      button("▲ \${task.votes}", on click: task.votes += 1)
+      badge("\${task.points} pts")
+      if task.priority != "Normal" { tag(task.priority, color: "#e5484d") }
+      for p in peers.filter(p -> p.viewing == task.$id) { avatar(p.name, color: p.color) }
+    }
+  }
+}
+
+component TaskEditor(task) {
+  input(bind: task.name)
+  textarea(bind: task.notes, rows: 4, placeholder: "Notes")
+  row {
+    for column in columns {
+      button(column.name, class: column.$id == task.column && "current",
+             on click: send(task, column.$id, tasks.count))
+    }
+  }
+  row {
+    text("Priority")
+    select(bind: task.priority, options: ["Low", "Normal", "High"])
+  }
+  row {
+    text("\${task.points} points")
+    slider(bind: task.points, min: 0, max: 13)
+  }
+  row {
+    button("▲ \${task.votes}", on click: task.votes += 1)
+    button("Delete", on click: { tasks.remove(task); show(null) })
+  }
 }
 
 view {
@@ -125,46 +181,38 @@ view {
     input(bind: draft, placeholder: "Add a task...", on enter: addTask)
     button("Add", on click: addTask)
   }
+  row {
+    input(bind: search, placeholder: "Search")
+    select(bind: priority, options: ["All", "Low", "Normal", "High"])
+  }
 
-  grid {
+  grid(class: "board") {
     for column in columns {
-      col(on drop(task, index): send(task, column.id, index)) {
-        badge("\${column.name}: \${tasks.filter(t -> t.status == column.id).count}")
-
-        for task in tasks.filter(t -> t.status == column.id) {
-          card(draggable: task, color: column.color, on click: show(task.$id)) {
-            text(task.name)
-            row {
-              button("▲ \${task.votes}", on click: task.votes += 1)
-              if task.priority != "Normal" {
-                tag(task.priority, color: "#e5484d")
-              }
-              for p in peers {
-                if p.viewing == task.$id { avatar(p.name, color: p.color) }
-              }
-            }
-          }
-        }
-      }
+      Column(column, items: shown.filter(t -> t.column == column.$id))
     }
+    button("+ Add a column", on click: columns.push({ name: "New column", color: "#8b5cf6" }))
   }
 
   drawer(open: tasks.filter(t -> t.$id == openId).count > 0, title: "Task", on close: show(null)) {
-    for task in tasks.filter(t -> t.$id == openId) {
-      input(bind: task.name)
-      row {
-        text("Column")
-        select(bind: task.status, options: ["todo", "doing", "done"])
-      }
-      row {
-        text("Priority")
-        select(bind: task.priority, options: ["Low", "Normal", "High"])
-      }
-      row {
-        button("▲ \${task.votes}", on click: task.votes += 1)
-        button("Delete", on click: { tasks.remove(task); show(null) })
-      }
-    }
+    for task in tasks.filter(t -> t.$id == openId) { TaskEditor(task) }
+  }
+}
+
+style {
+  .column { padding: 10px; border-radius: 12px; background: color-mix(in srgb, var(--ink) 4%, var(--paper)); }
+  .name { border-color: transparent; background: transparent; font-weight: 700; padding: 4px 6px; }
+  .name:hover, .name:focus { border-color: var(--edge); background: var(--surface); }
+  .current { border-color: var(--accent); color: var(--accent); }
+  card { transition: box-shadow 120ms; }
+  card:hover { box-shadow: 0 4px 14px rgba(34, 32, 43, 0.12); }
+
+  /* Side by side, with a scroll bar if there are many */
+  @media (min-width: 760px) {
+    .board { display: flex; overflow-x: auto; padding-bottom: 8px; }
+    .column { flex: 1 0 230px; }
+  }
+  @media (prefers-color-scheme: dark) {
+    app { --paper: #17161d; --surface: #22202b; --ink: #ecebf2; --accent: #9a9fff; color-scheme: dark; }
   }
 }
 `

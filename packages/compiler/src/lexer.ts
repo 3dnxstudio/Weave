@@ -4,6 +4,8 @@ export type TokenKind =
   | "IDENT"
   /** `$id`, the identity of a shared list item. */
   | "ITEM_ID"
+  /** Text between the braces of a top-level `style { ... }`, which is CSS. */
+  | "STYLE"
   | "NUMBER"
   | "STRING"
   | "TEMPLATE_HEAD"
@@ -90,6 +92,9 @@ export function lex(source: string): LexResult {
   let line = 1;
   let column = 1;
 
+  // Nesting of the blocks, to recognize what is at the top level
+  let blockDepth = 0;
+
   // Stack tracking brace nesting depth inside "${ ... }" string interpolations
   const templateBraceDepths: number[] = [];
 
@@ -164,6 +169,29 @@ export function lex(source: string): LexResult {
       message: "Unterminated string literal (missing closing '\"').",
       span: makeSpan(startLine, startCol, startOffset)
     });
+  };
+
+  /** Length of the CSS starting here, up to the brace closing the block, or -1 if it is never closed. */
+  const styleLength = (): number => {
+    let depth = 0;
+    let quote = "";
+    for (let i = offset; i < source.length; i++) {
+      const ch = source[i]!;
+      if (quote) {
+        if (ch === quote || ch === "\n") quote = "";
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === "/" && source[i + 1] === "*") {
+        const end = source.indexOf("*/", i + 2);
+        if (end === -1) return -1;
+        i = end + 1;
+      } else if (ch === "{") {
+        depth++;
+      } else if (ch === "}" && depth-- === 0) {
+        return i - offset;
+      }
+    }
+    return -1;
   };
 
   while (offset < source.length) {
@@ -258,6 +286,29 @@ export function lex(source: string): LexResult {
       while (isIdentPart(peek())) raw += advance();
       const kind: TokenKind = KEYWORDS.has(raw) ? "KEYWORD" : "IDENT";
       tokens.push({ kind, value: raw, span: makeSpan(startLine, startCol, startOffset) });
+
+      if (raw === "style" && blockDepth === 0 && /^\s*\{/.test(source.slice(offset))) {
+        while (peek() !== "{") advance();
+        const [openLine, openCol, openOffset] = [line, column, offset];
+        advance();
+        tokens.push({ kind: "LBRACE", value: "{", span: makeSpan(openLine, openCol, openOffset) });
+        const length = styleLength();
+        if (length === -1) {
+          diagnostics.push({
+            code: "E000",
+            severity: "error",
+            message: "Unterminated 'style' block (missing closing '}').",
+            span: makeSpan(startLine, startCol, startOffset)
+          });
+          offset = source.length;
+        } else if (length > 0) {
+          const [textLine, textCol, textOffset] = [line, column, offset];
+          while (offset < textOffset + length) advance();
+          const value = source.slice(textOffset, offset);
+          tokens.push({ kind: "STYLE", value, span: makeSpan(textLine, textCol, textOffset) });
+        }
+        blockDepth++; // Closed by the brace that follows
+      }
       continue;
     }
 
@@ -311,6 +362,8 @@ export function lex(source: string): LexResult {
       "!": "BANG"
     };
     if (oneMap[ch]) {
+      if (ch === "{") blockDepth++;
+      if (ch === "}") blockDepth = Math.max(0, blockDepth - 1);
       advance();
       tokens.push({ kind: oneMap[ch]!, value: ch, span: makeSpan(startLine, startCol, startOffset) });
       continue;

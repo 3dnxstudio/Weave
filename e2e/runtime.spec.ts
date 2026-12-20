@@ -130,7 +130,7 @@ test("weave dev syncs two browsers through its relay, and keeps the data after a
   await bob.close();
   await expect(alice.getByText("Online (1)")).toBeVisible();
   // Saves are grouped: reloading before this one would lose it
-  await expect.poll(() => alice.evaluate(savedRooms)).toContain("doing");
+  await expect.poll(() => alice.evaluate(savedRooms)).toContain('"column":{"kind":"lww","value":"000000000000000-000002-"');
   await alice.reload();
   await expect(alice.locator(".wv-dropzone").nth(1)).toContainText("Trailer");
   await expect(alice.locator(".wv-dropzone").nth(0)).toContainText("Poster");

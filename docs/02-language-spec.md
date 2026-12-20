@@ -4,13 +4,15 @@
 
 ## 1. Program Structure
 
-A `.wv` file describes a complete collaborative app in up to five top-level sections (all optional except `view` for visual apps):
+A `.wv` file describes a complete collaborative app in up to seven kinds of top-level sections (all optional except `view` for visual apps):
 
 1. **`app`** — Application title and optional default room (`app "Live Ideas" room "brainstorm-1"`).
 2. **State declarations** — `local`, `shared`, and `presence`.
 3. **`computed`** — Pure, deterministic derived values automatically recomputed on state changes.
 4. **`action`** — Named functions that mutate `local`, `shared`, or `presence` state.
-5. **`view`** — Declarative UI tree with optional top-level event hooks (`on move(e) -> ...`).
+5. **`component`** — Pieces of view to use several times.
+6. **`view`** — Declarative UI tree with optional top-level event hooks (`on move(e) -> ...`).
+7. **`style`** — Look of the app, in CSS.
 
 ## 2. State Scopes
 
@@ -42,6 +44,7 @@ When the compiler's automatic inference needs an explicit override, annotate a `
 | `shared n @counter = 0` | `n = 5` | Adds the difference with the value seen locally. Concurrent `+=` are kept, but two peers resetting the same counter offline both apply their difference |
 | `shared s = { theme: "a", clicks: 0 }` | `s.theme = "b"`, `s.clicks += 1` | Syncs that field only. Fields must be declared in the initial value |
 | | `s = { theme: "b" }` | Writes the given fields and leaves the others untouched |
+| `shared items = [{ name: "To do" }]` | | Starts with these items, which are the same for everyone: they are never duplicated, even between peers who start offline. They can then be changed, moved and removed like any other |
 | `shared items = []` | `items = []` | Removes the items seen locally. Items pushed concurrently by other peers survive |
 | | `items = items.filter(i -> !i.done)` | Removes the items filtered out. Reordering this way is not supported, use `move` |
 
@@ -96,9 +99,9 @@ button("Redo", on click: redo())
 
 Actions can mutate the fields of a parameter when every call passes an item of the same shared list: `action upvote(note) { note.votes += 1 }`. Until the view uses the action, its list is unknown: the program still compiles, with a `W003` warning.
 
-## 3. Compile-Time Diagnostics (`E000`–`E008`, `W001`–`W004`)
+## 3. Compile-Time Diagnostics (`E000`–`E009`, `W001`–`W004`)
 
-All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `parser.ts` and `security.ts`, formatted with source excerpts and hints by `packages/compiler/src/diagnostics.ts`:
+All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `parser.ts`, `security.ts` and `style.ts`, formatted with source excerpts and hints by `packages/compiler/src/diagnostics.ts`:
 
 | Code | Severity | Rule | Forbidden Example | Compiler Message Summary |
 |---|---|---|---|---|
@@ -110,16 +113,17 @@ All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `p
 | `E005` | Error | Non-deterministic call in `computed` | `computed r = random()` | `computed` expressions must be pure (`random`, `now`, `uid` forbidden) |
 | `E006` | Error | Assignment that cannot be synced | `settings.pos.x = 1`, `notes = notes.sort()` | Nested fields, sorted lists, list writes on a filtered copy, or a parameter that is not always an item of one shared list |
 | `E007` | Error | Name giving access to JavaScript internals | `"".constructor`, `{ __proto__: x }` | `constructor`, `prototype` and names starting with `__` are reserved |
-| `E008` | Error | Argument or event a component does not support | `text("x", onclick: "...")`, `modal` without `on close:` | Only the arguments and events listed in section 5 are accepted |
+| `E008` | Error | Argument or event a component does not support | `text("x", onclick: "...")`, `modal` without `on close:`, `TaskCard()` without its task | Only the arguments and events listed in section 5, or declared by the component, are accepted |
+| `E009` | Error | Style that could leave its app or load something | `style { card { background: url(...) } }`, `body { ... }` | Only components, `.classes`, states, `@media` and a list of functions are available |
 | `W001` | Warning | Unused `shared` variable | `shared ghost = 0` never read | Variable is synced over the network but never read |
 | `W002` | Warning | High-frequency `shared` mutation in `on move` | `view on move(e) -> sharedPos = ...` | `on move` fires at 60 Hz; use `presence` instead of `shared` |
-| `W003` | Warning | Action that mutates a parameter but is not used in the view | `action up(note) { note.votes += 1 }` without `up(note)` in the view | The shared list behind the parameter is unknown until the action is called |
+| `W003` | Warning | Component, or action that mutates a parameter, not used in the view | `action up(note) { note.votes += 1 }` without `up(note)` in the view | The shared list behind a parameter is unknown until it is called |
 | `W004` | Warning | `draggable:` without any `on drop`, or the opposite | `card(draggable: task)` alone | Items could be dragged but not dropped, or nothing could be dropped |
 
 ## 4. Grammar (EBNF — Implemented V0)
 
 ```ebnf
-Program       = AppDecl? (StateDecl | ComputedDecl | ActionDecl)* ViewDecl? ;
+Program       = AppDecl? (StateDecl | ComputedDecl | ActionDecl | ComponentDecl | Style)* ViewDecl? ;
 
 AppDecl       = "app" STRING ("room" STRING)? ;
 
@@ -130,6 +134,11 @@ ComputedDecl  = "computed" IDENT "=" Expr ";"? ;
 
 ActionDecl    = "action" IDENT "(" ParamList? ")" StmtBlock ;
 ParamList     = IDENT ("," IDENT)* ;
+
+ComponentDecl = "component" IDENT ("(" (Param ("," Param)*)? ")")? ViewBlock ;
+Param         = IDENT | "on" IDENT ;
+
+Style         = "style" "{" CSS "}" ;
 
 StmtBlock     = "{" (Stmt ";"?)* "}" ;
 Stmt          = IfStmt | BatchStmt | AssignStmt | ExprStmt ;
@@ -166,7 +175,7 @@ Every compiled app ships with a clean default stylesheet (`injectDefaultStyles()
 - **Overlays:** `modal` and `drawer` (slides in from the right)
 - **Inputs & Interactions:** `button`, `input` (supports `bind:`, `placeholder:`, `on enter:`), `textarea` (`bind:`), `checkbox` (`bind:`)
 - **Events:** `on click`, `on dblclick(e)`, `on enter`, `on move(e)`, `on drag(e)` (with element-relative `e.x`, `e.y`; the DOM event itself is not exposed), `on drop(item, index)`, `on close` (overlays). A click on a button or in a field of a card does not count as a click on the card
-- **Arguments:** `bind`, `draggable`, `open` (overlays), `placeholder`, `options`, `min`, `max`, `step`, `x`, `y`, `color`, `label`, `title`, `disabled`, `readonly`, `hidden`, `maxlength`, `rows`, `cols`, `role`. Any other name is an `E008` error. `disabled`, `readonly` and `hidden` apply while their value is truthy.
+- **Arguments:** `bind`, `class`, `draggable`, `open` (overlays), `placeholder`, `options`, `min`, `max`, `step`, `x`, `y`, `color`, `label`, `title`, `disabled`, `readonly`, `hidden`, `maxlength`, `rows`, `cols`, `role`. Any other name is an `E008` error. `disabled`, `readonly` and `hidden` apply while their value is truthy.
 - **Collaborative Primitives:**
   - `cursor(x:, y:, color:, label:)` — smoothly transformed remote cursor with colored name pill.
   - `status_bar()` — live Online/Offline indicator with peer count and pending offline operation counter.
@@ -186,7 +195,7 @@ col(on drop(task, index): send(task, "done", index)) {
 - A line shows where the item will land. Dropping it where it was does nothing, and Escape cancels.
 - With the mouse, the drag starts when the pointer moves. With a finger, it starts after a short press, so that a quick move still scrolls the page. The page scrolls by itself near its edges.
 - A drag does not start from a button or a field.
-- It is not available from the keyboard: offer another way to move items, such as the column selector in the drawer of `examples/kanban.wv`.
+- It is not available from the keyboard: offer another way to move items, such as the column buttons in the drawer of `examples/kanban.wv`.
 
 ### Modals and Drawers
 ```weave
@@ -197,12 +206,53 @@ modal(open: editing, title: "Rename", on close: editing = false) {
 
 `open:` and `on close:` are both required. `on close` runs on Escape, on a click outside, or with the close button, and the overlay stays open until `open:` becomes false. Its content only exists while it is open. Keeping `open:` in a `local` variable opens it for this user only.
 
-## 6. Reference Examples
+## 6. Custom Components
+
+A `component` is a piece of view with parameters. Its name starts with a capital letter:
+
+```weave
+component TaskCard(task, color, on open) {
+  card(color: color, on click: open()) {
+    text(task.name)
+    button("▲ ${task.votes}", on click: task.votes += 1)
+  }
+}
+
+view {
+  for task in tasks { TaskCard(task, color: "#f59e0b", on open: selected = task.$id) }
+}
+```
+
+- **Calling it:** unnamed arguments in order, then named ones. All are required, except events.
+- **Values are followed:** when an argument changes, what shows it is updated. The component is not created again.
+- **Shared items:** a parameter that always receives items of the same shared list can be written to, as above. The compiler follows items through any number of components and actions (`E006` otherwise). `peers` and its members can be given too, and stay read-only.
+- **Events:** `on open` in the declaration is called like a function, `open()`, possibly with values: `on pick(text): picked = text` receives what `pick("a")` gives.
+- **Limits:** a component has no state of its own, does not accept a block, and cannot `bind:` a plain variable it receives. Keep such state in `local` variables.
+
+## 7. Styles
+
+A `style` block is CSS, limited to the app:
+
+```weave
+style {
+  app { --accent: #e5484d; }
+  .late { border-color: var(--accent); }
+  card.late button:hover { background: #fdeceb; }
+  @media (min-width: 760px) { .board { display: flex; overflow-x: auto; } }
+}
+```
+
+- **Selectors** are built-in components (`card`), classes (`.late`), and states (`:hover`, `:focus`, `:focus-visible`, `:focus-within`, `:active`, `:disabled`, `:checked`, `::placeholder`, `::backdrop`), separated by spaces. Custom components have no selector of their own: give a class to what they contain.
+- **Classes** are given with `class:`, as in `card(class: task.isLate && "late")`. A false condition gives none, and several are separated by spaces.
+- **Theme:** every color of the default style derives from four variables of `app`: `--paper` (background of the app), `--surface` (cards, fields, buttons), `--ink` (text) and `--accent`. Changing them inside `@media (prefers-color-scheme: dark)` is enough for a dark theme, as in `examples/kanban.wv`. `--line`, `--edge`, `--hover`, `--soft` and `--dim` derive from them, and can be used too.
+- **Safety:** a program may come from a share link. A style cannot load anything (`url()`, `@import`, fonts), reach what is around the app, or run code (`E009`).
+
+## 8. Reference Examples
 
 All five runnable reference files live in `examples/` and are compiled and executed in CI:
 
 - [examples/ideas.wv](../examples/ideas.wv) — Collaborative brainstorming board (`LWWRegister` title, `ORList` of `CRDTMap` notes with inferred `PNCounter` votes, private `local filter`, `computed filteredNotes` preserving list provenance, and live `presence cursor`).
-- [examples/kanban.wv](../examples/kanban.wv) — Kanban board (one `ORList` of tasks filtered into three columns, tasks dragged from one to another with `batch` and `move`, a `drawer` to edit one, and `avatar`s showing who is viewing it).
+- [examples/kanban.wv](../examples/kanban.wv) — Kanban board (shared columns to add, rename and move, tasks dragged from one to another with `batch` and `move`, private search, a `drawer` to edit a task, `avatar`s showing who is viewing it, components, and a style with a dark theme).
 - [examples/groceries.wv](../examples/groceries.wv) — Offline-first grocery checklist (`ORList` items with `PNCounter` `qty` starting at `1`, `checkbox(bind: item.done)`, and `computed remaining`).
 - [examples/doc.wv](../examples/doc.wv) — Notes written together (a `@text` body next to a title kept as a whole).
 - [examples/stickies.wv](../examples/stickies.wv) — Interactive shared whiteboard (`canvas` with `on dblclick(e)`, draggable `card`s via `on drag(e)`, live `textarea(bind: note.text)`, and remote cursors).

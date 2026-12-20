@@ -3,6 +3,7 @@ import { historyCommand } from "./ast.js";
 import type {
   AssignOp,
   CRDTAnnotation,
+  ComponentDeclNode,
   ElementViewNode,
   ExprNode,
   IdentExprNode,
@@ -12,6 +13,7 @@ import type {
   StmtNode,
   ViewNode
 } from "./ast.js";
+import { isComponentName, matchComponentCall } from "./components.js";
 import { checkSecurity } from "./security.js";
 import type { Diagnostic, ScopeKind, SourceSpan } from "./types.js";
 
@@ -46,6 +48,8 @@ export interface AnalysisResult {
   references: Map<IdentExprNode, SymbolInfo>;
   /** Shared list or object that each `item.field` belongs to. The field itself may not exist. */
   sharedFields: Map<MemberExprNode, string>;
+  /** Components reached from the view, directly or not. The others are not generated. */
+  usedComponents: Set<string>;
   diagnostics: Diagnostic[];
 }
 
@@ -153,9 +157,34 @@ export function analyze(program: ProgramNode): AnalysisResult {
     symbols.set(act.name, { name: act.name, kind: "action", span: act.span });
   }
 
+  const components = new Map<string, ComponentDeclNode>();
+  for (const component of program.components) {
+    const problem = components.has(component.name)
+      ? `Component '${component.name}' is already declared.`
+      : !isComponentName(component.name)
+        ? `The name of component '${component.name}' must start with a capital letter.`
+        : undefined;
+    if (problem) diagnostics.push({ code: "E004", severity: "error", message: problem, span: component.span });
+    const names = new Set<string>();
+    for (const param of component.params) {
+      if (names.has(param.name)) {
+        diagnostics.push({
+          code: "E004",
+          severity: "error",
+          message: `Parameter '${param.name}' is already declared.`,
+          span: param.span
+        });
+      }
+      names.add(param.name);
+    }
+    components.set(component.name, component);
+  }
+
   // Trace list provenance through computed filters/sorts (e.g., notes.filter(...))
-  const resolveListOrigin = (expr: ExprNode): string | undefined => {
+  const resolveListOrigin = (expr: ExprNode, scopes: Map<string, ScopeEntry>[] = []): string | undefined => {
     if (expr.kind === "Ident") {
+      const scoped = scopes.length > 0 ? lookupLocalScope(scopes, expr.name) : undefined;
+      if (scoped) return scoped.sourceList;
       const sym = symbols.get(expr.name);
       if (sym?.kind === "shared") {
         const decl = stateDecls.get(expr.name);
@@ -168,10 +197,20 @@ export function analyze(program: ProgramNode): AnalysisResult {
     if (expr.kind === "Call" && expr.callee.kind === "Member") {
       const method = expr.callee.property;
       if (method === "filter" || method === "sort" || method === "slice" || method === "reverse") {
-        return resolveListOrigin(expr.callee.object);
+        return resolveListOrigin(expr.callee.object, scopes);
       }
     }
     return undefined;
+  };
+
+  /** True for `peers`, or a part of it. */
+  const isPeersList = (expr: ExprNode, scopes: Map<string, ScopeEntry>[]): boolean => {
+    if (expr.kind === "Ident") {
+      const scoped = lookupLocalScope(scopes, expr.name);
+      return scoped ? scoped.isPeers === true : expr.name === "peers";
+    }
+    if (expr.kind !== "Call" || expr.callee.kind !== "Member") return false;
+    return ["filter", "sort", "slice", "reverse"].includes(expr.callee.property) && isPeersList(expr.callee.object, scopes);
   };
 
   for (const comp of program.computeds) {
@@ -226,20 +265,34 @@ export function analyze(program: ProgramNode): AnalysisResult {
   };
 
   interface ScopeEntry {
-    kind: "param" | "lambda" | "peer-item" | "shared-list-item" | "local-item";
+    kind: "param" | "lambda" | "peer-item" | "shared-list-item" | "local-item" | "callback";
     listName?: string;
-    /** Action parameter whose call sites have not been resolved yet. */
+    /** Shared list that this value is a copy or a part of. */
+    sourceList?: string;
+    /** The value is `peers`, or a part of it. */
+    isPeers?: boolean;
+    /** Depends on a parameter whose call sites have not been resolved yet. */
     pending?: boolean;
   }
 
   /**
-   * Shared list each action parameter receives its items from, resolved from call sites:
-   * `undefined` = no call seen yet, `null` = not (always) an item of one single shared list.
+   * What each parameter of an action (`action:send`) or a component (`component:TaskCard`) receives, resolved
+   * from call sites: `item:tasks`, `list:tasks`, `peer` or `peers`. `undefined` = no call seen yet, `null` =
+   * anything else, or not always the same.
    */
-  const actionParamLists = new Map<string, Array<string | null | undefined>>(
-    program.actions.map((act) => [act.name, act.params.map(() => undefined)])
-  );
-  let actionParamsChanged = false;
+  const paramOrigins = new Map<string, Array<string | null | undefined>>([
+    ...program.actions.map((act): [string, undefined[]] => [`action:${act.name}`, act.params.map(() => undefined)]),
+    ...program.components.map((c): [string, undefined[]] => [`component:${c.name}`, c.params.map(() => undefined)])
+  ]);
+  let originsChanged = false;
+
+  const paramEntry = (origin: string | null | undefined): ScopeEntry => {
+    const [kind, listName] = origin?.split(":") ?? [];
+    if (kind === "item") return { kind: "shared-list-item", listName };
+    if (kind === "list") return { kind: "param", sourceList: listName };
+    if (kind === "peer") return { kind: "peer-item" };
+    return { kind: "param", isPeers: kind === "peers", pending: origin === undefined };
+  };
 
   const draggedItems = new Map<ExprNode, string>();
   /** Every list that has draggable items, kept from one pass to the next: `on drop` receives one of them. */
@@ -247,12 +300,16 @@ export function analyze(program: ProgramNode): AnalysisResult {
   let firstDraggable: SourceSpan | undefined;
   let firstDrop: SourceSpan | undefined;
 
-  /** Action whose body is being checked, `undefined` elsewhere. */
-  let currentAction: string | undefined;
-  /** Actions mentioned in the body of each action and, under `undefined`, in the rest of the program. */
-  const actionRefs = new Map<string | undefined, Set<string>>();
-  /** Field writes on action parameters no call site has resolved, judged once the analysis is stable. */
-  const pendingParamWrites: Array<{ target: ExprNode; action: string; param: string; span: SourceSpan }> = [];
+  /** Action or component whose body is being checked, `undefined` elsewhere. Same keys as `paramOrigins`. */
+  let currentOwner: string | undefined;
+  /** Actions and components used by each of them and, under `undefined`, by the rest of the program. */
+  const uses = new Map<string | undefined, Set<string>>();
+  const recordUse = (used: string): void => {
+    uses.set(currentOwner, (uses.get(currentOwner) ?? new Set<string>()).add(used));
+  };
+  /** Uses of parameters no call site has resolved, judged once the analysis is stable. */
+  const pendingWrites: Array<{ target: ExprNode; owner?: string; param: string; span: SourceSpan }> = [];
+  const pendingDrags: Array<{ owner?: string; span: SourceSpan }> = [];
 
   const lookupLocalScope = (scopes: Map<string, ScopeEntry>[], name: string): ScopeEntry | undefined => {
     for (let i = scopes.length - 1; i >= 0; i--) {
@@ -268,6 +325,13 @@ export function analyze(program: ProgramNode): AnalysisResult {
   };
   const rootIdentOf = (expr: ExprNode): string | undefined => rootOf(expr)?.name;
 
+  /** True when the value of `expr` depends on a parameter that is not resolved yet. */
+  const isPending = (expr: ExprNode, scopes: Map<string, ScopeEntry>[]): boolean => {
+    if (expr.kind === "Ident") return lookupLocalScope(scopes, expr.name)?.pending === true;
+    if (expr.kind === "Call") return isPending(expr.callee, scopes);
+    return (expr.kind === "Member" || expr.kind === "Index") && isPending(expr.object, scopes);
+  };
+
   /** Shared list an expression takes its item from (`note`, `notes[0]`, `notes.find(...)`). */
   const resolveItemOrigin = (
     expr: ExprNode,
@@ -279,10 +343,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
     if (expr.kind === "Call" && expr.callee.kind === "Member" && expr.callee.property === "find") {
       list = expr.callee.object;
     }
-    if (!list) return undefined;
-    const root = rootIdentOf(list);
-    if (root && lookupLocalScope(scopes, root)) return undefined;
-    return resolveListOrigin(list);
+    return list && resolveListOrigin(list, scopes);
   };
 
   const recordSharedField = (expr: MemberExprNode, scopes: Map<string, ScopeEntry>[]): void => {
@@ -294,22 +355,27 @@ export function analyze(program: ProgramNode): AnalysisResult {
     if (owner) sharedFields.set(expr, owner);
   };
 
-  const recordActionCall = (
-    actionName: string,
-    args: ExprNode[],
-    scopes: Map<string, ScopeEntry>[]
-  ): void => {
-    const lists = actionParamLists.get(actionName);
-    if (!lists) return;
-    for (let i = 0; i < lists.length; i++) {
+  const originOf = (expr: ExprNode, scopes: Map<string, ScopeEntry>[]): string | null => {
+    const item = resolveItemOrigin(expr, scopes);
+    if (item) return `item:${item}`;
+    const list = resolveListOrigin(expr, scopes);
+    if (list) return `list:${list}`;
+    if (isPeersList(expr, scopes)) return "peers";
+    return expr.kind === "Ident" && lookupLocalScope(scopes, expr.name)?.kind === "peer-item" ? "peer" : null;
+  };
+
+  /** Learns from one call what the parameters of an action or a component receive. */
+  const recordCall = (callee: string, args: Array<ExprNode | undefined>, scopes: Map<string, ScopeEntry>[]): void => {
+    const origins = paramOrigins.get(callee);
+    if (!origins) return;
+    for (let i = 0; i < origins.length; i++) {
       const arg = args[i];
-      if (!arg) continue;
-      if (arg.kind === "Ident" && lookupLocalScope(scopes, arg.name)?.pending) continue;
-      const origin = resolveItemOrigin(arg, scopes) ?? null;
-      const next = lists[i] === undefined || lists[i] === origin ? origin : null;
-      if (next !== lists[i]) {
-        lists[i] = next;
-        actionParamsChanged = true;
+      if (!arg || isPending(arg, scopes)) continue;
+      const origin = originOf(arg, scopes);
+      const next = origins[i] === undefined || origins[i] === origin ? origin : null;
+      if (next !== origins[i]) {
+        origins[i] = next;
+        originsChanged = true;
       }
     }
   };
@@ -338,11 +404,11 @@ export function analyze(program: ProgramNode): AnalysisResult {
     if (call.callee.kind !== "Member") return;
     const { object: list, property: method } = call.callee;
     const arity = LIST_WRITES.get(method);
-    if (arity === undefined || (list.kind === "Ident" && lookupLocalScope(scopes, list.name))) return;
-    const listName = resolveListOrigin(list);
+    if (arity === undefined) return;
+    const listName = resolveListOrigin(list, scopes);
     if (!listName) return;
 
-    if (list.kind !== "Ident" || list.name !== listName) {
+    if (list.kind !== "Ident" || list.name !== listName || lookupLocalScope(scopes, list.name)) {
       diagnostics.push({
         code: "E006",
         severity: "error",
@@ -361,6 +427,10 @@ export function analyze(program: ProgramNode): AnalysisResult {
     }
   };
 
+  /** True for an event parameter of a component (`on open`), which can only be called. */
+  const isCallback = (expr: ExprNode, scopes: Map<string, ScopeEntry>[]): boolean =>
+    expr.kind === "Ident" && lookupLocalScope(scopes, expr.name)?.kind === "callback";
+
   const checkExpr = (
     expr: ExprNode,
     scopes: Map<string, ScopeEntry>[],
@@ -377,6 +447,15 @@ export function analyze(program: ProgramNode): AnalysisResult {
         return;
 
       case "Ident": {
+        if (isCallback(expr, scopes)) {
+          diagnostics.push({
+            code: "E008",
+            severity: "error",
+            message: `'${expr.name}' is an event of the component: it can only be called.`,
+            hint: `Call it from a handler (e.g. on click: ${expr.name}()).`,
+            span: expr.span
+          });
+        }
         if (lookupLocalScope(scopes, expr.name)) return;
         if (BUILTINS.has(expr.name)) return;
         const sym = symbols.get(expr.name);
@@ -401,10 +480,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
         }
         references.set(expr, sym);
         if (sym.kind === "shared") readShared.add(expr.name);
-        if (sym.kind === "action") {
-          const refs = actionRefs.get(currentAction) ?? new Set<string>();
-          actionRefs.set(currentAction, refs.add(expr.name));
-        }
+        if (sym.kind === "action") recordUse(`action:${expr.name}`);
         return;
       }
 
@@ -467,13 +543,17 @@ export function analyze(program: ProgramNode): AnalysisResult {
           !lookupLocalScope(scopes, expr.callee.name) &&
           symbols.get(expr.callee.name)?.kind === "action"
         ) {
-          recordActionCall(expr.callee.name, expr.args, scopes);
+          recordCall(`action:${expr.callee.name}`, expr.args, scopes);
         }
 
         checkListWrite(expr, scopes);
 
         // Inspect push/insert object literals on shared lists to infer item field schemas
-        if (expr.callee.kind === "Member" && expr.callee.object.kind === "Ident") {
+        if (
+          expr.callee.kind === "Member" &&
+          expr.callee.object.kind === "Ident" &&
+          !lookupLocalScope(scopes, expr.callee.object.name)
+        ) {
           const targetName = expr.callee.object.name;
           const method = expr.callee.property;
           const sym = symbols.get(targetName);
@@ -483,7 +563,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
           }
         }
 
-        checkExpr(expr.callee, scopes, inComputed);
+        if (!isCallback(expr.callee, scopes)) checkExpr(expr.callee, scopes, inComputed);
         for (const arg of expr.args) checkExpr(arg, scopes, inComputed);
       }
     }
@@ -502,7 +582,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
       severity: "error",
       message: `Cannot mutate '${name}': it is not known to be an item of a shared list.`,
       hint: isParam
-        ? "An action can only mutate a parameter that always receives items of the same shared list."
+        ? "Actions and components can only mutate a parameter that always receives items of the same shared list."
         : undefined,
       span
     });
@@ -591,8 +671,8 @@ export function analyze(program: ProgramNode): AnalysisResult {
       return;
     }
     if (scoped) {
-      if (scoped.pending && currentAction && target.kind === "Member" && target.object.kind === "Ident") {
-        pendingParamWrites.push({ target, action: currentAction, param: rootName, span });
+      if (scoped.pending && target.kind === "Member" && target.object.kind === "Ident") {
+        pendingWrites.push({ target, owner: currentOwner, param: rootName, span });
       } else {
         reportNotAListItem(rootName, scoped.kind === "param", span);
       }
@@ -728,7 +808,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
         if (stmt.alternate) checkStmts(stmt.alternate, scopes, inHighFreqEvent);
       } else if (stmt.kind === "BatchStmt") {
         checkStmts(stmt.body, scopes, inHighFreqEvent);
-      } else {
+      } else if (!isCallback(stmt.expr, scopes)) {
         const command = historyCommand(stmt.expr);
         const isBuiltIn = command && !lookupLocalScope(scopes, command) && !symbols.has(command);
         if (!isBuiltIn) checkExpr(stmt.expr, scopes, false);
@@ -739,23 +819,31 @@ export function analyze(program: ProgramNode): AnalysisResult {
   const checkDeclarations = (): void => {
     for (const st of program.states) {
       checkExpr(st.init, [], false);
+      if (st.scope !== "shared" || st.init.kind !== "Array") continue;
+      for (const item of st.init.elements) seedItemFields(st.name, item);
     }
     for (const comp of program.computeds) {
       checkExpr(comp.expr, [], true);
     }
     for (const act of program.actions) {
-      const lists = actionParamLists.get(act.name);
-      const paramScope = new Map<string, ScopeEntry>(
-        act.params.map((p, i) => {
-          const listName = lists?.[i];
-          return listName
-            ? [p, { kind: "shared-list-item", listName }]
-            : [p, { kind: "param", pending: listName === undefined }];
-        })
+      const owner = `action:${act.name}`;
+      const origins = paramOrigins.get(owner);
+      currentOwner = owner;
+      checkStmts(act.body, [new Map(act.params.map((p, i) => [p, paramEntry(origins?.[i])]))], false);
+      currentOwner = undefined;
+    }
+    for (const component of components.values()) {
+      const owner = `component:${component.name}`;
+      const origins = paramOrigins.get(owner);
+      const scope = new Map(
+        component.params.map((p, i): [string, ScopeEntry] => [
+          p.name,
+          p.event ? { kind: "callback" } : paramEntry(origins?.[i])
+        ])
       );
-      currentAction = act.name;
-      checkStmts(act.body, [paramScope], false);
-      currentAction = undefined;
+      currentOwner = owner;
+      checkViewNodes(component.children, [scope]);
+      currentOwner = undefined;
     }
   };
 
@@ -810,6 +898,10 @@ export function analyze(program: ProgramNode): AnalysisResult {
   };
 
   const checkDraggable = (item: ExprNode, span: SourceSpan, scopes: Map<string, ScopeEntry>[]): void => {
+    if (isPending(item, scopes)) {
+      pendingDrags.push({ owner: currentOwner, span });
+      return;
+    }
     firstDraggable ??= span;
     const listName = resolveItemOrigin(item, scopes);
     if (!listName) {
@@ -819,7 +911,30 @@ export function analyze(program: ProgramNode): AnalysisResult {
     draggedItems.set(item, listName);
     if (!draggedLists.has(listName)) {
       draggedLists.add(listName);
-      actionParamsChanged = true; // Drop handlers seen earlier in this pass did not know it
+      originsChanged = true; // Drop handlers seen earlier in this pass did not know it
+    }
+  };
+
+  const checkComponentCall = (
+    node: ElementViewNode,
+    component: ComponentDeclNode,
+    scopes: Map<string, ScopeEntry>[]
+  ): void => {
+    const { values, problems } = matchComponentCall(component, node);
+    for (const { message, hint, span } of problems) unsupportedInView(message, span, hint);
+    recordUse(`component:${component.name}`);
+    recordCall(
+      `component:${component.name}`,
+      values.map((value) => (value?.kind === "EventArg" ? undefined : value)),
+      scopes
+    );
+    for (const value of values) {
+      if (value?.kind === "EventArg") {
+        const params = new Map(value.params.map((name): [string, ScopeEntry] => [name, { kind: "param" }]));
+        checkStmts(value.body, [...scopes, params], false);
+      } else if (value) {
+        checkExpr(value, scopes, false);
+      }
     }
   };
 
@@ -828,15 +943,16 @@ export function analyze(program: ProgramNode): AnalysisResult {
       if (node.kind === "For") {
         checkExpr(node.iterable, scopes, false);
         let entry: ScopeEntry = { kind: "local-item" };
-        if (node.iterable.kind === "Ident" && node.iterable.name === "peers") {
+        if (isPeersList(node.iterable, scopes)) {
           entry = { kind: "peer-item" };
           forProvenance.set(node, { kind: "peers" });
         } else {
-          const origin = resolveListOrigin(node.iterable);
+          const origin = resolveListOrigin(node.iterable, scopes);
           if (origin) {
             entry = { kind: "shared-list-item", listName: origin };
             forProvenance.set(node, { kind: "shared-list", listName: origin });
           } else {
+            entry.pending = isPending(node.iterable, scopes);
             forProvenance.set(node, { kind: "local" });
           }
         }
@@ -846,7 +962,18 @@ export function analyze(program: ProgramNode): AnalysisResult {
         checkExpr(node.condition, scopes, false);
         checkViewNodes(node.consequent, scopes);
         if (node.alternate) checkViewNodes(node.alternate, scopes);
+      } else if (components.has(node.tag)) {
+        checkComponentCall(node, components.get(node.tag)!, scopes);
       } else {
+        if (isComponentName(node.tag)) {
+          diagnostics.push({
+            code: "E004",
+            severity: "error",
+            message: `Unknown component '${node.tag}'.`,
+            hint: `Declare it: component ${node.tag}(...) { ... }.`,
+            span: node.span
+          });
+        }
         if (OVERLAYS.has(node.tag)) checkOverlay(node);
         for (const arg of node.args) {
           if (arg.kind === "PositionalArg") {
@@ -882,7 +1009,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
   // action parameter comes from, so the pass restarts until that knowledge is stable.
   const declarationDiagnostics = diagnostics.length;
   do {
-    actionParamsChanged = false;
+    originsChanged = false;
     diagnostics.length = declarationDiagnostics;
     readShared.clear();
     rootMutations.clear();
@@ -892,8 +1019,9 @@ export function analyze(program: ProgramNode): AnalysisResult {
     references.clear();
     sharedFields.clear();
     objectFields.clear();
-    actionRefs.clear();
-    pendingParamWrites.length = 0;
+    uses.clear();
+    pendingWrites.length = 0;
+    pendingDrags.length = 0;
     draggedItems.clear();
     for (const st of stateDecls.values()) {
       if (st.scope !== "shared" || st.init.kind !== "Object") continue;
@@ -910,26 +1038,43 @@ export function analyze(program: ProgramNode): AnalysisResult {
     }
     checkDeclarations();
     checkView();
-  } while (actionParamsChanged);
+  } while (originsChanged);
 
   // An action is often written before the button that calls it. Until the view uses it, its parameters
   // are only unknown (W003). Once it is used, an unresolved parameter means a call without argument.
-  const usedActions = new Set<string>();
-  const markUsedBy = (caller: string | undefined): void => {
-    for (const name of actionRefs.get(caller) ?? []) {
-      if (usedActions.has(name)) continue;
-      usedActions.add(name);
+  const used = new Set<string>();
+  const markUsedBy = (owner: string | undefined): void => {
+    for (const name of uses.get(owner) ?? []) {
+      if (used.has(name)) continue;
+      used.add(name);
       markUsedBy(name);
     }
   };
   markUsedBy(undefined);
+  const isUsed = (owner: string | undefined): boolean => owner === undefined || used.has(owner);
+
+  for (const component of components.values()) {
+    if (isUsed(`component:${component.name}`)) continue;
+    diagnostics.push({
+      code: "W003",
+      severity: "warning",
+      message: `Component '${component.name}' is not used in the view yet.`,
+      hint: "Call it from the view, or remove it if unused.",
+      span: component.span
+    });
+  }
+  for (const { owner, span } of pendingDrags) {
+    if (isUsed(owner)) unsupportedInView("'draggable:' needs an item of a shared list.", span);
+  }
 
   const warnedParams = new Set<string>();
-  for (const { target, action, param, span } of pendingParamWrites) {
-    if (usedActions.has(action)) {
+  for (const { target, owner, param, span } of pendingWrites) {
+    if (owner === undefined || used.has(owner)) {
       reportNotAListItem(param, true, span);
       continue;
     }
+    const [kind, action] = owner.split(":") as [string, string];
+    if (kind === "component") continue; // Not generated, and already reported above
     mutationTargets.set(target, { kind: "unresolved-param-field", action, param });
     const key = `${action}/${param}`;
     if (warnedParams.has(key)) continue;
@@ -1030,6 +1175,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
 
     // Shared array -> ORList
     if (st.init.kind === "Array") {
+      const content = st.init.elements.length > 0 ? { initial: initVal as unknown[] } : {};
       const fieldsMap = listItemFields.get(st.name);
       if (fieldsMap && fieldsMap.size > 0) {
         const fields: Record<string, CRDTFieldSchema> = {};
@@ -1038,12 +1184,14 @@ export function analyze(program: ProgramNode): AnalysisResult {
         }
         sharedSchema[st.name] = {
           kind: "or-list",
-          item: { kind: "crdt-map", fields }
+          item: { kind: "crdt-map", fields },
+          ...content
         };
       } else {
         sharedSchema[st.name] = {
           kind: "or-list",
-          item: { kind: "lww", initial: null }
+          item: { kind: "lww", initial: null },
+          ...content
         };
       }
       continue;
@@ -1101,6 +1249,9 @@ export function analyze(program: ProgramNode): AnalysisResult {
     draggedItems,
     references,
     sharedFields,
+    usedComponents: new Set(
+      program.components.map((component) => component.name).filter((name) => used.has(`component:${name}`))
+    ),
     diagnostics
   };
 }
