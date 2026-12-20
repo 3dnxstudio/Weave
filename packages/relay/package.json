@@ -1,6 +1,6 @@
 {
   "name": "@weave/relay",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "WebSocket relay for Weave (.wv) rooms, which needs no knowledge of the app",
   "keywords": [
     "weave",
@@ -28,7 +28,7 @@
     }
   },
   "dependencies": {
-    "@weave/crdt": "0.13.0",
+    "@weave/crdt": "0.14.0",
     "ws": "^8.18.0"
   },
   "files": [

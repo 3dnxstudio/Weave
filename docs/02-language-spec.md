@@ -99,6 +99,21 @@ button("Redo", on click: redo())
 - `local` and `presence` state is not concerned. The last 100 steps are kept, until the page is closed.
 - They are instructions: use them alone, in an action or an event handler (`E003` elsewhere). A program can still declare its own `undo` or `redo`, which then replaces the built-in one.
 
+### Keyboard Shortcuts
+```weave
+view
+  on key("Delete", "Backspace") -> removeChosen()
+  on key("Mod+D") -> duplicate()
+  on key("R") -> add("rect")
+{ ... }
+```
+
+- **Keys:** a letter, a digit, a sign such as `"+"` or `"?"`, or `Enter`, `Escape`, `Delete`, `Backspace`, `Space`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp`, `PageDown`. `Mod` is Ctrl, or Cmd on a Mac, and `Shift` can be added to a letter or to a named key.
+- **What is printed on the key counts**, so `"A"` is the key that shows an A on any keyboard. For a game, `keys` follows the place of the keys instead (see [Games](#8-games)).
+- **Nothing runs** while someone writes in a field, or while a `modal` or a `drawer` is open. A button keeps Enter and Space, and a slider keeps the arrows.
+- **Held down**, an arrow goes on. Any other key runs once.
+- **Left to the browser (`E008`):** `Tab`, and with `Mod` what copies, pastes, searches, zooms, prints, reloads or handles tabs. `Mod+Z`, `Mod+Shift+Z` and `Mod+Y` come with `undo()` and `redo()`.
+
 ### Names and Loops in Actions
 ```weave
 action collect() {
@@ -116,7 +131,7 @@ action collect() {
 
 Actions can mutate the fields of a parameter when every call passes an item of the same shared list: `action upvote(note) { note.votes += 1 }`. Until the view uses the action, its list is unknown: the program still compiles, with a `W003` warning.
 
-## 3. Compile-Time Diagnostics (`E000`–`E009`, `W001`–`W004`)
+## 3. Compile-Time Diagnostics (`E000`–`E010`, `W001`–`W004`)
 
 All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `parser.ts`, `security.ts` and `style.ts`, formatted with source excerpts and hints by `packages/compiler/src/diagnostics.ts`:
 
@@ -132,6 +147,7 @@ All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `p
 | `E007` | Error | Name giving access to JavaScript internals | `"".constructor`, `{ __proto__: x }` | `constructor`, `prototype` and names starting with `__` are reserved |
 | `E008` | Error | Argument or event a component does not support | `text("x", onclick: "...")`, `modal` without `on close:`, `TaskCard()` without its task | Only the arguments and events listed in section 5, or declared by the component, are accepted |
 | `E009` | Error | Style that could leave its app or load something | `style { card { background: url(...) } }`, `body { ... }` | Only components, `.classes`, states, `@media`, `@keyframes` and a list of functions are available |
+| `E010` | Error | Initial value that is only known once the app runs | `shared x = random(0, 1)`, `local name = me.name` | Operations between fixed values are fine: `60 * 1000`. For the rest, set the variable in an action or an event |
 | `W001` | Warning | Unused `shared` variable | `shared ghost = 0` never read | Variable is synced over the network but never read |
 | `W002` | Warning | High-frequency `shared` mutation in `on move` | `view on move(e) -> sharedPos = ...` | `on move` fires at 60 Hz; use `presence` instead of `shared` |
 | `W003` | Warning | Component, or action that mutates a parameter, not used in the view | `action up(note) { note.votes += 1 }` without `up(note)` in the view | The shared list behind a parameter is unknown until it is called |
@@ -166,7 +182,7 @@ BatchStmt     = "batch" StmtBlock ;
 AssignStmt    = Expr ("=" | "+=" | "-=") Expr ;
 
 ViewDecl      = "view" ViewHook* ViewBlock ;
-ViewHook      = "on" IDENT ("(" IDENT ")")? "->" (StmtBlock | Stmt) ;
+ViewHook      = "on" (IDENT ("(" IDENT ")")? | "key" "(" STRING ("," STRING)* ")") "->" (StmtBlock | Stmt) ;
 ViewBlock     = "{" ViewNode* "}" ;
 ViewNode      = ForNode | IfNode | ElementNode ;
 ForNode       = "for" IDENT "in" Expr ViewBlock ;

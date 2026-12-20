@@ -61,9 +61,17 @@ export interface StyleNode {
   span: SourceSpan;
 }
 
+/** Name of a key, as written in `on key("Delete")`. */
+export interface KeyName {
+  text: string;
+  span: SourceSpan;
+}
+
 export interface ViewEventHook {
   event: string;
   params: string[];
+  /** For `on key`. */
+  keys: KeyName[];
   body: StmtNode[];
   span: SourceSpan;
 }

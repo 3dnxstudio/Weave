@@ -6,7 +6,7 @@ Both `@weave/compiler` and `@weave/crdt` are written in **strict, zero-dependenc
 
 1. **Isomorphic execution:** the exact same compiler runs inside the Node.js CLI (`@weave/cli`) and directly in the browser Playground (`@weave/playground`) in < 2 ms per compile.
 2. **Inspectable ES module output:** codegen emits clean, readable JavaScript targeting `@weave/runtime` — inspectable live inside the Playground's *Generated code* tab.
-3. **Tiny footprint:** the entire Playground bundle (compiler + CRDT core + reactive DOM runtime + split-screen UI + 6 examples) builds to about **77 kB gzipped** with Vite.
+3. **Tiny footprint:** the entire Playground bundle (compiler + CRDT core + reactive DOM runtime + split-screen UI + 6 examples) builds to about **80 kB gzipped** with Vite.
 
 ## 2. Monorepo Package Graph
 
@@ -27,6 +27,7 @@ Inside `@weave/runtime`:
 | `app.ts` | One running app: state, effects, batches, storage, network status |
 | `dom.ts`, `text.ts`, `dnd.ts`, `overlay.ts` | Components, collaborative text fields, drag and drop, modals and drawers |
 | `presence.ts` | Own presence and list of `peers` |
+| `keyboard.ts` | Shortcuts of `on key`: which keys a press stands for, and who needs them first |
 | `game.ts`, `sound.ts` | Loop, keys, stage and sprites, functions of the language, and sounds |
 | `board.ts` | Viewport of a board: camera, gestures and lasso |
 | `shapes.ts` | Shapes, attached lines, and frames with their handles |
@@ -50,7 +51,7 @@ Source (.wv)
    ▼
 3. analyzer.ts    → Symbol table (local / shared / presence / computed / action / component)
    │                List provenance tracking (e.g., filteredNotes -> notes)
-   │                Static checks (E001–E008, W001–W004), and E009 for styles (style.ts)
+   │                Static checks (E001–E010, W001–W004), E009 being for styles (style.ts)
    │                CRDT schema inference (AppSchema)
    ▼
 4. codegen.ts     → Clean ES Module exporting { appMeta, schema, createProgram, mount }

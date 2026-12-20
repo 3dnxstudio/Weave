@@ -462,3 +462,29 @@ view on move(e) -> pos = { x: e.x, y: e.y } {
     expect(result.diagnostics.some((d) => d.code === "W002" && d.severity === "warning")).toBe(true);
   });
 });
+
+describe("initial values", () => {
+  const initial = (init: string, scope = "local") => {
+    const { schema, diagnostics } = compile(`local other = 4\n${scope} v = ${init}\nview { text("\${v} \${other}") }`);
+    return diagnostics.length > 0 ? diagnostics.map(({ code, message }) => `${code} ${message}`) : schema.local.v;
+  };
+
+  it("can be an operation between fixed values", () => {
+    expect(["2 * 3 + 1", "60 * 1000 / 4", '"a" + "b"', '"x${1 + 1}y"', "1 == 1", "2 < 1 || true", "{ x: -(1 + 1) }", "[1, 2 * 2]"].map((v) => initial(v))).toEqual(
+      [7, 15000, "ab", "x2y", true, true, { x: -2 }, [1, 4]]
+    );
+    const { schema } = compile('shared n = 2 * 3\nshared list = [{ at: 5 * 5 }]\nview { text("${n} ${list.count}") for i in list { text(i.at) } }');
+    expect(schema.shared).toMatchObject({ n: { initial: 6 }, list: { initial: [{ at: 25 }] } });
+  });
+
+  it("cannot depend on what is only known once the app runs", () => {
+    const error = ["E010 The initial value of 'v' must be known before the app starts."];
+    for (const scope of ["local", "shared", "presence"]) {
+      for (const value of ["random(0, 1)", "other", "other + 1", "me.name", "[1, other]", "{ x: round(2.5) }", '"a ${me.name}"']) {
+        expect(initial(value, scope), `${scope} ${value}`).toEqual(error);
+      }
+    }
+    expect(initial("missing")).toEqual(["E004 Unknown variable or symbol 'missing'."]);
+    expect(compile('shared a = [{ n: 1 }]\nshared b = a[3].$id\nview { text("${a.count} ${b}") }').diagnostics.map((d) => d.code)).toEqual(["E010"]);
+  });
+});

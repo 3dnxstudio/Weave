@@ -10,6 +10,7 @@ import type {
 } from "./ast.js";
 import { FUNCTIONS, type AnalysisResult } from "./analyzer.js";
 import { matchComponentCall } from "./components.js";
+import { readShortcut } from "./keys.js";
 import { CLOSED_COMPONENTS } from "./security.js";
 
 /** What each shape of a board receives, besides its class and its events. */
@@ -589,6 +590,10 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
       for (const param of hook.params) hookLocals.set(param, { kind: "param" });
       const paramName = hook.params.map(bindingName).join(", ") || "_ev";
       const body = emitStmts(hook.body, { locals: hookLocals }, "      ");
+      if (hook.event === "key") {
+        const names = hook.keys.map(({ text }) => readShortcut(text)).flatMap((shortcut) => ("name" in shortcut ? [shortcut.name] : []));
+        return `    rt.onKey(app, ${JSON.stringify(names)}, () => {\n${body}\n    });`;
+      }
       return `    rt.onEvent(app, shell, ${JSON.stringify(hook.event)}, (${paramName}) => {\n${body}\n    });`;
     })
     .join("\n");

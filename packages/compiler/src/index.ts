@@ -13,6 +13,7 @@ export * from "./analyzer.js";
 export * from "./codegen.js";
 export * from "./security.js";
 export * from "./style.js";
+export * from "./keys.js";
 export * from "./diagnostics.js";
 
 /**

@@ -18,6 +18,7 @@ import type {
   StyleNode,
   TemplatePart,
   ViewDeclNode,
+  KeyName,
   ViewEventHook,
   ViewNode
 } from "./ast.js";
@@ -210,14 +211,21 @@ export function parse(tokens: Token[]): ParseResult {
     return { kind: "Style", text: text?.value ?? "", span: text?.span ?? open.span };
   };
 
-  const parseEventParams = (): string[] => {
+  /** `(e)` after the name of an event, or `("Delete", "Backspace")` after `key`. */
+  const parseEventParams = (event: string): { params: string[]; keys: KeyName[] } => {
     const params: string[] = [];
-    if (!match("LPAREN")) return params;
+    const keys: KeyName[] = [];
+    if (!match("LPAREN")) return { params, keys };
     do {
-      params.push(expect("IDENT", "an event parameter name").value);
+      if (event === "key" && check("STRING")) {
+        const { value, span } = advance();
+        keys.push({ text: value, span });
+      } else {
+        params.push(expect("IDENT", "an event parameter name").value);
+      }
     } while (match("COMMA"));
     expect("RPAREN", "')'");
-    return params;
+    return { params, keys };
   };
 
   const parseViewDecl = (): ViewDeclNode => {
@@ -227,12 +235,13 @@ export function parse(tokens: Token[]): ParseResult {
     while (check("KEYWORD", "on")) {
       const hookStart = advance();
       const eventTok = expectIdentOrKeywordName("an event name");
-      const params = parseEventParams();
+      const { params, keys } = parseEventParams(eventTok.value);
       expect("ARROW", "'->'");
       const body = check("LBRACE") ? parseStmtBlock() : [parseStmt()];
       hooks.push({
         event: eventTok.value,
         params,
+        keys,
         body,
         span: mergeSpan(hookStart.span, previous().span)
       });
@@ -422,7 +431,7 @@ export function parse(tokens: Token[]): ParseResult {
     if (check("KEYWORD", "on")) {
       const start = advance();
       const eventTok = expectIdentOrKeywordName("an event name");
-      const params = parseEventParams();
+      const { params } = parseEventParams(eventTok.value);
       expect("COLON", "':'");
       const body = check("LBRACE") ? parseStmtBlock() : [parseStmt()];
       return {

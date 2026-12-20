@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-20
+
+### Added
+- Keyboard shortcuts on the view: `on key("Delete", "Backspace") -> ...` or `on key("Mod+D") -> ...`, `Mod` being Ctrl, or Cmd on a Mac. They follow what is printed on the keys, and leave alone whoever is writing in a field.
+- Initial values can be an operation between fixed values: `local delay = 60 * 1000`.
+- WeaveBoard can be used with the keyboard: Delete, the arrows, Ctrl+A, Ctrl+D, Escape, and a letter for each tool.
+
+### Changed
+- An initial value that cannot be known before the app starts, such as `shared x = random(0, 1)`, is an error (`E010`). It was silently empty until now, so a program that contains one no longer compiles.
+
 ## [0.13.0] - 2026-12-20
 
 ### Added
@@ -203,7 +213,8 @@ First public baseline completing milestones **M0 (CRDT Core)**, **M1 (Compiler &
 - **`@weave/playground` (M2):** Live split-screen browser Playground with sub-2 ms in-browser compilation, 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, 3-tab inspector (Deltas, Inferred CRDT Schema, Generated JS), standalone multi-tab mode (`BroadcastChannel`), and 4 interactive templates.
 - **Examples & Documentation:** Runnable reference apps (`examples/ideas.wv`, `examples/groceries.wv`, `examples/stickies.wv`), full English specification & architecture docs (`docs/00-overview.md`–`docs/06-roadmap-and-scope.md`), two-developer M3 execution plan (`docs/07-dev-plan-m3.md`), CI workflow, and automated GitHub Pages deployment.
 
-[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/3dnxstudio/Weave/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/3dnxstudio/Weave/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/3dnxstudio/Weave/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/3dnxstudio/Weave/compare/v0.10.0...v0.11.0

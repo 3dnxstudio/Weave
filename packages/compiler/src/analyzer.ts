@@ -11,9 +11,11 @@ import type {
   ProgramNode,
   StateDeclNode,
   StmtNode,
+  ViewEventHook,
   ViewNode
 } from "./ast.js";
 import { closestName, isComponentName, matchComponentCall } from "./components.js";
+import { readShortcut } from "./keys.js";
 import { checkSecurity } from "./security.js";
 import { COMPONENTS } from "./style.js";
 import type { Diagnostic, ScopeKind, SourceSpan } from "./types.js";
@@ -85,6 +87,39 @@ const DRAWN = new Set(["sprite", "rect", "ellipse", "line", "arrow", "frame"]);
 /** Events that a single component gives. */
 const OWN_EVENTS = new Map([["lasso", "viewport"], ["resize", "frame"]]);
 
+/** Result of an operation between two known values, as the generated code would give it. */
+function evalOperation(op: string, left: unknown, right: unknown): unknown {
+  const [a, b] = [left as number, right as number];
+  switch (op) {
+    case "+":
+      return a + b;
+    case "-":
+      return a - b;
+    case "*":
+      return a * b;
+    case "/":
+      return a / b;
+    case "==":
+      return left === right;
+    case "!=":
+      return left !== right;
+    case "<":
+      return a < b;
+    case "<=":
+      return a <= b;
+    case ">":
+      return a > b;
+    case ">=":
+      return a >= b;
+    case "&&":
+      return left && right;
+    case "||":
+      return left || right;
+    default:
+      return null;
+  }
+}
+
 /** Value known before the app starts. `refer` gives the one of an expression about another variable. */
 function evalStaticLiteral(expr: ExprNode, refer: (expr: ExprNode) => unknown): unknown {
   switch (expr.kind) {
@@ -105,6 +140,10 @@ function evalStaticLiteral(expr: ExprNode, refer: (expr: ExprNode) => unknown): 
       if (expr.op === "!") return !v;
       return null;
     }
+    case "Binary":
+      return evalOperation(expr.op, evalStaticLiteral(expr.left, refer), evalStaticLiteral(expr.right, refer));
+    case "Template":
+      return expr.parts.map((part) => (part.kind === "expr" ? String(evalStaticLiteral(part.expr, refer) ?? "") : part.value)).join("");
     default:
       return refer(expr) ?? null;
   }
@@ -948,7 +987,10 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
     }
     const owner = OWN_EVENTS.get(event);
     if (owner && tag !== owner) unsupportedInView(`'on ${event}' only exists on '${owner}'.`, span);
-    const provided = event === "drop" || event === "resize" ? 2 : event === "close" ? 0 : 1;
+    if (event === "key" && tag !== undefined) {
+      unsupportedInView("'on key' belongs on the view: view on key(\"Delete\") -> ... { ... }.", span);
+    }
+    const provided = event === "drop" || event === "resize" ? 2 : event === "close" || event === "key" ? 0 : 1;
     if (params.length > provided) {
       unsupportedInView(
         `'on ${event}' provides ${provided || "no"} value${provided === 1 ? "" : "s"}, not ${params.length}.`,
@@ -1102,9 +1144,27 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
     }
   };
 
+  const checkKeys = (hook: ViewEventHook, taken: Set<string>): void => {
+    if (hook.keys.length === 0) {
+      unsupportedInView("'on key' needs the name of a key.", hook.span, 'For example: on key("Delete") -> ..., or on key("Mod+D") -> ...');
+    }
+    for (const { text, span } of hook.keys) {
+      const shortcut = readShortcut(text);
+      if ("problem" in shortcut) {
+        unsupportedInView(shortcut.problem, span, shortcut.hint);
+      } else if (taken.has(shortcut.name)) {
+        unsupportedInView(`'${shortcut.name}' is already used by another 'on key'.`, span, "Keep a single one, and do both things there.");
+      } else {
+        taken.add(shortcut.name);
+      }
+    }
+  };
+
   const checkView = (): void => {
     if (!program.view) return;
+    const takenKeys = new Set<string>();
     for (const hook of program.view.hooks) {
+      if (hook.event === "key") checkKeys(hook, takenKeys);
       checkStmts(hook.body, [eventScope(hook.event, hook.params, hook.span)], hook.event === "move");
     }
     checkViewNodes(program.view.children, []);
@@ -1235,7 +1295,20 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
   };
 
   for (const st of program.states) {
-    const initVal = evalStaticLiteral(st.init, initialIdentity);
+    const initVal = evalStaticLiteral(st.init, (expr) => {
+      const identity = initialIdentity(expr);
+      const isUnknown = diagnostics.some(({ code, span }) => code === "E004" && span.offset === expr.span.offset);
+      if (identity === undefined && !isUnknown) {
+        diagnostics.push({
+          code: "E010",
+          severity: "error",
+          message: `The initial value of '${st.name}' must be known before the app starts.`,
+          hint: "Write a fixed value, such as 0 or \"\", then change the variable in an action or an event.",
+          span: expr.span
+        });
+      }
+      return identity;
+    });
 
     if (st.scope === "local") {
       localSchema[st.name] = initVal;
