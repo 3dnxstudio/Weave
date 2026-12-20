@@ -1,6 +1,6 @@
 {
   "name": "@weave/runtime",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -11,6 +11,6 @@
     }
   },
   "dependencies": {
-    "@weave/crdt": "0.2.1"
+    "@weave/crdt": "0.3.0"
   }
 }
