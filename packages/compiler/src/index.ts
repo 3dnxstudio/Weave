@@ -31,6 +31,7 @@ export function compile(source: string): CompileResult {
     code,
     schema: analysis.schema,
     ast: parsed.program,
+    analysis,
     diagnostics
   };
 }

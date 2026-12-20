@@ -1,0 +1,151 @@
+{
+  "App": {
+    "prefix": "app",
+    "description": "A complete app: a shared list with votes",
+    "body": [
+      "app \"${1:My app}\" room \"${2:room-1}\"",
+      "",
+      "shared ${3:ideas} = []",
+      "local draft = \"\"",
+      "",
+      "action add() {",
+      "\t${3:ideas}.push({ text: draft, votes: 0 })",
+      "\tdraft = \"\"",
+      "}",
+      "",
+      "view {",
+      "\theader {",
+      "\t\ttitle(\"${1:My app}\")",
+      "\t\tstatus_bar()",
+      "\t}",
+      "",
+      "\tinput(bind: draft, placeholder: \"Add...\", on enter: add())",
+      "",
+      "\tfor item in ${3:ideas} {",
+      "\t\tcard {",
+      "\t\t\ttext(item.text)",
+      "\t\t\tbutton(\"+ \\${item.votes}\", on click: item.votes += 1)",
+      "\t\t}",
+      "\t}$0",
+      "}"
+    ]
+  },
+  "Shared variable": {
+    "prefix": "shared",
+    "description": "State synced with every peer",
+    "body": [
+      "shared ${1:name} = ${2:\"\"}"
+    ]
+  },
+  "Shared text": {
+    "prefix": "sharedtext",
+    "description": "Text that several people can write at the same time",
+    "body": [
+      "shared ${1:body} @text = \"$2\""
+    ]
+  },
+  "Presence": {
+    "prefix": "presence",
+    "description": "Live state of each peer, such as a pointer",
+    "body": [
+      "presence ${1:cursor} = { ${2:x: 0, y: 0} }"
+    ]
+  },
+  "Local variable": {
+    "prefix": "local",
+    "description": "State private to this tab",
+    "body": [
+      "local ${1:name} = ${2:\"\"}"
+    ]
+  },
+  "Computed value": {
+    "prefix": "computed",
+    "description": "Value derived from the state",
+    "body": [
+      "computed ${1:done} = ${2:items.filter(item -> item.done)}"
+    ]
+  },
+  "Action": {
+    "prefix": "action",
+    "description": "Function that changes the state",
+    "body": [
+      "action ${1:name}($2) {",
+      "\t$0",
+      "}"
+    ]
+  },
+  "Batch": {
+    "prefix": "batch",
+    "description": "Writes that the other peers receive as a single update",
+    "body": [
+      "batch {",
+      "\t$0",
+      "}"
+    ]
+  },
+  "View": {
+    "prefix": "view",
+    "description": "What the app shows",
+    "body": [
+      "view {",
+      "\t$0",
+      "}"
+    ]
+  },
+  "For": {
+    "prefix": "for",
+    "description": "Repeats for each item of a list",
+    "body": [
+      "for ${1:item} in ${2:items} {",
+      "\t$0",
+      "}"
+    ]
+  },
+  "If": {
+    "prefix": "if",
+    "description": "Only when a condition is true",
+    "body": [
+      "if ${1:condition} {",
+      "\t$0",
+      "}"
+    ]
+  },
+  "Button": {
+    "prefix": "button",
+    "description": "Button running some code",
+    "body": [
+      "button(\"${1:Label}\", on click: ${2:add()})"
+    ]
+  },
+  "Modal": {
+    "prefix": "modal",
+    "description": "Dialog, open while a local variable is true",
+    "body": [
+      "modal(open: ${1:isOpen}, title: \"${2:Title}\", on close: ${1:isOpen} = false) {",
+      "\t$0",
+      "}"
+    ]
+  },
+  "Drop zone": {
+    "prefix": "drop",
+    "description": "Draggable items of a shared list, with where to drop them",
+    "body": [
+      "col(on drop(${1:item}, index): ${2:items}.move(${1:item}, index)) {",
+      "\tfor ${1:item} in ${2:items} {",
+      "\t\tcard(draggable: ${1:item}) {",
+      "\t\t\t$0",
+      "\t\t}",
+      "\t}",
+      "}"
+    ]
+  },
+  "Cursors": {
+    "prefix": "cursors",
+    "description": "Pointers of the other peers, from a presence variable",
+    "body": [
+      "for p in peers {",
+      "\tcursor(x: p.${1:cursor}.x, y: p.${1:cursor}.y, color: p.color, label: p.name)",
+      "}"
+    ]
+  }
+}

@@ -1,4 +1,5 @@
 import type { AppSchema } from "@weave/crdt";
+import type { AnalysisResult } from "./analyzer.js";
 import type { ProgramNode } from "./ast.js";
 
 export interface SourceSpan {
@@ -25,5 +26,7 @@ export interface CompileResult {
   code: string;
   schema: AppSchema;
   ast: ProgramNode;
+  /** What the compiler knows about each name and field, for editors. */
+  analysis: AnalysisResult;
   diagnostics: Diagnostic[];
 }

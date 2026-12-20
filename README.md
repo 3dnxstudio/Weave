@@ -106,6 +106,7 @@ flowchart TB
         direction LR
         WV["app.wv"] --> COMPILER["@weave/compiler<br/>Lexer → Parser<br/>→ Analyzer → Codegen"]
         COMPILER --> MODULE["ES module<br/>+ CRDT schema"]
+        COMPILER --> EDITOR["VS Code extension<br/>errors, tooltips"]
     end
 
     subgraph BROWSER["Browser of each peer"]
@@ -141,6 +142,7 @@ Weave/
     ├── runtime/            # @weave/runtime — Reactive DOM, presence, storage, transports (relay, encrypted, direct)
     ├── playground/         # @weave/playground — Split-screen live Playground + network chaos simulator
     ├── cli/                # @weave/cli — weave check / dev / build commands
+    ├── vscode/             # VS Code extension — colors, live errors, CRDT tooltips, snippets
     └── relay/              # @weave/relay — Schema-blind WebSocket room relay
 ```
 
@@ -175,6 +177,10 @@ npm run weave -- build examples/ideas.wv --out dist/ideas.html
 npm run weave -- dev examples/ideas.wv --port 3000   # LAN-ready PC ↔ phone live sync!
 npm run weave -- build examples/ideas.wv --relay wss://relay.example.com --e2e   # The relay cannot read anything
 npm run weave -- dev examples/ideas.wv --p2p         # Browsers talk directly, the relay puts them in touch
+
+# 7. Get colors, live errors and CRDT tooltips in VS Code
+npm run vscode
+code --install-extension packages/vscode/build/weave.vsix
 ```
 
 ---
@@ -190,7 +196,8 @@ npm run weave -- dev examples/ideas.wv --p2p         # Browsers talk directly, t
 - [x] **M4 — Collaborative text**: `@text` merges what several people write letter by letter, with carets that stay in place
 - [x] **M4 — Encrypted rooms**: with `#key=...` in the link, the relay forwards messages it cannot read
 - [x] **M4 — Direct connections**: with `--p2p`, browsers talk to each other without the relay, which remains the fallback
-- [ ] **M4 — Next (V1+):** VS Code LSP extension, undo/redo, and live reload in `weave dev`
+- [x] **M4 — VS Code extension**: colors, errors as you type, and tooltips showing how each shared value is merged
+- [ ] **M4 — Next (V1+):** undo/redo, and live reload in `weave dev`
 
 ---
 

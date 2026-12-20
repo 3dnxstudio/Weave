@@ -9,7 +9,7 @@ This monorepo is structured into **independent packages** connected by explicit 
 | Track | Primary Packages | Focus Areas |
 |---|---|---|
 | **Track A — Distributed Systems & Sync** | `packages/crdt`, `packages/relay`, transport & persistence layer in `packages/runtime` | M0 (CRDT core & fuzzing), M3 (IndexedDB persistence & WebSocket relay), WebRTC P2P |
-| **Track B — Language & Developer Experience** | `packages/compiler`, DOM engine in `packages/runtime`, `packages/cli`, `packages/playground` | M1 (compiler & diagnostics), M2 (Playground), M3 (`weave dev` / `weave build`), VS Code LSP |
+| **Track B — Language & Developer Experience** | `packages/compiler`, DOM engine in `packages/runtime`, `packages/cli`, `packages/playground`, `packages/vscode` | M1 (compiler & diagnostics), M2 (Playground), M3 (`weave dev` / `weave build`), VS Code extension |
 
 Core boundary contracts live in:
 - `packages/crdt/src/types.ts` (`HLC`, `CRDTFieldSchema`, `CRDTState`, `WireMessage`, `SyncTransport`)
@@ -44,6 +44,18 @@ Core boundary contracts live in:
 - Run one test with `npm run test:browser -- -g "Escape cancels"`, and add `--headed` to watch it.
 - Open the examples with the helpers of `e2e/helpers.ts`: they wait until the clients react to the mouse, as a click sent to a frame that has just appeared is lost.
 - When a test fails in CI, its screenshots and traces are attached to the run as `browser-test-results`.
+
+## VS Code Extension
+
+`packages/vscode` holds the colors, the snippets, and a language server that runs `compile()` on every change. To try your version of it:
+
+```bash
+npm run vscode
+code --install-extension packages/vscode/build/weave.vsix
+```
+
+- A new keyword, annotation or component also goes into `syntaxes/weave.tmLanguage.json`. The tests compare the colors of every example with what the compiler reads.
+- The extension uses the compiler through `CompileResult.analysis`: a tooltip that needs more should get it from the analyzer, not work it out again.
 
 ## Releasing
 
