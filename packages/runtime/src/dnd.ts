@@ -182,7 +182,10 @@ class Drag {
   private readonly ghost: HTMLElement;
   private readonly line = document.createElement("div");
   private readonly grip: Point;
+  private readonly start: Point;
   private point: Point;
+  /** The pointer has left the place where the item was taken. */
+  private hasMoved = false;
   private placement: Placement | null = null;
   private frameRequest = 0;
 
@@ -191,6 +194,7 @@ class Drag {
     this.source = draggables.get(el)!;
     const rect = el.getBoundingClientRect();
     this.grip = { x: at.x - rect.left, y: at.y - rect.top };
+    this.start = at;
     this.point = at;
 
     this.ghost = copyOf(el);
@@ -208,6 +212,7 @@ class Drag {
 
   moveTo(point: Point): void {
     this.point = point;
+    this.hasMoved ||= Math.hypot(point.x - this.start.x, point.y - this.start.y) > TOUCH_SLOP;
     this.ghost.style.transform = `translate(${point.x - this.grip.x}px, ${point.y - this.grip.y}px) rotate(1.5deg)`;
 
     const zone = zoneAt(point, this.source.app);
@@ -268,7 +273,9 @@ class Drag {
   }
 
   private scrollNearEdges(): void {
-    for (let area = document.elementFromPoint(this.point.x, this.point.y); area; area = area.parentElement) {
+    // An item taken near an edge must not slip away from a finger that has not moved yet
+    const under = this.hasMoved ? document.elementFromPoint(this.point.x, this.point.y) : null;
+    for (let area = under; area; area = area.parentElement) {
       if (scrollTowards(area, this.point)) {
         this.moveTo(this.point);
         break;

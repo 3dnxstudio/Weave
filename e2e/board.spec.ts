@@ -174,6 +174,30 @@ test.describe("with a finger", () => {
     expect(await scrollTop(alice)).toBe(0);
   });
 
+  test("a card held near the edge stays under the finger until it moves", async ({ page }) => {
+    const { alice } = await openBoard(page);
+    const session = await page.context().newCDPSession(page);
+    await page.locator(".pg-sandbox").first().evaluate((frame) => frame.scrollIntoView({ block: "start" }));
+    // Brings the top of the card 30 px above the bottom of the app
+    await card(alice, TRAILER).evaluate((el) =>
+      window.scrollBy(0, el.getBoundingClientRect().top - (window.innerHeight - 30))
+    );
+    const before = await scrollTop(alice);
+    const held = await pointIn(card(alice, TRAILER), 0.5, 0.1);
+
+    await touch(session, "touchStart", held);
+    await expect(card(alice, TRAILER)).toHaveClass(/is-lifted/);
+    const afterFrames = await alice.app.locator("html").evaluate(async (html) => {
+      for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame);
+      return html.scrollTop;
+    });
+    expect(afterFrames).toBe(before);
+
+    await slide(session, held, { x: held.x + 20, y: held.y + 5 });
+    await expect.poll(() => scrollTop(alice)).toBeGreaterThan(before);
+    await touch(session, "touchEnd");
+  });
+
   test("the app scrolls by itself near its edge, to reach the next columns", async ({ page }) => {
     const { alice } = await openBoard(page);
     const session = await page.context().newCDPSession(page);
