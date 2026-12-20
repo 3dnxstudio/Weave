@@ -5,10 +5,18 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Redeploys the Playground by hand, without a new version
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   verify:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      published: ${{ steps.version.outputs.published }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,3 +28,53 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build:playground
+      - name: Check that the version and its changelog section are ready
+        run: npm run --silent release -- notes
+      - name: Look for the tag of this version
+        id: version
+        if: github.ref == 'refs/heads/main'
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            published=true
+          else
+            code=$?
+            # 2 means "no such tag". Any other code is a failure, not a new version
+            [ "$code" -eq 2 ] || exit "$code"
+            published=false
+          fi
+          echo "$tag published: $published"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: packages/playground/dist-web
+
+  # Deploys what `verify` has just tested, only when the version has no tag yet (or by hand)
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && (needs.verify.outputs.published == 'false' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Create the tag and the GitHub release
+        if: needs.verify.outputs.published == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          node scripts/release.mjs notes > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"

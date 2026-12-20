@@ -35,6 +35,20 @@ Core boundary contracts live in:
    npm run build:playground
    ```
 
+## Releasing
+
+Merging into `main` runs the tests. It publishes only when the version in `package.json` has no `v<version>` tag yet: CI then deploys the Playground and creates the tag and the GitHub release, with the changelog section as its text. A change merged without a new version is therefore not online until the next release.
+
+1. Describe each change under `[Unreleased]` in `CHANGELOG.md` as you go.
+2. In the pull request that should be released, run:
+   ```bash
+   npm run release -- prepare 0.3.0
+   ```
+   It sets the version in every package and dates the changelog section.
+3. Merge the pull request: this publishes the version.
+
+To redeploy the Playground without a new version, run the **CI** workflow by hand on `main`.
+
 ## Coding Conventions
 
 - Strict TypeScript (`"strict": true`, `"noUncheckedIndexedAccess": true`).

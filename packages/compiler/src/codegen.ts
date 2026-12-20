@@ -204,6 +204,12 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
           ? `app.addItemField(${args}, ${signedAmount});`
           : `app.setItemField(${args}, ${nextValue});`;
       }
+
+      // The view never calls this action. JavaScript code still can: fail rather than lose the write.
+      case "unresolved-param-field": {
+        const message = `Action '${dest.action}' cannot write to '${dest.param}': no call in the view tells which shared list it comes from.`;
+        return `throw new Error(${JSON.stringify(message)});`;
+      }
     }
   };
 

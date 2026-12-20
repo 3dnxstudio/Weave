@@ -6,9 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Planned (M4 / V1+)
+- Character-level collaborative `@text` CRDT (RGA/YATA)
+- Pure P2P `WebRTCTransport` (WebSocket used for signaling only)
+- End-to-end room encryption via URL fragment key (`#key=...`)
+- VS Code extension (TextMate grammar + LSP powered by `@weave/compiler`)
+
+## [0.2.1] - 2026-12-20
+
 ### Added
 - Diagnostic `E006` for assignments that cannot be synced (nested fields, list reordering, computed values, unresolved action parameters). These used to be dropped silently or to fail at runtime.
 - Actions can mutate the fields of a shared list item received as a parameter (`action upvote(note) { note.votes += 1 }`).
+- Warning `W003` when such an action is not used in the view yet. The program still compiles, so an action can be written before the button that calls it.
+
+### Changed
+- The online Playground now follows releases: it is deployed, with the tag and the GitHub release, when a merge into `main` brings a new version number. It used to be deployed on every push, even when the tests failed.
 
 ### Security
 - A `.wv` program, including one opened from a Playground `#code=` link, could run arbitrary JavaScript. Four paths are closed: property access to `constructor` and `__proto__` (written or computed), component arguments such as `onclick:`, the DOM event exposed as `e.raw`, and loop variables named like a generated variable.
@@ -17,6 +29,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Playground runs each program in a sandboxed iframe with an opaque origin and no network access, so a shared link cannot reach the page's URL, DOM or storage. Both pages have a Content Security Policy.
 
 ### Fixed
+- `disabled: false`, `readonly: false` and `hidden: false` had the same effect as `true`, and `hidden: true` did not hide rows, columns, cards, headers or badges.
+- An `input`, `textarea` or `select` placed directly in the app, a `col` or a `card` stretched to fill the available height.
 - The Playground showed an empty client when a program failed while starting. It now displays the error.
 - Cards on a `canvas` ignored their `x` and `y`, and dragging them reported positions relative to the window.
 - In the Stickies example, the cursors of other peers were displayed too low.
@@ -31,12 +45,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Local writes were ignored after restoring a snapshot containing writes from a peer whose clock runs ahead.
 - **List order keys no longer grow with every append:** sequential inserts now count instead of halving the remaining key space. After 2,000 pushes the longest key is 6 characters instead of about 400. Keys saved or sent by earlier versions remain valid.
 - Inserting between two items whose order keys collide now lands right after them instead of possibly past later items.
-
-### Planned (M4 / V1+)
-- Character-level collaborative `@text` CRDT (RGA/YATA)
-- Pure P2P `WebRTCTransport` (WebSocket used for signaling only)
-- End-to-end room encryption via URL fragment key (`#key=...`)
-- VS Code extension (TextMate grammar + LSP powered by `@weave/compiler`)
 
 ## [0.2.0] - 2026-12-19
 
@@ -61,6 +69,7 @@ First public baseline completing milestones **M0 (CRDT Core)**, **M1 (Compiler &
 - **`@weave/playground` (M2):** Live split-screen browser Playground with sub-2 ms in-browser compilation, 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, 3-tab inspector (Deltas, Inferred CRDT Schema, Generated JS), standalone multi-tab mode (`BroadcastChannel`), and 4 interactive templates.
 - **Examples & Documentation:** Runnable reference apps (`examples/ideas.wv`, `examples/groceries.wv`, `examples/stickies.wv`), full English specification & architecture docs (`docs/00-overview.md`–`docs/06-roadmap-and-scope.md`), two-developer M3 execution plan (`docs/07-dev-plan-m3.md`), CI workflow, and automated GitHub Pages deployment.
 
-[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/3dnxstudio/Weave/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/3dnxstudio/Weave/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/3dnxstudio/Weave/releases/tag/v0.1.0

@@ -5,7 +5,7 @@
 
 [![CI](https://github.com/3dnxstudio/Weave/actions/workflows/ci.yml/badge.svg)](https://github.com/3dnxstudio/Weave/actions/workflows/ci.yml)
 [![Live Playground](https://img.shields.io/badge/Live%20Playground-Try%20in%20Browser-6366f1?logo=googlechrome&logoColor=white)](https://3dnxstudio.github.io/Weave/)
-[![Release](https://img.shields.io/badge/release-v0.2.0-0ea5e9)](https://github.com/3dnxstudio/Weave/releases/tag/v0.2.0)
+[![Release](https://img.shields.io/github/v/release/3dnxstudio/Weave?color=0ea5e9)](https://github.com/3dnxstudio/Weave/releases/latest)
 [![Node >= 20](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript Strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -93,7 +93,7 @@ The compiler inspects every write site for each `shared` variable (including lis
 | Increments `+=` / `-=` | **PN-Counter** | Commutative & idempotent — never loses offline votes |
 | `push` / `insert` / `remove` | **OR-List** (fractional base-62 order keys) | Concurrent inserts & removes converge deterministically |
 | Nested object `{ ... }` | **CRDT-Map** | Field-by-field merge (edit text + upvote concurrently) |
-| Invalid distributed ops (`peers` write, mixed `=` & `+=`) | **Diagnostics `E001`–`E008`, `W001`–`W002`** | Caught **at compile time** with Rust/Elm-style hints |
+| Invalid distributed ops (`peers` write, mixed `=` & `+=`) | **Diagnostics `E001`–`E008`, `W001`–`W003`** | Caught **at compile time** with Rust/Elm-style hints |
 
 ---
 
@@ -161,7 +161,7 @@ npm run weave -- dev examples/ideas.wv --port 3000   # LAN-ready PC ↔ phone li
 
 - [x] **M0 — CRDT Core & Convergence Proof**: HLC, `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList` (base-62 order keys), `WeaveDoc` (1-RTT bidirectional anti-entropy), `VirtualNetwork`, and 1,000-scenario chaotic fuzzing (100% convergence)
 - [x] **M1 — Compiler & Runtime v0**: Lexer (with `"${...}"` interpolation), Parser, CRDT inference through `computed` provenance, diagnostics `E001`–`E005` / `W001`–`W002`, ES module codegen, fine-grained DOM runtime with keyed `$id` Proxy reconciliation, `PresenceManager`, `BroadcastChannelTransport`, and `weave check`
-- [x] **M2 — Interactive Split-Screen Playground**: Live `.wv` editor (< 2 ms compile), 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, live delta/schema/JS inspector, live state preservation across edits, `#code=` shareable URLs, and standalone real-tab mode (`BroadcastChannel`) — static bundle **23.9 kB gzipped**
+- [x] **M2 — Interactive Split-Screen Playground**: Live `.wv` editor (< 2 ms compile), 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, live delta/schema/JS inspector, live state preservation across edits, `#code=` shareable URLs, and standalone real-tab mode (`BroadcastChannel`) — static bundle of about **32 kB gzipped**
 - [x] **M3 — Full CLI, Offline Persistence & Cross-Device Relay**: Schema-blind `@weave/relay` WebSocket server, `WebSocketRelayTransport` with exponential reconnect, `IndexedDBStorage` offline persistence, `slider`/`select` components, scoped effect disposal, and `weave check` / `weave build` (single-file HTML) / `weave dev` (LAN-ready PC ↔ phone sync)
 - [ ] **M4 — Next (V1+):** Character-level `@text` CRDT, pure P2P `WebRTCTransport`, URL-fragment E2E encryption (`#key=...`), and VS Code LSP extension
 
@@ -174,7 +174,7 @@ npm run weave -- dev examples/ideas.wv --port 3000   # LAN-ready PC ↔ phone li
 | [docs/README.md](docs/README.md) | Documentation index and reading order |
 | [docs/00-overview.md](docs/00-overview.md) | Executive summary: thesis, core design, current status |
 | [docs/01-motivation-and-prior-art.md](docs/01-motivation-and-prior-art.md) | The 5-layer tax of collaborative web apps & comparison with existing tools |
-| [docs/02-language-spec.md](docs/02-language-spec.md) | Complete syntax, EBNF grammar, static rules `E001`–`W002`, and annotated examples |
+| [docs/02-language-spec.md](docs/02-language-spec.md) | Complete syntax, EBNF grammar, static rules `E000`–`E008` and `W001`–`W003`, and annotated examples |
 | [docs/03-crdt-and-sync-model.md](docs/03-crdt-and-sync-model.md) | CRDT math, HLC, base-62 order keys, 1-RTT sync protocol, transports & honest limits |
 | [docs/04-compiler-and-runtime.md](docs/04-compiler-and-runtime.md) | Compiler pipeline, real generated JS output, diagnostics, and reactive DOM runtime |
 | [docs/05-playground-and-demo.md](docs/05-playground-and-demo.md) | Split-screen Playground architecture and scripted 3-minute live demo |

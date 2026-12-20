@@ -8,7 +8,7 @@ Technical documentation for **Weave (`.wv`)**, a multiplayer-first, offline-firs
 |---|---|
 | [00-overview.md](00-overview.md) | **Start here (2-minute summary)**: thesis, core primitives, current status (M0–M2 done) |
 | [01-motivation-and-prior-art.md](01-motivation-and-prior-art.md) | The 5-layer tax of collaborative web apps, comparison with Yjs/Liveblocks/LiveView/ElectricSQL, and why the compiler matters |
-| [02-language-spec.md](02-language-spec.md) | Complete `.wv` language specification, EBNF grammar, static diagnostics `E000`–`W002`, and annotated examples |
+| [02-language-spec.md](02-language-spec.md) | Complete `.wv` language specification, EBNF grammar, static diagnostics `E000`–`E008` and `W001`–`W003`, and annotated examples |
 | [03-crdt-and-sync-model.md](03-crdt-and-sync-model.md) | CRDT math, HLC, base-62 fractional order keys, 1-RTT anti-entropy sync protocol, presence, transports, and honest limits |
 | [04-compiler-and-runtime.md](04-compiler-and-runtime.md) | Actual compiler pipeline, real emitted JS module format, diagnostics, and keyed Proxy DOM runtime |
 | [05-playground-and-demo.md](05-playground-and-demo.md) | Split-screen Playground architecture, standalone multi-tab mode, and scripted 3-minute live demo |
@@ -17,5 +17,5 @@ Technical documentation for **Weave (`.wv`)**, a multiplayer-first, offline-firs
 
 ## Current Project Status
 
-- **Completed & verified (`v0.2.0`):** M0 (`@weave/crdt` + 1,000-scenario chaotic fuzzer), M1 (`@weave/compiler` + `@weave/runtime`), M2 (`@weave/playground`, 23.9 kB gzipped static bundle on GitHub Pages), and M3 (`@weave/relay`, `WebSocketRelayTransport`, `IndexedDBStorage`, full `@weave/cli` `check/build/dev`, `slider`/`select`, scoped effect disposal, and Playground `#code=` sharing).
+- **Completed & verified (`v0.2.0`):** M0 (`@weave/crdt` + 1,000-scenario chaotic fuzzer), M1 (`@weave/compiler` + `@weave/runtime`), M2 (`@weave/playground`, static bundle of about 32 kB gzipped on GitHub Pages), and M3 (`@weave/relay`, `WebSocketRelayTransport`, `IndexedDBStorage`, full `@weave/cli` `check/build/dev`, `slider`/`select`, scoped effect disposal, and Playground `#code=` sharing).
 - **Up next (M4 / V1+):** Character-level `@text` CRDT, pure P2P `WebRTCTransport`, URL-fragment E2E encryption (`#key=...`), and VS Code LSP extension.
