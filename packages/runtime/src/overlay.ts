@@ -26,7 +26,9 @@ export function mountOverlay(app: WeaveAppInstance, parent: Node, options: Overl
     if (!shell) return;
     shell.appendChild(dialog);
     dialog.showModal();
-    dialog.focus(); // Rather than its first field, which would open the keyboard of a phone
+    // Rather than its first field, which would open the keyboard of a phone. Browsers refuse it to a frame
+    // nobody has used yet, such as a client of the Playground whose program starts with an open dialog.
+    if (document.hasFocus()) dialog.focus();
   };
 
   const remove = (): void => {
