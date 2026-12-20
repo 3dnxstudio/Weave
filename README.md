@@ -5,7 +5,7 @@
 
 [![CI](https://github.com/3dnxstudio/Weave/actions/workflows/ci.yml/badge.svg)](https://github.com/3dnxstudio/Weave/actions/workflows/ci.yml)
 [![Live Playground](https://img.shields.io/badge/Live%20Playground-Try%20in%20Browser-6366f1?logo=googlechrome&logoColor=white)](https://3dnxstudio.github.io/Weave/)
-[![Release](https://img.shields.io/badge/release-v0.2.0-0ea5e9)](https://github.com/3dnxstudio/Weave/releases/tag/v0.2.0)
+[![Release](https://img.shields.io/github/v/release/3dnxstudio/Weave?color=0ea5e9)](https://github.com/3dnxstudio/Weave/releases/latest)
 [![Node >= 20](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript Strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
