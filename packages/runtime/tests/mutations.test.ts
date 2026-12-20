@@ -265,3 +265,70 @@ describe("PresenceManager throttling", () => {
     expect(sent.at(-1)?.type).toBe("PRESENCE_BYE");
   });
 });
+
+describe("Moving items and batches", () => {
+  const source = `
+shared cards = []
+local moves = 0
+action add(name) { cards.push({ name: name, col: "todo", votes: 0 }) }
+action vote(card) { card.votes += 1 }
+action send(card, col) {
+  batch {
+    card.col = col
+    cards.move(card, 0)
+    moves += 1
+  }
+}
+view { for c in cards { button(c.name, on click: { vote(c); send(c, "done") }) } text(moves) }
+`;
+  const list = (peer: Peer) => peer.app.getSharedList("cards");
+  const setup = () => {
+    const peers = runPeers(source);
+    for (const name of ["a", "b", "c"]) peers.alice.actions.add!(name);
+    return peers;
+  };
+
+  it("sends a batch as one update and refreshes the view once", () => {
+    const { alice, bob } = setup();
+    const seenByBob: string[] = [];
+    bob.app.doc.subscribe(() => seenByBob.push(list(bob).map((c) => `${c.name}:${c.col}`).join(" ")));
+    let refreshes = -1; // the effect runs once when it is created
+    alice.app.effect(() => void refreshes++);
+
+    alice.actions.send!(list(alice)[2], "done");
+    expect(seenByBob).toEqual(["c:done a:todo b:todo"]);
+    expect(refreshes).toBe(1);
+    expect(alice.app.getLocal("moves")).toBe(1);
+  });
+
+  it("keeps offline votes on a card moved by someone else", () => {
+    const { alice, bob } = setup();
+    alice.setOnline(false);
+    alice.actions.send!(list(alice)[1], "done");
+    alice.actions.vote!(list(alice)[0]);
+    bob.actions.vote!(list(bob)[1]);
+    alice.setOnline(true);
+    for (const peer of [alice, bob]) {
+      expect(list(peer).map(({ name, col, votes }) => [name, col, votes])).toEqual([
+        ["b", "done", 2],
+        ["a", "todo", 0],
+        ["c", "todo", 0]
+      ]);
+    }
+  });
+
+  it("still refreshes the view when a batch fails halfway", () => {
+    const { alice } = setup();
+    let refreshes = -1;
+    alice.app.effect(() => void refreshes++);
+    expect(() =>
+      alice.app.batch(() => {
+        alice.app.setLocal("moves", 5);
+        throw new Error("boom");
+      })
+    ).toThrow("boom");
+    expect(refreshes).toBe(1);
+    alice.app.setLocal("moves", 6);
+    expect(refreshes).toBe(2);
+  });
+});

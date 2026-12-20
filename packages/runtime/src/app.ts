@@ -30,6 +30,12 @@ function toListEntries(value: unknown, currentIds: Set<string>): ListReplaceEntr
   });
 }
 
+/** Stable ID of a list item given either as the item itself or as its ID. */
+function itemIdOf(itemOrId: unknown): string {
+  if (typeof itemOrId === "string") return itemOrId;
+  return itemOrId && typeof itemOrId === "object" && "$id" in itemOrId ? String(itemOrId.$id) : "";
+}
+
 /** Creates a complete Weave application instance (CRDT + local + presence + persistence + reactivity). */
 export function createApp(options: CreateAppOptions): WeaveAppInstance {
   const nodeId = options.nodeId ?? `peer-${Math.random().toString(36).slice(2, 8)}`;
@@ -44,11 +50,17 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
 
   let activeScope: Set<() => void> | null = null;
   let notifyScheduled = false;
+  let batchDepth = 0;
+  let notifyAfterBatch = false;
   let destroyed = false;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let pendingSave = false;
 
   const notifyAll = (): void => {
+    if (batchDepth > 0) {
+      notifyAfterBatch = true;
+      return;
+    }
     if (notifyScheduled || destroyed) return;
     notifyScheduled = true;
     try {
@@ -227,13 +239,11 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     insertShared(key: string, index: number, item: unknown): string {
       return doc.listInsert(key, index, item);
     },
+    moveShared(key: string, itemOrId: unknown, index: number): void {
+      doc.listMove(key, itemIdOf(itemOrId), index);
+    },
     removeShared(key: string, itemOrId: unknown): void {
-      const id =
-        typeof itemOrId === "string"
-          ? itemOrId
-          : itemOrId && typeof itemOrId === "object" && "$id" in itemOrId
-            ? String((itemOrId as { $id: unknown }).$id)
-            : "";
+      const id = itemIdOf(itemOrId);
       if (id) {
         doc.listRemove(key, id);
       }
@@ -262,6 +272,19 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     },
     getPeers(): PeersList {
       return makePeersList();
+    },
+
+    batch(fn: () => void): void {
+      batchDepth++;
+      try {
+        doc.batch(fn);
+      } finally {
+        batchDepth--;
+        if (batchDepth === 0 && notifyAfterBatch) {
+          notifyAfterBatch = false;
+          notifyAll();
+        }
+      }
     },
 
     setOnline(online: boolean): void {

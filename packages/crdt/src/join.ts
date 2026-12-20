@@ -1,0 +1,55 @@
+import { compareHLC, maxHLC, ZERO_HLC } from "./hlc.js";
+import type { CRDTState, NodeId, ORListEntryState } from "./types.js";
+
+/**
+ * Combines two states or deltas of the same field: merging the result into a replica gives the same
+ * outcome as merging `a` then `b`. Lets a batch of writes travel as a single delta.
+ */
+export function joinStates<T extends CRDTState>(a: T, b: T): T;
+export function joinStates(a: CRDTState, b: CRDTState): CRDTState {
+  if (a.kind === "lww" && b.kind === "lww") {
+    return compareHLC(b.clock, a.clock) > 0 ? b : a;
+  }
+  if (a.kind === "pn-counter" && b.kind === "pn-counter") {
+    return { ...a, pos: joinTotals(a.pos, b.pos), neg: joinTotals(a.neg, b.neg) };
+  }
+  if (a.kind === "crdt-map" && b.kind === "crdt-map") {
+    return { kind: "crdt-map", fields: joinRecords(a.fields, b.fields, joinStates) };
+  }
+  if (a.kind === "or-list" && b.kind === "or-list") {
+    return { kind: "or-list", entries: joinRecords(a.entries, b.entries, joinEntries) };
+  }
+  throw new Error(`Cannot join a '${a.kind}' state with a '${b.kind}' state.`);
+}
+
+/** True when the position of `candidate` replaces the one of `current`. A never-moved item has no clock. */
+export function isLaterPosition(
+  candidate: Pick<ORListEntryState, "orderClock">,
+  current: Pick<ORListEntryState, "orderClock">
+): boolean {
+  return compareHLC(candidate.orderClock ?? ZERO_HLC, current.orderClock ?? ZERO_HLC) > 0;
+}
+
+function joinEntries(a: ORListEntryState, b: ORListEntryState): ORListEntryState {
+  const { orderKey, orderClock } = isLaterPosition(b, a) ? b : a;
+  return {
+    id: a.id,
+    orderKey,
+    ...(orderClock && { orderClock }),
+    item: joinStates(a.item, b.item),
+    deleted: a.deleted || b.deleted,
+    deletedAt: a.deletedAt && b.deletedAt ? maxHLC(a.deletedAt, b.deletedAt) : (a.deletedAt ?? b.deletedAt)
+  };
+}
+
+function joinTotals(a: Record<NodeId, number>, b: Record<NodeId, number>): Record<NodeId, number> {
+  return joinRecords(a, b, Math.max);
+}
+
+function joinRecords<T>(a: Record<string, T>, b: Record<string, T>, join: (x: T, y: T) => T): Record<string, T> {
+  const out = { ...a };
+  for (const [key, value] of Object.entries(b)) {
+    out[key] = Object.hasOwn(a, key) ? join(a[key]!, value) : value;
+  }
+  return out;
+}

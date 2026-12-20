@@ -12,6 +12,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - End-to-end room encryption via URL fragment key (`#key=...`)
 - VS Code extension (TextMate grammar + LSP powered by `@weave/compiler`)
 
+## [0.3.0] - 2026-12-20
+
+### Added
+- `list.move(item, index)` reorders a shared list. The item keeps its identity, so edits and votes made meanwhile by other peers are preserved. Peers running v0.2.1 or earlier ignore moves and keep the previous order.
+- `batch { ... }` groups writes into a single update for the other peers.
+- Team Board, a Kanban example (`examples/kanban.wv`), also available in the Playground.
+- The Playground colors the source by scope (`shared`, `presence`, `local`) and underlines errors in it, draws the packets travelling between the clients, and guides visitors through the offline scenario. Its examples start with some content.
+
+### Changed
+- New look for the Playground, which is now usable on a phone, and for the default style of every app: buttons, fields, cards, badges and pointer-shaped cursors. The cursor of a peer who has not moved yet is hidden.
+- `push`, `insert`, `move` and `remove` are refused (`E006`) on a filtered or computed copy of a shared list, or without all their arguments. These writes used to be lost or to fail at runtime.
+
+### Fixed
+- A field being edited no longer loses its focus when its item changes position.
+- Cards of a `canvas` can be dragged on touch screens.
+
 ## [0.2.1] - 2026-12-20
 
 ### Added
@@ -69,7 +85,8 @@ First public baseline completing milestones **M0 (CRDT Core)**, **M1 (Compiler &
 - **`@weave/playground` (M2):** Live split-screen browser Playground with sub-2 ms in-browser compilation, 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, 3-tab inspector (Deltas, Inferred CRDT Schema, Generated JS), standalone multi-tab mode (`BroadcastChannel`), and 4 interactive templates.
 - **Examples & Documentation:** Runnable reference apps (`examples/ideas.wv`, `examples/groceries.wv`, `examples/stickies.wv`), full English specification & architecture docs (`docs/00-overview.md`–`docs/06-roadmap-and-scope.md`), two-developer M3 execution plan (`docs/07-dev-plan-m3.md`), CI workflow, and automated GitHub Pages deployment.
 
-[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/3dnxstudio/Weave/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/3dnxstudio/Weave/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/3dnxstudio/Weave/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/3dnxstudio/Weave/releases/tag/v0.1.0

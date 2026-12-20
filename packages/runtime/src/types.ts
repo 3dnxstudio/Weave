@@ -64,6 +64,8 @@ export interface WeaveAppInstance {
   getSharedList(key: string): SharedListItem[];
   pushShared(key: string, item: unknown): string;
   insertShared(key: string, index: number, item: unknown): string;
+  /** Moves an item so that it ends up at `index`, keeping concurrent edits of its fields. */
+  moveShared(key: string, itemOrId: unknown, index: number): void;
   removeShared(key: string, itemOrId: unknown): void;
   setItemField(listKey: string, itemId: string, field: string, value: unknown): void;
   addItemField(listKey: string, itemId: string, field: string, amount: number): void;
@@ -75,6 +77,8 @@ export interface WeaveAppInstance {
   setPresence(key: string, value: unknown): void;
   getPeers(): PeersList;
 
+  /** Runs `fn`, then sends all its shared writes as one delta and refreshes the view once. */
+  batch(fn: () => void): void;
   setOnline(online: boolean): void;
   requestSync(): void;
   flushStorage(): Promise<void>;

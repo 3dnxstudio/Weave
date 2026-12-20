@@ -11,7 +11,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 > **Try it right now with zero install:** [**Open the Live Split-Screen Playground →**](https://3dnxstudio.github.io/Weave/)  
-> Edit `.wv` code on the left, toggle **Airplane Mode** on Alice or Bob on the right, and watch offline CRDT votes & cursors converge in real time.
+> Edit `.wv` code on the left, take Alice or Bob **offline** on the right, and watch their votes and edits merge when they reconnect.
 
 ---
 
@@ -91,7 +91,7 @@ The compiler inspects every write site for each `shared` variable (including lis
 |---|---|---|
 | Assignment `=` | **LWW-Register** (HLC clock) | Deterministic winner even with skewed device clocks |
 | Increments `+=` / `-=` | **PN-Counter** | Commutative & idempotent — never loses offline votes |
-| `push` / `insert` / `remove` | **OR-List** (fractional base-62 order keys) | Concurrent inserts & removes converge deterministically |
+| `push` / `insert` / `move` / `remove` | **OR-List** (fractional base-62 order keys) | Concurrent inserts, moves & removes converge, and moving an item keeps concurrent edits |
 | Nested object `{ ... }` | **CRDT-Map** | Field-by-field merge (edit text + upvote concurrently) |
 | Invalid distributed ops (`peers` write, mixed `=` & `+=`) | **Diagnostics `E001`–`E008`, `W001`–`W003`** | Caught **at compile time** with Rust/Elm-style hints |
 
@@ -114,7 +114,7 @@ flowchart LR
 ```text
 Weave/
 ├── docs/                   # Consolidated specification, architecture, and roadmap
-├── examples/               # Reference .wv apps (ideas, groceries, stickies)
+├── examples/               # Reference .wv apps (ideas, kanban, groceries, stickies)
 └── packages/
     ├── crdt/               # @weave/crdt — Pure ES2022 HLC, CRDT primitives, WeaveDoc, VirtualNetwork
     ├── compiler/           # @weave/compiler — Pure ES2022 Lexer, Parser, Analyzer, Diagnostics, JS Codegen
@@ -161,8 +161,9 @@ npm run weave -- dev examples/ideas.wv --port 3000   # LAN-ready PC ↔ phone li
 
 - [x] **M0 — CRDT Core & Convergence Proof**: HLC, `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList` (base-62 order keys), `WeaveDoc` (1-RTT bidirectional anti-entropy), `VirtualNetwork`, and 1,000-scenario chaotic fuzzing (100% convergence)
 - [x] **M1 — Compiler & Runtime v0**: Lexer (with `"${...}"` interpolation), Parser, CRDT inference through `computed` provenance, diagnostics `E001`–`E005` / `W001`–`W002`, ES module codegen, fine-grained DOM runtime with keyed `$id` Proxy reconciliation, `PresenceManager`, `BroadcastChannelTransport`, and `weave check`
-- [x] **M2 — Interactive Split-Screen Playground**: Live `.wv` editor (< 2 ms compile), 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, live delta/schema/JS inspector, live state preservation across edits, `#code=` shareable URLs, and standalone real-tab mode (`BroadcastChannel`) — static bundle of about **32 kB gzipped**
+- [x] **M2 — Interactive Split-Screen Playground**: Live `.wv` editor (< 2 ms compile), 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, live delta/schema/JS inspector, live state preservation across edits, `#code=` shareable URLs, and standalone real-tab mode (`BroadcastChannel`) — static bundle of about **43 kB gzipped**
 - [x] **M3 — Full CLI, Offline Persistence & Cross-Device Relay**: Schema-blind `@weave/relay` WebSocket server, `WebSocketRelayTransport` with exponential reconnect, `IndexedDBStorage` offline persistence, `slider`/`select` components, scoped effect disposal, and `weave check` / `weave build` (single-file HTML) / `weave dev` (LAN-ready PC ↔ phone sync)
+- [x] **v0.3.0 — Movable lists**: `move` and `batch` keep concurrent edits when items are reordered, *Team Board* Kanban example, Playground with scope colors, live packets and a guided offline scenario
 - [ ] **M4 — Next (V1+):** Character-level `@text` CRDT, pure P2P `WebRTCTransport`, URL-fragment E2E encryption (`#key=...`), and VS Code LSP extension
 
 ---

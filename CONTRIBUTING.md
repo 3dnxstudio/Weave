@@ -42,7 +42,7 @@ Merging into `main` runs the tests. It publishes only when the version in `packa
 1. Describe each change under `[Unreleased]` in `CHANGELOG.md` as you go.
 2. In the pull request that should be released, run:
    ```bash
-   npm run release -- prepare 0.3.0
+   npm run release -- prepare 1.2.3
    ```
    It sets the version in every package and dates the changelog section.
 3. Merge the pull request: this publishes the version.

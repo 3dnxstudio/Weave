@@ -1,6 +1,6 @@
 // Release helper, without dependencies so that CI can run it before `npm ci`.
 //
-//   npm run release -- prepare 0.3.0   sets this version everywhere and dates the changelog
+//   npm run release -- prepare 1.2.3   sets this version everywhere and dates the changelog
 //   npm run release -- notes           prints the changelog section of the current version
 //
 // `notes` fails when the packages disagree on the version or when the changelog has no section for it.
@@ -51,7 +51,7 @@ function changelogSection(changelog, name) {
 }
 
 function prepare(next) {
-  if (!/^\d+\.\d+\.\d+$/.test(next ?? "")) fail("give the new version, e.g. `npm run release -- prepare 0.3.0`.");
+  if (!/^\d+\.\d+\.\d+$/.test(next ?? "")) fail("give the new version, e.g. `npm run release -- prepare 1.2.3`.");
   const order = next.split(".").map((part, i) => Number(part) - Number(version.split(".")[i])).find((d) => d !== 0);
   if (!(order > 0)) fail(`${next} is not above the current version, ${version}.`);
 

@@ -183,7 +183,11 @@ view {
     ["reordered list through computed", `shared s = []\ncomputed r = s.reverse()`, `s = r`],
     ["+= on a list", `shared s = []`, `s += 1`],
     ["computed value", `shared s = 0\ncomputed r = s + 1`, `r = 1`],
-    ["call result", `shared s = []`, `s.slice(0).x = 1`]
+    ["call result", `shared s = []`, `s.slice(0).x = 1`],
+    ["write on a filtered copy", `shared s = []`, `s.filter(i -> i.ok).push({ ok: true })`],
+    ["write on a computed copy", `shared s = []\ncomputed r = s.filter(i -> i.ok)`, `r.move(r[0], 0)`],
+    ["move without index", `shared s = []`, `s.move(s[0])`],
+    ["push without item", `shared s = []`, `s.push()`]
   ])("E006: rejects an assignment that cannot be synced (%s)", (_label, decls, stmt) => {
     const result = compile(`${decls}\naction go() { ${stmt} }\nview { text("\${s}") }`);
     expect(result.diagnostics.filter((d) => d.severity === "error").map((d) => d.code)).toEqual(["E006"]);
@@ -254,6 +258,49 @@ view {
       expect(diagnose(`action up(card) { card = 1 }`, "cards.remove(c)").codes).toEqual(["E006"]);
       expect(diagnose(`action up(card) { card.a.b = 1 }`, "cards.remove(c)").codes).toEqual(["E006"]);
       expect(diagnose(`${up}\naction bad() { up(3) }`, "cards.remove(c)").codes).toEqual(["E006"]);
+    });
+  });
+
+  describe("move and batch", () => {
+    const source = (body: string) => `
+shared cards = []
+action add() { cards.push({ col: "todo", votes: 0 }) }
+action send(card, col) { ${body} }
+view {
+  button("add", on click: add)
+  for c in cards { button(c.col, on click: send(c, "done")) }
+}
+`;
+
+    it("compiles both, and infers fields written inside a batch", () => {
+      const result = compile(source(`batch { card.col = col; card.votes += 1; if col == "done" { cards.move(card, 0) } }`));
+      expect(result.diagnostics).toEqual([]);
+      expect(result.schema.shared.cards).toEqual({
+        kind: "or-list",
+        item: {
+          kind: "crdt-map",
+          fields: { col: { kind: "lww", initial: "todo" }, votes: { kind: "pn-counter", initial: 0 } }
+        }
+      });
+      expect(result.code).toContain("app.batch(() => {");
+      expect(result.code).toContain(`app.moveShared("cards", $card, 0)`);
+    });
+
+    it("applies every rule inside a batch", () => {
+      const codes = (body: string) => compile(source(body)).diagnostics.map((d) => d.code);
+      expect(codes(`batch { card.col.x = 1 }`)).toEqual(["E006"]);
+      expect(codes(`batch { peers = 1 }`)).toEqual(["E001"]);
+      expect(codes(`batch { card.constructor = 1 }`)).toContain("E007");
+      expect(codes(`batch { batch { nope = 1 } }`)).toEqual(["E004"]);
+    });
+
+    it("leaves 'batch' and 'move' usable as names", () => {
+      const result = compile(`
+local batch = 0
+action move(n) { batch = n }
+view { button("\${batch}", on click: move(batch + 1)) }
+`);
+      expect(result.diagnostics).toEqual([]);
     });
   });
 

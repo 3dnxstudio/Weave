@@ -1,4 +1,5 @@
 import { formatHLC, maxHLC } from "./hlc.js";
+import { isLaterPosition } from "./join.js";
 import { generateOrderKey } from "./order-key.js";
 import { CRDTMap, type NodeBuilder } from "./crdt-map.js";
 import { LWWRegister } from "./lww.js";
@@ -16,6 +17,7 @@ import type {
 interface InternalEntry {
   id: string;
   orderKey: string;
+  orderClock?: HLC;
   item: CRDTNode;
   deleted: boolean;
   deletedAt: HLC | null;
@@ -29,7 +31,7 @@ export interface ORListItemView<T = unknown> {
 
 /**
  * Observed-Remove Ordered List CRDT (Remove-Wins policy + base-62 fractional order keys).
- * Supports conflict-free push, insert, remove, and nested field mutations.
+ * Supports conflict-free push, insert, move, remove, and nested field mutations.
  */
 export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
   readonly kind = "or-list" as const;
@@ -86,15 +88,35 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
   state(): ORListState {
     const entries: Record<string, ORListEntryState> = {};
     for (const [id, entry] of this.entries.entries()) {
-      entries[id] = {
-        id: entry.id,
-        orderKey: entry.orderKey,
-        item: entry.item.state(),
-        deleted: entry.deleted,
-        deletedAt: entry.deletedAt ? { ...entry.deletedAt } : null
-      };
+      entries[id] = this.entryState(entry, entry.item.state());
     }
     return { kind: "or-list", entries };
+  }
+
+  private entryState(entry: InternalEntry, item: CRDTState): ORListEntryState {
+    return {
+      id: entry.id,
+      orderKey: entry.orderKey,
+      ...(entry.orderClock && { orderClock: { ...entry.orderClock } }),
+      item,
+      deleted: entry.deleted,
+      deletedAt: entry.deletedAt ? { ...entry.deletedAt } : null
+    };
+  }
+
+  private entryDelta(entry: InternalEntry, item: CRDTState): ORListState {
+    return { kind: "or-list", entries: { [entry.id]: this.entryState(entry, item) } };
+  }
+
+  /** Picks an order key landing at `index` among `active` (sorted, visible entries). */
+  private orderKeyAt(active: InternalEntry[], index: number, tieBreaker: string): string {
+    const before = index > 0 ? active[index - 1]!.orderKey : null;
+    // Concurrent inserts can collide on the same key (their order then comes from the item ID).
+    // Nothing fits inside such a group, so land right after it rather than past later items.
+    let next = index;
+    while (next < active.length && active[next]!.orderKey === before) next++;
+    const after = next < active.length ? active[next]!.orderKey : null;
+    return generateOrderKey(before, after, tieBreaker);
   }
 
   /** Appends an item to the list and returns its generated ID and minimal delta. */
@@ -106,15 +128,9 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
   insert(index: number, initialValue: T, clock: HLC): { id: string; delta: ORListState } {
     const active = this.sortedActiveEntries();
     const clamped = Math.max(0, Math.min(index, active.length));
-    const before = clamped > 0 ? active[clamped - 1]!.orderKey : null;
-    // Concurrent inserts can collide on the same key (their order then comes from the item ID).
-    // Nothing fits inside such a group, so land right after it rather than past later items.
-    let next = clamped;
-    while (next < active.length && active[next]!.orderKey === before) next++;
-    const after = next < active.length ? active[next]!.orderKey : null;
 
     const id = formatHLC(clock);
-    const orderKey = generateOrderKey(before, after, id);
+    const orderKey = this.orderKeyAt(active, clamped, id);
     const itemNode = this.buildNode(this.itemSchema);
     const itemDelta = this.initializeItemNode(itemNode, initialValue, clock, clock.node);
 
@@ -127,21 +143,29 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
     };
     this.entries.set(id, entry);
 
-    return {
-      id,
-      delta: {
-        kind: "or-list",
-        entries: {
-          [id]: {
-            id,
-            orderKey,
-            item: itemDelta,
-            deleted: false,
-            deletedAt: null
-          }
-        }
-      }
-    };
+    return { id, delta: this.entryDelta(entry, itemDelta) };
+  }
+
+  /**
+   * Moves an item so that it ends up at `index`, and returns the minimal delta (`null` if it is already
+   * there). The item keeps its ID and its node, so concurrent edits of its fields are preserved. When
+   * two peers move the same item, the latest move wins.
+   */
+  move(id: string, index: number, clock: HLC): ORListState | null {
+    const entry = this.entries.get(id);
+    if (!entry || entry.deleted) return null;
+
+    const others = this.sortedActiveEntries();
+    const from = others.indexOf(entry);
+    others.splice(from, 1);
+    const to = Math.max(0, Math.min(Math.trunc(index), others.length));
+    if (to === from) return null;
+
+    entry.orderKey = this.orderKeyAt(others, to, formatHLC(clock));
+    entry.orderClock = { ...clock };
+    // Only the position travels: fields of an object item are not repeated
+    const unchanged = entry.item instanceof CRDTMap;
+    return this.entryDelta(entry, unchanged ? { kind: "crdt-map", fields: {} } : entry.item.state());
   }
 
   /** Marks an item as deleted (monotonic Remove-Wins tombstone) and returns the minimal delta. */
@@ -150,37 +174,13 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
     if (!entry || entry.deleted) return null;
     entry.deleted = true;
     entry.deletedAt = { ...clock };
-
-    return {
-      kind: "or-list",
-      entries: {
-        [id]: {
-          id: entry.id,
-          orderKey: entry.orderKey,
-          item: entry.item.state(),
-          deleted: true,
-          deletedAt: { ...clock }
-        }
-      }
-    };
+    return this.entryDelta(entry, entry.item.state());
   }
 
   /** Wraps a child item delta into a valid ORList delta (e.g. upvoting a single note). */
   wrapItemDelta(id: string, childDelta: CRDTState): ORListState | null {
     const entry = this.entries.get(id);
-    if (!entry) return null;
-    return {
-      kind: "or-list",
-      entries: {
-        [id]: {
-          id: entry.id,
-          orderKey: entry.orderKey,
-          item: childDelta,
-          deleted: entry.deleted,
-          deletedAt: entry.deletedAt ? { ...entry.deletedAt } : null
-        }
-      }
-    };
+    return entry ? this.entryDelta(entry, childDelta) : null;
   }
 
   /** Merges a remote state or delta (handles out-of-order item deltas safely). */
@@ -195,6 +195,7 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
         local = {
           id: remoteEntry.id,
           orderKey: remoteEntry.orderKey,
+          ...(remoteEntry.orderClock && { orderClock: { ...remoteEntry.orderClock } }),
           item: itemNode,
           deleted: remoteEntry.deleted,
           deletedAt: remoteEntry.deletedAt ? { ...remoteEntry.deletedAt } : null
@@ -205,6 +206,12 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
       }
 
       if (local.item.merge(remoteEntry.item)) {
+        changed = true;
+      }
+
+      if (remoteEntry.orderClock && isLaterPosition(remoteEntry, local)) {
+        local.orderKey = remoteEntry.orderKey;
+        local.orderClock = { ...remoteEntry.orderClock };
         changed = true;
       }
 

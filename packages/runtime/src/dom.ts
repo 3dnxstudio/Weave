@@ -6,8 +6,8 @@ const DEFAULT_CSS = `
 .wv-app {
   position: relative;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #0f172a;
-  background: #f8fafc;
+  color: #22202b;
+  background: #faf9fc;
   min-height: 100%;
   padding: 16px;
   box-sizing: border-box;
@@ -17,29 +17,35 @@ const DEFAULT_CSS = `
 }
 /* Fields fill the width of a row but keep their natural height in a column. An inherited variable follows
    the nearest container even through the wrappers of for and if blocks, which a ">" selector would miss. */
-.wv-app, .wv-col, .wv-card { --wv-field-flex: 0 1 auto; }
-.wv-header, .wv-row { --wv-field-flex: 1; }
+.wv-app, .wv-col, .wv-card { --wv-field-flex: 0 1 auto; --wv-badge-self: flex-start; }
+.wv-header, .wv-row { --wv-field-flex: 1; --wv-badge-self: auto; }
 .wv-app [hidden] { display: none; }
-.wv-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid #e2e8f0; }
+.wv-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid #e6e3ed; }
 .wv-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .wv-col { display: flex; flex-direction: column; gap: 8px; }
-.wv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
-.wv-card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05); }
-.wv-title { margin: 0; font-size: 1.15rem; font-weight: 700; }
-.wv-text { margin: 0; font-size: 0.95rem; line-height: 1.4; }
-.wv-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; background: #e0e7ff; color: #3730a3; }
-.wv-button { padding: 6px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #ffffff; color: #0f172a; font-weight: 600; cursor: pointer; font-size: 0.88rem; }
-.wv-button:hover { background: #f1f5f9; }
-.wv-input, .wv-textarea, .wv-select { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; background: #ffffff; color: #0f172a; flex: var(--wv-field-flex); min-width: 120px; }
-.wv-slider { accent-color: #6366f1; cursor: pointer; min-width: 120px; }
-.wv-canvas { position: relative; min-height: 360px; flex: 1; border: 1px dashed #cbd5e1; border-radius: 12px; background: radial-gradient(#cbd5e1 1px, transparent 1px) 0 0 / 18px 18px #ffffff; overflow: hidden; }
+.wv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; align-items: start; }
+.wv-card { background: #ffffff; border: 1px solid #e6e3ed; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 1px 2px rgba(34, 32, 43, 0.06); }
+.wv-title { margin: 0; font-size: 1.2rem; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+.wv-text { margin: 0; font-size: 0.95rem; line-height: 1.45; overflow-wrap: anywhere; }
+.wv-row > .wv-text { flex: 1 1 auto; }
+.wv-badge { display: inline-flex; align-items: center; align-self: var(--wv-badge-self); padding: 2px 9px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; font-variant-numeric: tabular-nums; background: #eeebf4; color: #57516a; }
+.wv-button { padding: 6px 12px; border: 1px solid #d5d0e0; border-radius: 8px; background: #ffffff; color: #22202b; font: inherit; font-weight: 600; font-size: 0.88rem; font-variant-numeric: tabular-nums; cursor: pointer; transition: background 120ms, border-color 120ms; }
+.wv-button:hover { background: #f3f1f8; border-color: #bcb5cc; }
+.wv-button:active { background: #e9e5f1; }
+.wv-button:disabled { opacity: 0.45; cursor: not-allowed; }
+.wv-input, .wv-textarea, .wv-select { padding: 7px 10px; border: 1px solid #d5d0e0; border-radius: 8px; font: inherit; font-size: 0.95rem; background: #ffffff; color: inherit; flex: var(--wv-field-flex); min-width: 120px; }
+.wv-input::placeholder, .wv-textarea::placeholder { color: #756e87; }
+.wv-app :is(.wv-button, .wv-input, .wv-textarea, .wv-select, .wv-checkbox, .wv-slider):focus-visible { outline: 2px solid #6a70f5; outline-offset: 1px; }
+.wv-checkbox { width: 18px; height: 18px; margin: 0; accent-color: #6a70f5; cursor: pointer; }
+.wv-slider { accent-color: #6a70f5; cursor: pointer; min-width: 120px; }
+.wv-canvas { position: relative; min-height: 360px; flex: 1; border: 1px solid #e6e3ed; border-radius: 12px; background: radial-gradient(#d5d0e0 1px, transparent 1px) 0 0 / 18px 18px #ffffff; overflow: hidden; }
 /* Top-level cards of a canvas: for and if blocks wrap them in <div>s without a class, so ">" would miss them */
-.wv-canvas .wv-card:not(.wv-canvas [class] .wv-card) { position: absolute; width: 190px; cursor: grab; user-select: none; }
-.wv-cursor { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 50; transition: transform 45ms linear; display: flex; align-items: center; gap: 4px; }
-.wv-cursor-dot { width: 10px; height: 10px; border-radius: 999px; border: 2px solid #ffffff; box-shadow: 0 1px 4px rgba(0,0,0,0.25); }
-.wv-cursor-label { padding: 2px 6px; border-radius: 6px; color: #ffffff; font-size: 0.72rem; font-weight: 600; white-space: nowrap; }
-.wv-status-bar { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; padding: 3px 9px; border-radius: 999px; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
-.wv-status-bar.is-offline { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
+.wv-canvas .wv-card:not(.wv-canvas [class] .wv-card) { position: absolute; width: 190px; cursor: grab; user-select: none; touch-action: none; }
+.wv-cursor { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 50; transition: transform 45ms linear; }
+.wv-cursor-dot { display: block; width: 14px; height: 18px; clip-path: polygon(0 0, 100% 62%, 52% 66%, 27% 100%); }
+.wv-cursor-label { position: absolute; top: 15px; left: 11px; padding: 2px 7px; border-radius: 3px 8px 8px 8px; color: #ffffff; font-size: 0.72rem; font-weight: 600; white-space: nowrap; }
+.wv-status-bar { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: #e5f5ee; color: #14694d; }
+.wv-status-bar.is-offline { background: #fdeceb; color: #a3302a; }
 `;
 
 export function injectDefaultStyles(): void {
@@ -394,12 +400,17 @@ export function mountList<T>(
 
     const host = anchor.parentNode;
     if (!host) return;
+    const focused = document.activeElement;
     let cursor: Node = anchor;
     for (const wrapper of orderedWrappers) {
       if (wrapper.previousSibling !== cursor) {
         host.insertBefore(wrapper, cursor.nextSibling);
       }
       cursor = wrapper;
+    }
+    // Moving a node in the DOM drops its focus: give it back to someone typing in an item that moved
+    if (focused instanceof HTMLElement && focused !== document.activeElement && host.contains(focused)) {
+      focused.focus({ preventScroll: true });
     }
   });
 }
@@ -455,6 +466,7 @@ export function mountCursor(
 
   app.effect(() => {
     const c = getCursor();
+    el.hidden = !c.x && !c.y; // Still at its initial position: this peer has not moved yet
     el.style.transform = `translate(${Math.round(c.x ?? 0)}px, ${Math.round(c.y ?? 0)}px)`;
     // backgroundColor, not background: a `url(...)` color would send data to another site
     dot.style.backgroundColor = c.color || "#6366f1";
