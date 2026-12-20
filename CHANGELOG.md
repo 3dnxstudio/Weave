@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- `modal` and `drawer` no longer try to take the focus in an embedded app that nobody has used yet, which browsers refuse.
+
 ### Planned (M4 / V1+)
 - Character-level collaborative `@text` CRDT (RGA/YATA)
 - Pure P2P `WebRTCTransport` (WebSocket used for signaling only)
