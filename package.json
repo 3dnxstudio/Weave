@@ -15,13 +15,15 @@
     "build:playground": "vite build --config packages/playground/vite.config.ts",
     "playground": "vite --config packages/playground/vite.config.ts",
     "weave": "node packages/cli/dist/bin.js",
-    "typecheck": "tsc --build --emitDeclarationOnly",
+    "typecheck": "tsc --build --emitDeclarationOnly && tsc -p e2e",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:browser": "playwright test --config e2e/playwright.config.ts",
     "release": "node scripts/release.mjs",
     "clean": "node -e \"const fs=require('fs'); for (const p of ['packages/crdt','packages/compiler','packages/runtime','packages/relay','packages/cli','packages/playground']) { fs.rmSync(p+'/dist',{recursive:true,force:true}); fs.rmSync(p+'/dist-web',{recursive:true,force:true}); fs.rmSync(p+'/tsconfig.tsbuildinfo',{force:true}); }\""
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.10.0",
     "@types/ws": "^8.5.14",
     "typescript": "^5.7.3",

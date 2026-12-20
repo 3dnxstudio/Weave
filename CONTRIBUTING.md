@@ -33,7 +33,17 @@ Core boundary contracts live in:
    npm test
    npm run build
    npm run build:playground
+   npm run test:browser
    ```
+
+## Browser Tests
+
+`npm run test:browser` plays the built Playground and `weave dev` in a real browser with [Playwright](https://playwright.dev) (`e2e/`). It covers what unit tests cannot see: drag and drop with the mouse and a finger, focus, dialogs, layout, real tabs and the relay. Every test also fails if the browser console shows an error.
+
+- It uses a browser you already have: Edge on Windows, Chrome elsewhere. Set `PW_CHANNEL` to pick another one, and `E2E_PORT` if port 4174 or 4175 is taken.
+- Run one test with `npm run test:browser -- -g "Escape cancels"`, and add `--headed` to watch it.
+- Open the examples with the helpers of `e2e/helpers.ts`: they wait until the clients react to the mouse, as a click sent to a frame that has just appeared is lost.
+- When a test fails in CI, its screenshots and traces are attached to the run as `browser-test-results`.
 
 ## Releasing
 
