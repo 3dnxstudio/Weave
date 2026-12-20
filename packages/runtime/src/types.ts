@@ -85,5 +85,7 @@ export interface WeaveAppInstance {
   effect(fn: () => void): () => void;
   /** Runs `fn` collecting all effects created inside and returns a single disposer. */
   createScope(fn: () => void): () => void;
+  /** Registers a cleanup run with the current scope, for what lives outside of its DOM nodes. */
+  onDispose(fn: () => void): void;
   destroy(): void;
 }

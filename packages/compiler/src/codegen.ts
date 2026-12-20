@@ -21,7 +21,7 @@ const bindingName = (name: string): string => `$${name}`;
 
 /** Generates a readable ES module targeting `@weave/runtime`. */
 export function generateJS(program: ProgramNode, analysis: AnalysisResult): string {
-  const { schema, symbols, forProvenance, mutationTargets } = analysis;
+  const { schema, symbols, forProvenance, mutationTargets, draggedItems } = analysis;
   const appName = program.app?.name ?? "Weave App";
   const appRoom = program.app?.room ?? "default";
 
@@ -336,10 +336,33 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
       return lines.join("\n");
     }
 
+    if (node.tag === "modal" || node.tag === "drawer") {
+      const fragVar = nextVar("frag");
+      const title = named.get("title");
+      const close = events.find((ev) => ev.event === "close")!;
+      lines.push(
+        `${indent}rt.mountOverlay(app, ${parentVar}, {`,
+        `${indent}  kind: ${JSON.stringify(node.tag)},`,
+        `${indent}  open: () => Boolean(${emitExpr(named.get("open")!.expr, scope)}),`,
+        ...(title ? [`${indent}  title: () => ${emitExpr(title.expr, scope)},`] : []),
+        `${indent}  close: () => {\n${emitStmts(close.body, scope, indent + "    ")}\n${indent}  },`,
+        `${indent}  render: () => {`,
+        `${indent}    const ${fragVar} = rt.createFragment();`,
+        ...node.children.map((child) => emitViewNode(child, fragVar, scope, indent + "    ")),
+        `${indent}    return ${fragVar};`,
+        `${indent}  }`,
+        `${indent}});`
+      );
+      return lines.join("\n");
+    }
+
     lines.push(`${indent}const ${elVar} = rt.createElement(${JSON.stringify(node.tag)});`);
 
     // Positional text content (e.g. text(note.text), button("Add"), title(...))
-    if (positional[0]) {
+    const avatarName = node.tag === "avatar" ? (positional[0] ?? named.get("label")) : undefined;
+    if (avatarName) {
+      lines.push(`${indent}rt.bindAvatar(app, ${elVar}, () => ${emitExpr(avatarName.expr, scope)});`);
+    } else if (positional[0]) {
       lines.push(
         `${indent}rt.bindText(app, ${elVar}, () => ${emitExpr(positional[0].expr, scope)});`
       );
@@ -348,7 +371,12 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
     // Named attributes (emit options/min/max/step before bind so initial value selects properly)
     const bindArg = named.get("bind");
     for (const [key, arg] of named.entries()) {
-      if (key === "bind") continue;
+      if (key === "bind" || arg === avatarName) continue;
+      if (key === "draggable") {
+        const list = JSON.stringify(draggedItems.get(arg.expr));
+        lines.push(`${indent}rt.bindDraggable(app, ${elVar}, ${list}, () => ${emitExpr(arg.expr, scope)});`);
+        continue;
+      }
       if (key === "placeholder") {
         lines.push(`${indent}${elVar}.placeholder = String(${emitExpr(arg.expr, scope)});`);
       } else if (key === "options" && node.tag === "select") {
@@ -380,12 +408,12 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
     // Event handlers (click, enter, dblclick, drag, move...)
     for (const ev of events) {
       const evLocals = new Map(scope.locals);
-      if (ev.param) evLocals.set(ev.param, { kind: "param" });
-      const paramName = ev.param ? bindingName(ev.param) : "_ev";
+      for (const param of ev.params) evLocals.set(param, { kind: "param" });
+      const paramNames = ev.params.map(bindingName).join(", ") || "_ev";
       const body = emitStmts(ev.body, { locals: evLocals }, indent + "  ");
-      lines.push(
-        `${indent}rt.onEvent(${elVar}, ${JSON.stringify(ev.event)}, (${paramName}) => {\n${body}\n${indent}});`
-      );
+      const listen =
+        ev.event === "drop" ? `rt.onDrop(app, ${elVar}` : `rt.onEvent(${elVar}, ${JSON.stringify(ev.event)}`;
+      lines.push(`${indent}${listen}, (${paramNames}) => {\n${body}\n${indent}});`);
     }
 
     // Children
@@ -417,8 +445,8 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult): stri
   const viewHooksCode = (program.view?.hooks ?? [])
     .map((hook) => {
       const hookLocals = new Map<string, { kind: "param" }>();
-      if (hook.param) hookLocals.set(hook.param, { kind: "param" });
-      const paramName = hook.param ? bindingName(hook.param) : "_ev";
+      for (const param of hook.params) hookLocals.set(param, { kind: "param" });
+      const paramName = hook.params.map(bindingName).join(", ") || "_ev";
       const body = emitStmts(hook.body, { locals: hookLocals }, "      ");
       return `    rt.onEvent(shell, ${JSON.stringify(hook.event)}, (${paramName}) => {\n${body}\n    });`;
     })

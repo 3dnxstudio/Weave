@@ -329,6 +329,10 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
       };
     },
 
+    onDispose(fn: () => void): void {
+      activeScope?.add(fn);
+    },
+
     destroy(): void {
       if (destroyed) return;
       if (pendingSave) {

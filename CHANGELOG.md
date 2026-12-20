@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Drag and drop of shared list items, with the mouse or a finger: `draggable: item` and `on drop(item, index)`. The index can be given to `move`, even from a filtered column.
+- `modal` and `drawer`, closed with Escape, a click outside or their button.
+- `tag` and `avatar`.
+- `item.$id`, the identity of an item, to remember which one is open.
+- Warning `W004` when something is draggable but nothing accepts it, or the opposite.
+- Team Board: cards can be dragged between columns and opened in a drawer, and show who is viewing them.
+
+### Changed
+- A click on a button, or in a field, no longer counts as a click on the card around it.
+
+### Fixed
+- In Live Stickies, double-clicking a word to select it created a new note.
+
 ### Planned (M4 / V1+)
 - Character-level collaborative `@text` CRDT (RGA/YATA)
 - Pure P2P `WebRTCTransport` (WebSocket used for signaling only)

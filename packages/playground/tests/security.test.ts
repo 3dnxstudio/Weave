@@ -46,6 +46,8 @@ describe("`.wv` programs cannot run arbitrary JavaScript", () => {
     ["bind target", `local a = {}\nview { input(bind: a.constructor) }`],
     ["local field write", `local a = {}\naction f() { a.__proto__ = 1 }`],
     ["shared item field write", `shared l = [{ a: 1 }]\nview { for i in l { button("x", on click: i.constructor = 1) } }`],
+    ["drop handler", `shared l = [{ a: 1 }]\nview { col(on drop(i, n): i.constructor) { for i in l { card(draggable: i) } } }`],
+    ["overlay content", `local o = true\nview { modal(open: o, on close: o = false) { text("".constructor) } }`],
     ["object key", `local a = { __proto__: 1 }`],
     ["pushed object key", `shared l = []\naction f() { l.push({ constructor: 1 }) }\nview { text(l.count) }`],
     ["state name", `local __proto__ = 1`],
@@ -138,7 +140,9 @@ describe("`.wv` programs cannot run arbitrary JavaScript", () => {
 
 describe("runtime guards behind the compiler", () => {
   it("applies the same rules as the compiler", () => {
-    const compilerProps = Array.from(ALLOWED_NAMED_ARGS).filter((name) => name !== "bind");
+    const compilerProps = Array.from(ALLOWED_NAMED_ARGS).filter(
+      (name) => !["bind", "draggable", "open"].includes(name) // Compiled to dedicated calls, never to attributes
+    );
     expect(Array.from(rt.SAFE_PROPS).sort()).toEqual(compilerProps.sort());
     for (const name of ["constructor", "prototype", "__proto__", "__defineGetter__", "__x", "name", "_x", "toString"]) {
       expect(rt.isForbiddenKey(name), name).toBe(isForbiddenName(name));
@@ -150,7 +154,7 @@ describe("runtime guards behind the compiler", () => {
     const el = { style: {}, setAttribute: (name: string) => written.push(name) } as unknown as HTMLElement;
     const app = { effect: (fn: () => void) => fn() } as unknown as rt.WeaveAppInstance;
     rt.bindProp(app, el, "max", () => 10);
-    for (const prop of ["onclick", "ONCLICK", "style", "srcdoc"]) {
+    for (const prop of ["onclick", "ONCLICK", "style", "srcdoc", "draggable", "open"]) {
       expect(() => rt.bindProp(app, el, prop, () => "alert(1)"), prop).toThrow(/not allowed/);
     }
     expect(written).toEqual(["max"]);

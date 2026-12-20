@@ -2,6 +2,7 @@ import type { AppSchema, CRDTFieldSchema } from "@weave/crdt";
 import type {
   AssignOp,
   CRDTAnnotation,
+  ElementViewNode,
   ExprNode,
   ProgramNode,
   StateDeclNode,
@@ -36,6 +37,8 @@ export interface AnalysisResult {
   forProvenance: Map<ViewNode, { kind: "shared-list"; listName: string } | { kind: "peers" } | { kind: "local" }>;
   /** Maps each assignment target expression to the state it writes. */
   mutationTargets: Map<ExprNode, MutationTarget>;
+  /** Shared list that the item given to each `draggable:` comes from. */
+  draggedItems: Map<ExprNode, string>;
   diagnostics: Diagnostic[];
 }
 
@@ -59,6 +62,8 @@ const BUILTINS = new Set(["me", "peers", "network"]);
 const NON_DETERMINISTIC = new Set(["random", "now", "uid"]);
 /** Methods writing to a shared list, with the number of arguments they need. */
 const LIST_WRITES = new Map([["push", 1], ["insert", 2], ["move", 2], ["remove", 1]]);
+
+const OVERLAYS = new Set(["modal", "drawer"]);
 
 function evalStaticLiteral(expr: ExprNode): unknown {
   switch (expr.kind) {
@@ -226,6 +231,12 @@ export function analyze(program: ProgramNode): AnalysisResult {
     program.actions.map((act) => [act.name, act.params.map(() => undefined)])
   );
   let actionParamsChanged = false;
+
+  const draggedItems = new Map<ExprNode, string>();
+  /** Every list that has draggable items, kept from one pass to the next: `on drop` receives one of them. */
+  const draggedLists = new Set<string>();
+  let firstDraggable: SourceSpan | undefined;
+  let firstDrop: SourceSpan | undefined;
 
   /** Action whose body is being checked, `undefined` elsewhere. */
   let currentAction: string | undefined;
@@ -499,6 +510,11 @@ export function analyze(program: ProgramNode): AnalysisResult {
       return;
     }
 
+    if (target.kind === "Member" && target.property === "$id") {
+      unsupported("The identity '$id' of an item cannot be changed.");
+      return;
+    }
+
     // Mutation of a field on a shared list item (e.g. note.votes += 1)
     if (target.kind === "Member") {
       const listName = resolveItemOrigin(target.object, scopes);
@@ -709,6 +725,70 @@ export function analyze(program: ProgramNode): AnalysisResult {
     }
   };
 
+  const unsupportedInView = (message: string, span: SourceSpan, hint?: string): void => {
+    diagnostics.push({ code: "E008", severity: "error", message, hint, span });
+  };
+
+  /** Scope of the parameters of an event handler, after checking that the event provides them. */
+  const eventScope = (event: string, params: string[], span: SourceSpan, tag?: string): Map<string, ScopeEntry> => {
+    if (event === "drop") {
+      firstDrop ??= span;
+      if (tag === undefined) unsupportedInView("'on drop' belongs on a component, not on the view.", span);
+    }
+    if (event === "close" && !(tag && OVERLAYS.has(tag))) {
+      unsupportedInView("'on close' only exists on 'modal' and 'drawer'.", span);
+    }
+    const provided = event === "drop" ? 2 : event === "close" ? 0 : 1;
+    if (params.length > provided) {
+      unsupportedInView(
+        `'on ${event}' provides ${provided || "no"} value${provided === 1 ? "" : "s"}, not ${params.length}.`,
+        span,
+        event === "drop" ? "Use 'on drop(item, index): ...'." : undefined
+      );
+    }
+    return new Map(
+      params.map((name, i): [string, ScopeEntry] => {
+        if (event !== "drop" || i > 0) return [name, { kind: "param" }];
+        const [listName] = draggedLists;
+        return draggedLists.size === 1
+          ? [name, { kind: "shared-list-item", listName }]
+          : [name, { kind: "param", pending: draggedLists.size === 0 }];
+      })
+    );
+  };
+
+  const checkOverlay = (node: ElementViewNode): void => {
+    const has = (kind: "NamedArg" | "EventArg", name: string): boolean =>
+      node.args.some((arg) => arg.kind === kind && (arg.kind === "NamedArg" ? arg.name : arg.event) === name);
+    if (!has("NamedArg", "open") || !has("EventArg", "close")) {
+      unsupportedInView(
+        `'${node.tag}' needs both 'open:' and 'on close:'.`,
+        node.span,
+        `Keep the state in a local variable: ${node.tag}(open: isOpen, on close: isOpen = false) { ... }.`
+      );
+    }
+    for (const arg of node.args) {
+      const name = arg.kind === "NamedArg" ? arg.name : arg.kind === "EventArg" ? `on ${arg.event}` : "text";
+      if (!["open", "title", "on close"].includes(name)) {
+        unsupportedInView(`'${node.tag}' only accepts 'open:', 'title:' and 'on close:'.`, arg.span, "Put the rest inside its block.");
+      }
+    }
+  };
+
+  const checkDraggable = (item: ExprNode, span: SourceSpan, scopes: Map<string, ScopeEntry>[]): void => {
+    firstDraggable ??= span;
+    const listName = resolveItemOrigin(item, scopes);
+    if (!listName) {
+      unsupportedInView("'draggable:' needs an item of a shared list.", span, "Use it inside a 'for item in list' block.");
+      return;
+    }
+    draggedItems.set(item, listName);
+    if (!draggedLists.has(listName)) {
+      draggedLists.add(listName);
+      actionParamsChanged = true; // Drop handlers seen earlier in this pass did not know it
+    }
+  };
+
   const checkViewNodes = (nodes: ViewNode[], scopes: Map<string, ScopeEntry>[]): void => {
     for (const node of nodes) {
       if (node.kind === "For") {
@@ -733,6 +813,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
         checkViewNodes(node.consequent, scopes);
         if (node.alternate) checkViewNodes(node.alternate, scopes);
       } else {
+        if (OVERLAYS.has(node.tag)) checkOverlay(node);
         for (const arg of node.args) {
           if (arg.kind === "PositionalArg") {
             checkExpr(arg.expr, scopes, false);
@@ -740,12 +821,14 @@ export function analyze(program: ProgramNode): AnalysisResult {
             checkExpr(arg.expr, scopes, false);
             if (arg.name === "bind") {
               checkMutationTarget(arg.expr, "=", undefined, arg.span, scopes, false);
+            } else if (arg.name === "draggable") {
+              checkDraggable(arg.expr, arg.span, scopes);
+            } else if (arg.name === "open" && !OVERLAYS.has(node.tag)) {
+              unsupportedInView("'open:' only exists on 'modal' and 'drawer'.", arg.span);
             }
           } else {
-            const evScope = arg.param
-              ? [new Map<string, ScopeEntry>([[arg.param, { kind: "param" }]])]
-              : [];
-            checkStmts(arg.body, [...scopes, ...evScope], arg.event === "move");
+            const evScope = eventScope(arg.event, arg.params, arg.span, node.tag);
+            checkStmts(arg.body, [...scopes, evScope], arg.event === "move");
           }
         }
         checkViewNodes(node.children, scopes);
@@ -756,10 +839,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
   const checkView = (): void => {
     if (!program.view) return;
     for (const hook of program.view.hooks) {
-      const hookScope = hook.param
-        ? [new Map<string, ScopeEntry>([[hook.param, { kind: "param" }]])]
-        : [];
-      checkStmts(hook.body, hookScope, hook.event === "move");
+      checkStmts(hook.body, [eventScope(hook.event, hook.params, hook.span)], hook.event === "move");
     }
     checkViewNodes(program.view.children, []);
   };
@@ -778,6 +858,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
     objectFields.clear();
     actionRefs.clear();
     pendingParamWrites.length = 0;
+    draggedItems.clear();
     for (const st of stateDecls.values()) {
       if (st.scope !== "shared" || st.init.kind !== "Object") continue;
       const fields = new Map<string, FieldInfo>();
@@ -823,6 +904,24 @@ export function analyze(program: ProgramNode): AnalysisResult {
       message: `Action '${action}' is not used in the view yet, so the shared list behind '${param}' is unknown.`,
       hint: `Call it with an item of a shared list (e.g. on click: ${action}(item)), or remove it if unused.`,
       span
+    });
+  }
+
+  if (firstDrop && !firstDraggable) {
+    diagnostics.push({
+      code: "W004",
+      severity: "warning",
+      message: "Nothing can be dropped here: no component is draggable.",
+      hint: "Add 'draggable: item' to the component showing each item.",
+      span: firstDrop
+    });
+  } else if (firstDraggable && !firstDrop) {
+    diagnostics.push({
+      code: "W004",
+      severity: "warning",
+      message: "This item can be dragged but not dropped anywhere.",
+      hint: "Add 'on drop(item, index): ...' to the component receiving the items.",
+      span: firstDraggable
     });
   }
 
@@ -948,6 +1047,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
     symbols,
     forProvenance,
     mutationTargets,
+    draggedItems,
     diagnostics
   };
 }

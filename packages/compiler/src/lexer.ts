@@ -2,6 +2,8 @@ import type { Diagnostic, SourceSpan } from "./types.js";
 
 export type TokenKind =
   | "IDENT"
+  /** `$id`, the identity of a shared list item. */
+  | "ITEM_ID"
   | "NUMBER"
   | "STRING"
   | "TEMPLATE_HEAD"
@@ -256,6 +258,13 @@ export function lex(source: string): LexResult {
       while (isIdentPart(peek())) raw += advance();
       const kind: TokenKind = KEYWORDS.has(raw) ? "KEYWORD" : "IDENT";
       tokens.push({ kind, value: raw, span: makeSpan(startLine, startCol, startOffset) });
+      continue;
+    }
+
+    // `$id`: the parser only accepts it after a dot, as `$` is otherwise reserved for generated names
+    if (source.startsWith("$id", offset) && !isIdentPart(peek(3))) {
+      for (let i = 0; i < 3; i++) advance();
+      tokens.push({ kind: "ITEM_ID", value: "$id", span: makeSpan(startLine, startCol, startOffset) });
       continue;
     }
 
