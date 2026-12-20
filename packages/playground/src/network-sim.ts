@@ -11,6 +11,14 @@ export interface PacketLogEntry {
   delayMs: number;
 }
 
+/** A message at the moment it is sent, before its latency. */
+export interface Transit {
+  from: NodeId;
+  type: WireMessage["type"];
+  /** Reachable recipients with their delay, or `null` when the sender is offline and nothing leaves. */
+  recipients: Array<{ to: NodeId; delayMs: number }> | null;
+}
+
 interface PeerRecord {
   room: string;
   online: boolean;
@@ -53,6 +61,7 @@ export class PlaygroundNetwork {
   private reorder = false;
   private seq = 0;
   private readonly logListeners = new Set<(entry: PacketLogEntry) => void>();
+  private readonly transitListeners = new Set<(transit: Transit) => void>();
 
   setLatency(ms: number): void {
     this.latencyMs = Math.max(0, Math.min(3000, ms));
@@ -82,6 +91,11 @@ export class PlaygroundNetwork {
   onPacketLog(listener: (entry: PacketLogEntry) => void): () => void {
     this.logListeners.add(listener);
     return () => this.logListeners.delete(listener);
+  }
+
+  onTransit(listener: (transit: Transit) => void): () => void {
+    this.transitListeners.add(listener);
+    return () => this.transitListeners.delete(listener);
   }
 
   createTransport(nodeId: NodeId): SyncTransport {
@@ -124,19 +138,28 @@ export class PlaygroundNetwork {
 
   private route(from: NodeId, message: WireMessage): void {
     const sender = this.peers.get(from);
-    if (!sender || !sender.online) return;
+    if (!sender) return;
+    const recipients = sender.online
+      ? this.deliverToRoom(from, sender.room, message)
+      : null;
+    for (const listener of this.transitListeners) listener({ from, type: message.type, recipients });
+  }
+
+  private deliverToRoom(from: NodeId, room: string, message: WireMessage): Array<{ to: NodeId; delayMs: number }> {
+    const recipients: Array<{ to: NodeId; delayMs: number }> = [];
 
     const json = JSON.stringify(message);
     const bytes = json.length;
 
     for (const [to, target] of this.peers.entries()) {
-      if (to === from || target.room !== message.room) continue;
+      if (to === from || room !== message.room || target.room !== room) continue;
       if (message.type === "SYNC_RES" && message.to !== to) continue;
 
       const cloned = JSON.parse(json) as WireMessage;
       const baseDelay = this.latencyMs;
       const jitter = this.reorder ? Math.floor(Math.random() * Math.max(120, baseDelay + 80)) : 0;
       const delayMs = baseDelay + jitter;
+      if (target.online) recipients.push({ to, delayMs });
 
       const deliver = () => {
         const currentTarget = this.peers.get(to);
@@ -169,5 +192,6 @@ export class PlaygroundNetwork {
         this.timers.add(timer);
       }
     }
+    return recipients;
   }
 }

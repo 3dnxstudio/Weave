@@ -14,7 +14,7 @@ action addTask() {
   }
 }
 
-// Both writes reach the other peers as a single update, and votes made offline are kept
+// One update for the others: nobody sees a task halfway
 action send(task, status) {
   batch {
     task.status = status

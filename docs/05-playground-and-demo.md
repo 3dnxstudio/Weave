@@ -1,37 +1,42 @@
 # 05 — Interactive Playground and 3-Minute Demo Script
 
-The split-screen Playground (`packages/playground`) is already implemented and ships as a standalone web bundle of about **32 kB gzipped** (`npm run playground` for dev, `npm run build:playground` for static production output).
+The split-screen Playground (`packages/playground`) is already implemented and ships as a standalone web bundle of about **43 kB gzipped** (`npm run playground` for dev, `npm run build:playground` for static production output).
 
 ## 1. Playground Architecture
 
 ```text
-┌──────────────────────────────────┬────────────────────────────────────────┐
-│  WEAVE EDITOR (.wv)              │  TOP BAR & NETWORK CHAOS               │
-│  [Live Ideas] [Groceries]        │  Latency: [====●---] 150ms [x Reorder] │
-│  [Stickies] [Errors Demo]        │  [+ Charlie] [Reset] [Real Tab ↗]      │
-│                                  ├───────────────────┬────────────────────┤
-│  app "Live Ideas"                │  ALICE            │  BOB               │
-│  shared title = "..."            │  [● Online]       │  [● Online]        │
-│  shared notes = []               │                   │                    │
-│  presence cursor = {x:0, y:0}    │  (Live compiled   │  (Same app synced  │
-│  ...                             │   app + Bob's     │   + Alice's live   │
-│  [Inline Diagnostics Banner]     │   live cursor)    │   colored cursor)  │
+┌───────────────────────────────────────────────────────────────────────────┐
+│  Weave                          [Try in real tabs ↗] [Share link] [GitHub]│
+├──────────────────────────────────┬────────────────────────────────────────┤
+│  Live Ideas | Team Board | ...   │  Now take Alice offline.               │
+│  shared  presence  local         │  Latency [●---] [ ] Shuffle packets    │
+│                                  │  [Add Charlie] [Start over]            │
+│  app "Live Ideas"                │       ●∿∿∿∿∿∿∿∿∿∿∿∿∿∿∿∿∿∿∿●             │
+│  shared title = "..."            ├───────────────────┬────────────────────┤
+│  shared notes = []               │  Alice            │  Bob               │
+│  presence cursor = {x:0, y:0}    │      [Go offline] │       [Go offline] │
+│  ...                             │  (the compiled    │  (the same app,    │
+│  [Diagnostics]                   │   app)            │   synced)          │
 ├──────────────────────────────────┴───────────────────┴────────────────────┤
-│  COLLAPSIBLE INSPECTOR                                                    │
-│  [Network Deltas]  [Inferred CRDT Schema]  [Generated JS & Diagnostics]   │
+│  Packets | Sync types | Generated code                                    │
 │  17:32:01.102  alice → bob   DELTA  DELTA [notes]                   192 B │
 └───────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Implemented Features
-1. **Sub-2 ms Live Compilation:** typing in the left editor recompiles in-browser via `@weave/compiler` and updates all mounted clients.
-2. **Per-Client Airplane Mode:** clicking `● Online` on Alice, Bob, or Charlie toggles that client into `✈ Airplane Mode (offline)` with a red frame highlight and pending op count. Toggling back online triggers bidirectional 1-RTT `SYNC_REQ`/`SYNC_RES` convergence.
-3. **Network Chaos Controls:** adjustable latency (`0`–`2000 ms`) + optional packet reordering jitter + dynamic 3rd peer (`+ Charlie`).
-4. **3-Tab Live Inspector:** real-time packet stream (with byte count and `Hide PRESENCE` filter), visual cards for the inferred CRDT schema, and full emitted JS + Rust/Elm diagnostics.
-5. **Standalone Real-Tab Mode (`Real Tab ↗`):** opens `?standalone=1` in a real browser tab backed by `BroadcastChannelTransport` so you can sync across separate browser windows with zero server.
+1. **Live compilation:** typing in the editor recompiles in the browser via `@weave/compiler`, in a few milliseconds, and updates every client while keeping its data.
+2. **Source colored by scope (`highlight.ts`):** names declared `shared`, `presence` or `local` keep their color wherever they are used, so the code shows what travels over the network. Code targeted by a diagnostic is underlined.
+3. **Threads between the clients (`loom.ts`):** each client has a thread of its color, woven with the others. Packets travel along it at the simulated latency, and the thread of an offline client comes loose.
+4. **Offline per client:** `Go offline` cuts a client off. `Reconnect` triggers the 1-RTT `SYNC_REQ`/`SYNC_RES` exchange.
+5. **Guide (`guide.ts`):** one line above the clients suggests the next step of the offline scenario and follows what the visitor does.
+6. **Network simulation:** latency (`0`–`2000 ms`), shuffled packets, and a third client.
+7. **Inspector:** packet stream with sizes, inferred sync type of each variable, and generated JavaScript.
+8. **Real tabs:** `Try in real tabs ↗` opens `?standalone=1`, synced over `BroadcastChannelTransport` between real browser tabs, without a server.
+
+Examples start with some content (`seed` in `templates.ts`). The page writes it into a `WeaveDoc` of its own and hands the resulting state to the clients.
 
 ### Isolation of Programs
-A shared link runs code written by someone else, so the Playground page compiles programs but never executes them:
+A shared link runs code written by someone else, so the Playground page compiles programs but never executes them. Their source is shown as escaped HTML (`escapeHtml` in `highlight.ts`, covered by `page.test.ts`):
 
 - Each client runs in an iframe with `sandbox="allow-scripts"` (`public/frame.html`). Its origin is opaque: it cannot read the page's URL (including the `#...` fragment), DOM, cookies or storage.
 - The two sides only share a `MessagePort` (`src/sandbox/`). The page keeps the real transport, and drops any message from a frame that is malformed or speaks for another client or room.
@@ -50,18 +55,18 @@ Never add `allow-same-origin` to the frame: it would cancel this isolation. The 
 
 2. **0:30 — The Three Levels of Reality (30 s)**
    - Type a word into Bob's *Filter locally* box: Bob's list filters privately (`local`) while Alice stays untouched.
-   - Switch the bottom inspector to **Inferred CRDT Schema**: show `title → lww`, `notes → or-list` with `votes → pn-counter`, `cursor → presence (30 Hz)`, `filter → local (private)`.
+   - Point at the colors of the source, then open **Sync types**: `title` is `lww`, `notes` is a shared list whose `votes` are a `pn-counter`, `cursor` is `presence` and `filter` is `local`.
 
 3. **1:00 — Offline Crash Test (60 s — the "Mic Drop")**
-   - Click **`● Online`** on Alice's header → Alice switches to **`✈ Airplane Mode (offline)`**.
+   - Click **`Go offline`** next to Alice: the thread between Alice and Bob is cut.
    - While offline, Alice adds *"Airplane note"*, renames the title, and clicks **▲** (`+1`) on an existing idea.
    - Simultaneously, Bob adds *"From Bob"* and clicks **▲** (`+1`) on the **same idea**.
    - Ask the audience: *"In a typical REST app, whose write gets clobbered?"*
-   - Reconnect Alice → both notes coexist, the title converges identically, and the vote count cleanly sums to **`+2`**, with compact `SYNC_REQ` / `SYNC_RES` packets visible in the delta log.
+   - Click **`Reconnect`** → both notes coexist, the title converges identically, and the vote count cleanly sums to **`+2`**, with compact `SYNC_REQ` / `SYNC_RES` packets visible under **Packets**.
 
 4. **2:00 — Compile-Time Distributed Safety (30 s)**
-   - Click the **Errors Demo (`E001`/`E002`)** template button.
+   - Open the **Caught errors** example.
    - Show the inline Rust/Elm-style diagnostics blocking compilation before execution (`E001` read-only `peers`, `E002` mixed `=` and `+=` on `score`, `W002` mutating `shared` in `on move`).
 
 5. **2:30 — Live Bonus (30 s)**
-   - Switch to *Live Stickies* (double-click canvas + drag sticky notes across clients) or click **Real Tab ↗** to sync across two real browser windows with zero server.
+   - Switch to *Live Stickies* (double-click canvas + drag sticky notes across clients) or *Team Board* (send a task to another column while someone votes on it), or click **Try in real tabs ↗** to sync across two real browser windows with zero server.

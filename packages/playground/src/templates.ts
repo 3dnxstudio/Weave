@@ -1,8 +1,12 @@
+import type { Seed } from "./seed.js";
+
 export interface PlaygroundTemplate {
   id: string;
   label: string;
   description: string;
   source: string;
+  /** Content already in the room when the example opens. */
+  seed?: Seed;
 }
 
 export const TEMPLATES: PlaygroundTemplate[] = [
@@ -10,6 +14,12 @@ export const TEMPLATES: PlaygroundTemplate[] = [
     id: "ideas",
     label: "Live Ideas",
     description: "PN-Counter votes, private local filter, and live presence cursors",
+    seed: {
+      notes: [
+        { text: "Offline mode for the train", votes: 3, author: "Bob" },
+        { text: "Dark theme", votes: 1, author: "Alice" }
+      ]
+    },
     source: `app "Live Ideas" room "brainstorm-1"
 
 shared title = "Product Brainstorm"
@@ -62,6 +72,14 @@ view on move(e) -> cursor = { x: e.x, y: e.y } {
     id: "kanban",
     label: "Team Board",
     description: "Kanban board: cards move between columns without losing concurrent edits or votes",
+    seed: {
+      tasks: [
+        { name: "Draw the poster", status: "todo", votes: 2, author: "Alice" },
+        { name: "Book the room", status: "todo", votes: 0, author: "Bob" },
+        { name: "Record the trailer", status: "doing", votes: 1, author: "Bob" },
+        { name: "Pick a date", status: "done", votes: 4, author: "Alice" }
+      ]
+    },
     source: `app "Team Board" room "sprint-1"
 
 shared tasks = []
@@ -78,7 +96,7 @@ action addTask() {
   }
 }
 
-// Both writes reach the other peers as a single update, and votes made offline are kept
+// One update for the others: nobody sees a task halfway
 action send(task, status) {
   batch {
     task.status = status
@@ -147,6 +165,13 @@ view {
     id: "groceries",
     label: "Offline Groceries",
     description: "Collaborative grocery checklist with PN-Counter quantities (initial = 1)",
+    seed: {
+      items: [
+        { name: "Tomatoes", qty: 4, done: false },
+        { name: "Bread", qty: 1, done: true },
+        { name: "Coffee", qty: 2, done: false }
+      ]
+    },
     source: `app "Family Groceries" room "home"
 
 shared items = []
@@ -189,6 +214,12 @@ view {
     id: "stickies",
     label: "Live Stickies",
     description: "Shared whiteboard canvas with double-click, drag & drop, and cursors",
+    seed: {
+      stickies: [
+        { x: 24, y: 24, text: "Drag me", color: "#e8559b" },
+        { x: 64, y: 176, text: "Write here together", color: "#6a70f5" }
+      ]
+    },
     source: `app "Live Stickies" room "workshop"
 
 shared stickies = []
@@ -225,7 +256,7 @@ view {
   },
   {
     id: "diagnostics",
-    label: "Errors Demo (E001/E002)",
+    label: "Caught errors",
     description: "Demonstrates compile-time distributed safety checks",
     source: `app "Diagnostics Demo"
 
