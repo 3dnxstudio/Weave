@@ -27,12 +27,13 @@ export interface HLC {
 - **Snapshot restore (`mergeState`)**: merging a state moves the local clock past every timestamp it contains, so local writes still win after restoring data written by a peer whose clock runs ahead.
 - **Sortable key formatting (`formatHLC`)**: formats `HLC` into fixed-width lexicographical IDs (`000000000010060-000000-alice`) used as immutable item IDs.
 
-## 3. Four Inferred CRDT Primitives
+## 3. CRDT Primitives
 
 | Primitive | File | Inferred For | State Representation | Merge Rule |
 |---|---|---|---|---|
 | **`LWWRegister<T>`** | `lww.ts` | Scalars mutated via `=` | `{ kind: "lww", value, clock }` | Keep entry with greater `compareHLC(clock)` |
 | **`PNCounter`** | `pn-counter.ts` | Numbers mutated via `+=`/`-=` (or `@counter`) | `{ kind: "pn-counter", initial, pos, neg }` | Pointwise `Math.max` per `nodeId` in `pos` and `neg`; value is `initial + sum(pos) - sum(neg)` |
+| **`RGAText`** | `rga-text.ts` | Texts declared with `@text` | `{ kind: "rga-text", runs }` | Union of the characters, each placed after the one it was typed after. Deleted ones stay as marks |
 | **`CRDTMap`** | `crdt-map.ts` | Structured objects (`{ text, votes, done }`) | `{ kind: "crdt-map", fields }` | Recursive field-by-field merge (sibling edits never overwrite each other) |
 | **`ORList<T>`** | `or-list.ts` | Arrays (`push`, `insert`, `move`, `remove`) | `{ kind: "or-list", entries }` keyed by `itemId` | Recursive item merge + LWW position (`orderKey`, `orderClock`) + monotonic **Remove-Wins** tombstones (`deleted \|\| remote.deleted`) |
 
@@ -59,6 +60,16 @@ A move only writes a new `orderKey` and the `orderClock` at which it was chosen.
 
 - **Delta:** the position alone travels. The fields of an object item are not repeated.
 - **Compatibility:** `orderClock` is absent until an item moves for the first time, and an absent clock loses against any other. Lists saved by v0.2.1 and earlier load unchanged, but peers still running these versions ignore moves and keep showing the previous order.
+
+### Collaborative Text (`RGAText`)
+Each character has an identity `[seq, site]` and remembers the one it was typed after (`left`). Characters typed after the same one are ordered by decreasing `seq`, then `site`, so every peer places them identically.
+
+- **Runs:** characters typed in a row are stored and sent as one run, `{ seq, site, left, text }`. A deleted run only keeps its length.
+- **Out of order:** a run received before the character it follows waits for it, and is part of the state meanwhile.
+- **Sites:** `site` is the peer and the start time of its session. A peer reopened without its data therefore never creates an identity twice.
+- **Edits by identity:** a field sends the identities of what it removes and of the character it types after, so an edit stays right even if the text has changed since the field was refreshed.
+- **Same place:** two words typed at the same time at the same place are both kept whole, one after the other.
+- **Limits:** marks of deleted characters are never removed, and two people correcting the same word at the same time get both corrections.
 
 ## 4. Wire Protocol (`WeaveDoc` — 1-RTT Bidirectional Anti-Entropy)
 
@@ -108,4 +119,4 @@ export interface SyncTransport {
 Weave is explicit about where CRDTs are **not** the right tool:
 - **Strict global invariants** (bank balances, single-seat ticketing, globally unique usernames): CRDTs provide eventual consistency, not linearizable transactions. Those domains require an authoritative backend.
 - **Untrusted write authorization:** in a pure client-to-client room, a malicious client could craft arbitrary deltas. Production deployments should use signed room tokens and optional E2E encryption keys carried in the URL fragment (`#key=...`).
-- **Large collaborative rich-text documents:** V0 uses `LWWRegister` for `input`/`textarea` bindings (ideal for titles, sticky notes, and forms). Character-level `@text` CRDT (RGA/YATA) is deferred to V1.
+- **Rich text and very long documents:** `@text` merges plain text, without bold or links, and its whole state travels when a peer joins. Other texts bound to `input`/`textarea` keep the last write as a whole (`LWWRegister`), which suits titles and short notes.

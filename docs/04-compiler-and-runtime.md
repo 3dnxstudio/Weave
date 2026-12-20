@@ -6,7 +6,7 @@ Both `@weave/compiler` and `@weave/crdt` are written in **strict, zero-dependenc
 
 1. **Isomorphic execution:** the exact same compiler runs inside the Node.js CLI (`@weave/cli`) and directly in the browser Playground (`@weave/playground`) in < 2 ms per compile.
 2. **Inspectable ES module output:** codegen emits clean, readable JavaScript targeting `@weave/runtime` — inspectable live inside the Playground's *Generated code* tab.
-3. **Tiny footprint:** the entire Playground bundle (compiler + CRDT core + reactive DOM runtime + split-screen UI + 5 examples) builds to about **48 kB gzipped** with Vite.
+3. **Tiny footprint:** the entire Playground bundle (compiler + CRDT core + reactive DOM runtime + split-screen UI + 6 examples) builds to about **51 kB gzipped** with Vite.
 
 ## 2. Monorepo Package Graph
 
@@ -143,6 +143,7 @@ export function mount(root, options = {}) {
 - **`dom.ts`**:
   - Zero Virtual DOM: `bindText`, `bindValue`, `bindCheckbox`, `bindProp`, `mountIf`, `mountCursor`, and `mountStatusBar` mutate only the target DOM node.
   - **Keyed Proxy list reconciliation (`mountList`)**: each item wrapper is keyed by its stable CRDT `$id` (or peer `id`) and receives a live `Proxy` pointing to a mutable `{ current }` box. When a remote vote or text edit arrives, `box.current` updates in place so child bindings refresh **without recreating DOM elements or losing input focus**.
+  - **Collaborative text (`text.ts`)**: turns each `input` event into the smallest edit, using the caret to locate repeated letters (`diffText`), and anchors the caret to the character before it when others write.
   - **Drag and drop (`dnd.ts`)**: pointer events, since the native HTML drag and drop does not work on touch screens. `dropIndex` converts the neighbors of the drop point into an index of the whole list.
   - **Overlays (`overlay.ts`)**: `modal` and `drawer` use the native `<dialog>`, which handles focus and Escape. They are attached to the root of the app, because moving an open dialog in the DOM closes it.
   - **Built-in drag & canvas support (`onEvent`)**: pointer capture dragging (`on drag(e)`), element-relative coordinates for `on move(e)` and `on dblclick(e)`, and `on enter` keyboard handling.

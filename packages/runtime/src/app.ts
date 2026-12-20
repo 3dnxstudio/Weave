@@ -200,6 +200,9 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
         case "pn-counter":
           doc.setCounter(key, Number(value));
           return;
+        case "rga-text":
+          doc.textReplace(key, String(value ?? ""));
+          return;
         case "crdt-map":
           if (!value || typeof value !== "object" || Array.isArray(value)) {
             throw new Error(`Shared object '${key}' can only be assigned another object.`);
@@ -217,6 +220,18 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     },
     addShared(key: string, amount: number): void {
       doc.add(key, amount);
+    },
+    editText(
+      key: string,
+      after: string | null,
+      remove: readonly string[],
+      insert: string,
+      onEdited?: (added: string[]) => void
+    ): void {
+      app.batch(() => {
+        const added = doc.textEdit(key, after, remove, insert);
+        onEdited?.(added);
+      });
     },
     setSharedField(key: string, field: string, value: unknown): void {
       doc.mapSetField(key, field, value);

@@ -332,3 +332,38 @@ view { for c in cards { button(c.name, on click: { vote(c); send(c, "done") }) }
     expect(refreshes).toBe(2);
   });
 });
+
+describe("Texts declared with @text", () => {
+  const source = `
+shared body @text = "one two"
+action append(t) { body += t }
+action replace(t) { body = t }
+view { textarea(bind: body) button("x", on click: { append("a"); replace("b") }) }
+`;
+
+  it("merge concurrent appends and replacements letter by letter", () => {
+    const { alice, bob } = runPeers(source);
+    alice.setOnline(false);
+    alice.actions.append!(" three");
+    bob.actions.replace!("ONE two");
+    alice.setOnline(true);
+    for (const peer of [alice, bob]) expect(peer.app.getShared("body")).toBe("ONE two three");
+  });
+
+  it("refresh the view once per edit, after the caller knows the new characters", () => {
+    const { alice, bob } = runPeers(source);
+    const events: string[] = [];
+    alice.app.effect(() => events.push(`view ${alice.app.getShared("body")}`));
+    const ids = alice.app.doc.getText("body").ids();
+    alice.app.editText("body", ids[2]!, [ids[3]!], "-", (added) => events.push(`added ${added.length}`));
+    expect(events).toEqual(["view one two", "added 1", "view one-two"]);
+    expect(bob.app.getShared("body")).toBe("one-two");
+  });
+
+  it("keep a caret after the character that preceded it", () => {
+    const before = ["a", "b", "c"];
+    expect([0, 1, 2, 3].map((i) => rt.moveCaret(i, before, ["x", "a", "y", "b", "c"]))).toEqual([0, 2, 4, 5]);
+    expect(rt.moveCaret(2, before, ["x", "a", "c"])).toBe(2); // "b" is gone: after "a"
+    expect(rt.moveCaret(1, before, ["b", "c"])).toBe(0);
+  });
+});

@@ -977,6 +977,21 @@ export function analyze(program: ProgramNode): AnalysisResult {
       }
     }
 
+    // Shared text edited character by character -> RGA text
+    if (st.annotation === "text") {
+      if (!isTextExpr(st.init)) {
+        diagnostics.push({
+          code: "E006",
+          severity: "error",
+          message: `'@text' is for text, but '${st.name}' does not start with one.`,
+          hint: `Give it a text as initial value (e.g. shared ${st.name} @text = "").`,
+          span: st.init.span
+        });
+      }
+      sharedSchema[st.name] = { kind: "rga-text", initial: typeof initVal === "string" ? initVal : "" };
+      continue;
+    }
+
     // Shared array -> ORList
     if (st.init.kind === "Array") {
       const fieldsMap = listItemFields.get(st.name);

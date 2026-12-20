@@ -217,6 +217,30 @@ view {
 `
   },
   {
+    id: "doc",
+    label: "Shared Notes",
+    description: "Text that several people can write at the same time, merged letter by letter",
+    source: `app "Shared Notes" room "notes-1"
+
+// Merged as a whole: the last change wins
+shared title = "Weekend in Lisbon"
+
+// Merged letter by letter: several people can write in it at the same time
+shared body @text = "Friday: night train, meet on platform 4.\\nSaturday: Alfama, then lunch by the river.\\nSunday: "
+
+view {
+  header {
+    input(bind: title)
+    for p in peers { avatar(p.name, color: p.color) }
+    status_bar()
+  }
+
+  textarea(bind: body, rows: 12, placeholder: "Write together...")
+  badge("\${body.count} characters")
+}
+`
+  },
+  {
     id: "stickies",
     label: "Live Stickies",
     description: "Shared whiteboard canvas with double-click, drag & drop, and cursors",

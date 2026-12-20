@@ -55,10 +55,21 @@ export interface WeaveAppInstance {
   getShared(key: string): unknown;
   /**
    * Assigns a whole shared variable, whatever its CRDT: overwrites an LWW-Register, moves a
-   * PN-Counter by the difference, writes the given CRDT-Map fields, or replaces an OR-List content.
+   * PN-Counter by the difference, changes the part of a text that differs, writes the given CRDT-Map fields, or replaces an OR-List content.
    */
   setShared(key: string, value: unknown): void;
   addShared(key: string, amount: number): void;
+  /**
+   * Edits a text declared with `@text`: removes the characters `remove` and types `insert` after `after`.
+   * `onEdited` receives the identities of the new characters, before the view is refreshed.
+   */
+  editText(
+    key: string,
+    after: string | null,
+    remove: readonly string[],
+    insert: string,
+    onEdited?: (added: string[]) => void
+  ): void;
   setSharedField(key: string, field: string, value: unknown): void;
   addSharedField(key: string, field: string, amount: number): void;
   getSharedList(key: string): SharedListItem[];

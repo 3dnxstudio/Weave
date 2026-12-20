@@ -4,6 +4,7 @@ import { compareHLC, createHLC, maxStateHLC, receiveHLC, tickHLC } from "./hlc.j
 import { joinStates } from "./join.js";
 import { ORList } from "./or-list.js";
 import { PNCounter } from "./pn-counter.js";
+import { diffText, RGAText, type TextEdit } from "./rga-text.js";
 import type {
   CRDTFieldSchema,
   CRDTMapState,
@@ -37,6 +38,8 @@ export class WeaveDoc {
   readonly room: string;
   readonly root: CRDTMap;
 
+  /** Author of the characters typed here. Unique to this session, as it may start without its earlier data. */
+  private readonly textSite: string;
   private clock: HLC;
   private readonly now: () => number;
   private transport: SyncTransport | undefined;
@@ -50,6 +53,7 @@ export class WeaveDoc {
     this.room = options.room;
     this.now = options.now ?? (() => Date.now());
     this.clock = createHLC(this.nodeId, this.now());
+    this.textSite = `${this.nodeId}.${this.clock.ts.toString(36)}`;
     this.root = new CRDTMap(options.schema, createNodeFromSchema);
 
     if (options.transport) {
@@ -189,6 +193,33 @@ export class WeaveDoc {
     if (Object.keys(delta.fields).length === 0) return false;
     this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: delta } }, hlc);
     return true;
+  }
+
+  /**
+   * Edits a root text: removes the characters `remove`, then types `insert` after the character `after`
+   * (`null` for the start). Identities come from `getText(field).ids()`. Returns those of the new characters.
+   */
+  textEdit(field: string, after: string | null, remove: readonly string[], insert: string): string[] {
+    return this.emitTextEdit(field, this.getText(field).edit(after, remove, insert, this.textSite));
+  }
+
+  /** Removes `deleteCount` characters of a root text at `index`, then types `insert` there. */
+  textSplice(field: string, index: number, deleteCount: number, insert: string): string[] {
+    return this.emitTextEdit(field, this.getText(field).splice(index, deleteCount, insert, this.textSite));
+  }
+
+  /** Turns a root text into `value`, changing only the part that differs. Returns false if nothing does. */
+  textReplace(field: string, value: string): boolean {
+    const { index, removed, inserted } = diffText(this.getText(field).value(), value);
+    if (removed === 0 && inserted === "") return false;
+    this.textSplice(field, index, removed, inserted);
+    return true;
+  }
+
+  private emitTextEdit(field: string, edit: TextEdit | null): string[] {
+    if (!edit) return [];
+    this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: edit.delta } }, this.tick());
+    return edit.ids;
   }
 
   /** Appends an item to a root ORList and returns its stable ID. */
@@ -337,6 +368,14 @@ export class WeaveDoc {
       throw new Error(`Field '${field}' is not an ORList (kind='${node.kind}')`);
     }
     return node as ORList<T>;
+  }
+
+  getText(field: string): RGAText {
+    const node = this.root.get(field);
+    if (!(node instanceof RGAText)) {
+      throw new Error(`Field '${field}' is not a text (kind='${node.kind}')`);
+    }
+    return node;
   }
 
   private getMap(field: string): CRDTMap {

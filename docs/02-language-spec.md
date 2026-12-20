@@ -30,7 +30,7 @@ A `.wv` file describes a complete collaborative app in up to five top-level sect
 When the compiler's automatic inference needs an explicit override, annotate a `shared` declaration:
 - `@counter` — force a `PNCounter` (`shared score @counter = 0`).
 - `@lww` — force a `LWWRegister` (`shared score @lww = 0`).
-- `@text` *(planned V1)* — character-level collaborative text CRDT.
+- `@text` — text that several people can edit at the same time, merged character by character (`shared notes @text = ""`). Without it, the last write of the whole text wins.
 - `@unique` *(planned V1)* — observed-remove set semantics without duplicates.
 
 ### Assigning `shared` State
@@ -38,6 +38,7 @@ When the compiler's automatic inference needs an explicit override, annotate a `
 | Declaration | Assignment | Effect |
 |---|---|---|
 | `shared title = ""` | `title = "x"`, `title += "!"` | Overwrites the whole value (LWW). `+=` on text concatenates |
+| `shared body @text = ""` | `body = "x"`, `body += "!"` | Changes only the part that differs, and keeps what others type elsewhere in the text |
 | `shared n @counter = 0` | `n = 5` | Adds the difference with the value seen locally. Concurrent `+=` are kept, but two peers resetting the same counter offline both apply their difference |
 | `shared s = { theme: "a", clicks: 0 }` | `s.theme = "b"`, `s.clicks += 1` | Syncs that field only. Fields must be declared in the initial value |
 | | `s = { theme: "b" }` | Writes the given fields and leaves the others untouched |
@@ -56,6 +57,12 @@ When the compiler's automatic inference needs an explicit override, annotate a `
 Call them on the list itself: on a filtered or computed copy, the write would be lost (`E006`). `index` is a position in the whole list, not in a filtered view of it.
 
 Each item has an identity, `item.$id`, which never changes and can only be read. Use it to remember an item, for example the one being edited: `openId = task.$id`, then `for task in tasks.filter(t -> t.$id == openId) { ... }`.
+
+### Writing Together with `@text`
+An `input` or a `textarea` bound to a `@text` variable sends each edit, not the whole text. The caret and the selection stay on the same words when others write around them, and a character being composed (accents, Japanese, phone keyboards) is not interrupted.
+
+- `@text` applies to a variable, not yet to a field of a list item. Those still keep the last write as a whole.
+- Adding `@text` to a variable that rooms already use starts again from its initial value: the text saved before is of another kind.
 
 ### Grouping Writes with `batch`
 The writes of a `batch` block reach the other peers as a single update, so nobody sees an intermediate state:
@@ -176,9 +183,10 @@ modal(open: editing, title: "Rename", on close: editing = false) {
 
 ## 6. Reference Examples
 
-All four runnable reference files live in `examples/` and are compiled and executed in CI:
+All five runnable reference files live in `examples/` and are compiled and executed in CI:
 
 - [examples/ideas.wv](../examples/ideas.wv) — Collaborative brainstorming board (`LWWRegister` title, `ORList` of `CRDTMap` notes with inferred `PNCounter` votes, private `local filter`, `computed filteredNotes` preserving list provenance, and live `presence cursor`).
 - [examples/kanban.wv](../examples/kanban.wv) — Kanban board (one `ORList` of tasks filtered into three columns, tasks dragged from one to another with `batch` and `move`, a `drawer` to edit one, and `avatar`s showing who is viewing it).
 - [examples/groceries.wv](../examples/groceries.wv) — Offline-first grocery checklist (`ORList` items with `PNCounter` `qty` starting at `1`, `checkbox(bind: item.done)`, and `computed remaining`).
+- [examples/doc.wv](../examples/doc.wv) — Notes written together (a `@text` body next to a title kept as a whole).
 - [examples/stickies.wv](../examples/stickies.wv) — Interactive shared whiteboard (`canvas` with `on dblclick(e)`, draggable `card`s via `on drag(e)`, live `textarea(bind: note.text)`, and remote cursors).

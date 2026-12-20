@@ -6,8 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `@text`: a `shared` text that several people can write at the same time, merged letter by letter (`shared notes @text = ""`). The caret and the selection stay on the same words when others write, and composed characters are not interrupted. The annotation used to be accepted without any effect.
+- Shared Notes, an example using it (`examples/doc.wv`), also available in the Playground.
+
 ### Planned (M4 / V1+)
-- Character-level collaborative `@text` CRDT (RGA/YATA)
 - Pure P2P `WebRTCTransport` (WebSocket used for signaling only)
 - End-to-end room encryption via URL fragment key (`#key=...`)
 - VS Code extension (TextMate grammar + LSP powered by `@weave/compiler`)

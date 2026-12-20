@@ -53,6 +53,7 @@ export function maxStateHLC(state: CRDTState): HLC {
     case "lww":
       return state.clock;
     case "pn-counter":
+    case "rga-text":
       return ZERO_HLC;
     case "crdt-map": {
       let max: HLC = ZERO_HLC;

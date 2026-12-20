@@ -43,7 +43,7 @@ export function guideText(step: GuideStep): { title: string; detail: string } {
       return { title: "Now take Alice offline.", detail: "Use the button next to the name." };
     case "apart":
       return step.waiting === 0
-        ? { title: "They are cut off. Edit both sides.", detail: "Vote on the same item in each app." }
+        ? { title: "They are cut off. Edit both sides.", detail: "Change the same thing in each app." }
         : {
             title: `${step.waiting} change${step.waiting === 1 ? "" : "s"} made offline.`,
             detail: "Keep going, or reconnect to merge."
