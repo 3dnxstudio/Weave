@@ -102,28 +102,28 @@ The compiler inspects every write site for each `shared` variable (including lis
 
 ```mermaid
 flowchart TB
-    subgraph BUILD["Build: weave check, build, dev — or live in the Playground"]
+    subgraph BUILD["Build: weave check, build, dev, or live in the Playground"]
         direction LR
-        WV["app.wv"] --> COMPILER["@weave/compiler<br/>Lexer → Parser → Analyzer → Codegen"]
+        WV["app.wv"] --> COMPILER["@weave/compiler<br/>Lexer → Parser<br/>→ Analyzer → Codegen"]
         COMPILER --> MODULE["ES module<br/>+ CRDT schema"]
     end
 
     subgraph BROWSER["Browser of each peer"]
-        direction TB
-        UI["@weave/runtime<br/>Reactive DOM, text fields, drag and drop, dialogs"]
-        UI <--> DOC["shared: WeaveDoc of @weave/crdt<br/>LWW, PN-Counter, OR-List, Map, RGA text"]
-        UI <--> PRESENCE["presence<br/>Cursors, up to 30 times per second"]
-        DOC <--> STORAGE[("IndexedDB<br/>kept offline")]
-        DOC <--> P2P
+        direction LR
+        UI["@weave/runtime<br/>Reactive DOM, dialogs,<br/>drag and drop"]
+        UI <--> DOC["shared: WeaveDoc<br/>CRDTs of @weave/crdt"]
+        UI <--> PRESENCE["presence<br/>cursors, up to 30 Hz"]
+        DOC <--> STORAGE[("IndexedDB<br/>offline copy")]
+        DOC <--> P2P["WebRTCTransport<br/>with --p2p"]
         PRESENCE <--> P2P
-        P2P["WebRTCTransport<br/>optional: --p2p"] <--> E2E["EncryptedTransport<br/>optional: #key=... in the link"]
-        E2E <--> WS["WebSocketRelayTransport"]
+        P2P <--> E2E["EncryptedTransport<br/>with #key=..."]
+        E2E <--> WS["WebSocketRelay-<br/>Transport"]
     end
 
-    MODULE --> UI
-    WS <-->|"everything, or only what puts peers in touch"| RELAY["@weave/relay<br/>Forwards messages by room"]
-    RELAY <--> OTHERS["Other peers"]
-    P2P <-.->|"edits and presence, directly"| OTHERS
+    BUILD --> BROWSER
+    BROWSER <-->|"WebSocket: everything,<br/>or only what puts peers in touch"| RELAY["@weave/relay<br/>forwards by room"]
+    BROWSER <-.->|"WebRTC: edits and<br/>presence, directly"| OTHERS["Other peers"]
+    RELAY <--> OTHERS
 ```
 
 Every layer between `WeaveDoc` and the network implements the same `SyncTransport` interface, so each one can be added, removed or replaced: the Playground uses a simulated network instead, and separate tabs a `BroadcastChannel`. Details are in [docs/03](docs/03-crdt-and-sync-model.md#5-pluggable-transport-layer).
