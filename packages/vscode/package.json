@@ -1,0 +1,73 @@
+{
+  "name": "weave-vscode",
+  "displayName": "Weave",
+  "description": "Colors, live errors and CRDT hints for Weave (.wv) files",
+  "version": "0.7.0",
+  "publisher": "3dnxstudio",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/3dnxstudio/Weave.git",
+    "directory": "packages/vscode"
+  },
+  "type": "module",
+  "main": "./build/extension.cjs",
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "weave",
+        "aliases": [
+          "Weave"
+        ],
+        "extensions": [
+          ".wv"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "weave",
+        "scopeName": "source.weave",
+        "path": "./syntaxes/weave.tmLanguage.json",
+        "tokenTypes": {
+          "meta.interpolation.weave": "other"
+        }
+      }
+    ],
+    "snippets": [
+      {
+        "language": "weave",
+        "path": "./snippets/weave.json"
+      }
+    ]
+  },
+  "scripts": {
+    "bundle": "node scripts/bundle.mjs",
+    "package": "npm run bundle && npx --yes @vscode/vsce@4.1.1 package --no-dependencies --out build/weave.vsix"
+  },
+  "dependencies": {
+    "@weave/compiler": "0.7.0"
+  },
+  "devDependencies": {
+    "@types/vscode": "~1.91.0",
+    "esbuild": "^0.28.2",
+    "vscode-languageclient": "^12.0.0",
+    "vscode-languageserver": "^11.0.2",
+    "vscode-languageserver-textdocument": "^1.0.16",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
+  }
+}

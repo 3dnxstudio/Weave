@@ -6,6 +6,7 @@
     { "path": "./packages/runtime" },
     { "path": "./packages/relay" },
     { "path": "./packages/cli" },
-    { "path": "./packages/playground" }
+    { "path": "./packages/playground" },
+    { "path": "./packages/vscode" }
   ]
 }

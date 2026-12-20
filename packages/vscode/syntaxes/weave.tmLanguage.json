@@ -1,0 +1,230 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Weave",
+  "scopeName": "source.weave",
+  "patterns": [
+    {
+      "include": "#code"
+    }
+  ],
+  "repository": {
+    "code": {
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#strings"
+        },
+        {
+          "include": "#members"
+        },
+        {
+          "include": "#declarations"
+        },
+        {
+          "include": "#names"
+        },
+        {
+          "include": "#keywords"
+        },
+        {
+          "include": "#values"
+        },
+        {
+          "include": "#operators"
+        }
+      ]
+    },
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.weave",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.weave",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.weave",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.weave",
+              "match": "\\\\."
+            },
+            {
+              "include": "#interpolation"
+            }
+          ]
+        }
+      ]
+    },
+    "interpolation": {
+      "name": "meta.interpolation.weave",
+      "begin": "\\$\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.interpolation.begin.weave"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.interpolation.end.weave"
+        }
+      },
+      "contentName": "source.weave",
+      "patterns": [
+        {
+          "include": "#braces"
+        },
+        {
+          "include": "#code"
+        }
+      ]
+    },
+    "braces": {
+      "comment": "So that the brace closing an object does not close the interpolation around it",
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        {
+          "include": "#braces"
+        },
+        {
+          "include": "#code"
+        }
+      ]
+    },
+    "members": {
+      "comment": "Before the keywords, as any of them can also be the name of a field",
+      "patterns": [
+        {
+          "match": "\\.\\s*([\\p{L}_][\\p{L}\\p{N}_]*)(?=\\s*\\()",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.member.weave"
+            }
+          }
+        },
+        {
+          "match": "\\.\\s*(\\$id|[\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": {
+            "1": {
+              "name": "variable.other.property.weave"
+            }
+          }
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(local|shared|presence|computed)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.weave"
+            },
+            "2": {
+              "name": "variable.other.readwrite.weave"
+            }
+          }
+        },
+        {
+          "match": "\\b(action)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.weave"
+            },
+            "2": {
+              "name": "entity.name.function.weave"
+            }
+          }
+        },
+        {
+          "match": "\\b(on)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.weave"
+            },
+            "2": {
+              "name": "entity.other.attribute-name.event.weave"
+            }
+          }
+        },
+        {
+          "name": "storage.modifier.annotation.weave",
+          "match": "@[\\p{L}_][\\p{L}\\p{N}_]*"
+        }
+      ]
+    },
+    "names": {
+      "patterns": [
+        {
+          "name": "entity.other.attribute-name.weave",
+          "match": "(?<![\\p{L}\\p{N}_])[\\p{L}_][\\p{L}\\p{N}_]*(?=\\s*:)"
+        },
+        {
+          "name": "entity.name.tag.weave",
+          "match": "\\b(?:(?:header|main|section|row|col|grid|card|canvas|empty|title|text|badge|tag|avatar|modal|drawer|button|input|textarea|checkbox|slider|select|cursor|status_bar)(?=\\s*[({])|(?:divider|spacer)\\b)"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "storage.type.weave",
+          "match": "\\b(?:app|room|local|shared|presence|computed|action|view)\\b"
+        },
+        {
+          "name": "keyword.control.weave",
+          "match": "\\b(?:(?:if|else|for|in|on)\\b|batch(?=\\s*\\{))"
+        }
+      ]
+    },
+    "values": {
+      "patterns": [
+        {
+          "name": "constant.language.weave",
+          "match": "\\b(?:true|false|null)\\b"
+        },
+        {
+          "name": "constant.numeric.weave",
+          "match": "\\b\\d+(?:\\.\\d+)?\\b"
+        },
+        {
+          "name": "variable.language.weave",
+          "match": "\\b(?:me|peers|network)\\b"
+        },
+        {
+          "name": "entity.name.function.weave",
+          "match": "\\b[\\p{L}_][\\p{L}\\p{N}_]*(?=\\s*\\()"
+        },
+        {
+          "name": "variable.other.readwrite.weave",
+          "match": "\\b[\\p{L}_][\\p{L}\\p{N}_]*\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "storage.type.function.arrow.weave",
+          "match": "->"
+        },
+        {
+          "name": "keyword.operator.weave",
+          "match": "&&|\\|\\||[=!<>+\\-]=|[=<>!+\\-*/]"
+        }
+      ]
+    }
+  }
+}

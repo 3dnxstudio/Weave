@@ -4,6 +4,8 @@ import type {
   CRDTAnnotation,
   ElementViewNode,
   ExprNode,
+  IdentExprNode,
+  MemberExprNode,
   ProgramNode,
   StateDeclNode,
   StmtNode,
@@ -39,6 +41,10 @@ export interface AnalysisResult {
   mutationTargets: Map<ExprNode, MutationTarget>;
   /** Shared list that the item given to each `draggable:` comes from. */
   draggedItems: Map<ExprNode, string>;
+  /** Declaration behind each name used in the program. Loop variables, parameters and built-ins have none. */
+  references: Map<IdentExprNode, SymbolInfo>;
+  /** Shared list or object that each `item.field` belongs to. The field itself may not exist. */
+  sharedFields: Map<MemberExprNode, string>;
   diagnostics: Diagnostic[];
 }
 
@@ -115,6 +121,8 @@ export function analyze(program: ProgramNode): AnalysisResult {
     { kind: "shared-list"; listName: string } | { kind: "peers" } | { kind: "local" }
   >();
   const mutationTargets = new Map<ExprNode, MutationTarget>();
+  const references = new Map<IdentExprNode, SymbolInfo>();
+  const sharedFields = new Map<MemberExprNode, string>();
 
   // 1. Register top-level declarations
   const stateDecls = new Map<string, StateDeclNode>();
@@ -253,12 +261,11 @@ export function analyze(program: ProgramNode): AnalysisResult {
     return undefined;
   };
 
-  const rootIdentOf = (expr: ExprNode): string | undefined => {
-    if (expr.kind === "Ident") return expr.name;
-    if (expr.kind === "Member") return rootIdentOf(expr.object);
-    if (expr.kind === "Index") return rootIdentOf(expr.object);
-    return undefined;
+  const rootOf = (expr: ExprNode): IdentExprNode | undefined => {
+    if (expr.kind === "Ident") return expr;
+    return expr.kind === "Member" || expr.kind === "Index" ? rootOf(expr.object) : undefined;
   };
+  const rootIdentOf = (expr: ExprNode): string | undefined => rootOf(expr)?.name;
 
   /** Shared list an expression takes its item from (`note`, `notes[0]`, `notes.find(...)`). */
   const resolveItemOrigin = (
@@ -275,6 +282,15 @@ export function analyze(program: ProgramNode): AnalysisResult {
     const root = rootIdentOf(list);
     if (root && lookupLocalScope(scopes, root)) return undefined;
     return resolveListOrigin(list);
+  };
+
+  const recordSharedField = (expr: MemberExprNode, scopes: Map<string, ScopeEntry>[]): void => {
+    let owner = resolveItemOrigin(expr.object, scopes);
+    if (expr.object.kind === "Ident" && !lookupLocalScope(scopes, expr.object.name)) {
+      const decl = stateDecls.get(expr.object.name);
+      if (decl?.scope === "shared" && decl.init.kind === "Object") owner = decl.name;
+    }
+    if (owner) sharedFields.set(expr, owner);
   };
 
   const recordActionCall = (
@@ -372,6 +388,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
           });
           return;
         }
+        references.set(expr, sym);
         if (sym.kind === "shared") readShared.add(expr.name);
         if (sym.kind === "action") {
           const refs = actionRefs.get(currentAction) ?? new Set<string>();
@@ -389,6 +406,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
         return;
 
       case "Member":
+        recordSharedField(expr, scopes);
         checkExpr(expr.object, scopes, inComputed);
         return;
 
@@ -495,7 +513,9 @@ export function analyze(program: ProgramNode): AnalysisResult {
       diagnostics.push({ code: "E006", severity: "error", message, hint, span });
     };
 
-    const rootName = rootIdentOf(target);
+    if (target.kind === "Member") recordSharedField(target, scopes);
+    const root = rootOf(target);
+    const rootName = root?.name;
     const scoped = rootName ? lookupLocalScope(scopes, rootName) : undefined;
 
     // E001: peers, peer loop items, me, and network are strictly read-only
@@ -540,7 +560,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
       }
     }
 
-    if (!rootName) {
+    if (!root || !rootName) {
       unsupported("This expression cannot be assigned.", "Assign a state variable or one of its fields.");
       return;
     }
@@ -578,6 +598,7 @@ export function analyze(program: ProgramNode): AnalysisResult {
       });
       return;
     }
+    references.set(root, sym);
 
     if (sym.kind === "computed" || sym.kind === "action") {
       unsupported(`Cannot assign to '${rootName}': it is declared as '${sym.kind}'.`);
@@ -855,6 +876,8 @@ export function analyze(program: ProgramNode): AnalysisResult {
     listItemFields.clear();
     dynamicObjectAssigns.clear();
     mutationTargets.clear();
+    references.clear();
+    sharedFields.clear();
     objectFields.clear();
     actionRefs.clear();
     pendingParamWrites.length = 0;
@@ -1063,6 +1086,8 @@ export function analyze(program: ProgramNode): AnalysisResult {
     forProvenance,
     mutationTargets,
     draggedItems,
+    references,
+    sharedFields,
     diagnostics
   };
 }

@@ -6,8 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Planned (M4 / V1+)
-- VS Code extension (TextMate grammar + LSP powered by `@weave/compiler`)
+### Added
+- VS Code extension for `.wv` files: colors, errors and warnings as you type, tooltips showing how a shared variable or field is merged, and snippets. Build it with `npm run vscode`, then install `packages/vscode/build/weave.vsix`.
+- `compile()` also returns `analysis`, with the declaration behind each name and the owner of each shared field.
 
 ## [0.7.0] - 2026-12-20
 

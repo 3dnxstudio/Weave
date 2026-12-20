@@ -16,7 +16,8 @@ Both `@weave/compiler` and `@weave/crdt` are written in **strict, zero-dependenc
   ├── @weave/runtime     browser            uses crdt
   ├── @weave/relay       Node               uses the types of crdt
   ├── @weave/cli         Node               uses compiler and relay, and bundles runtime into the apps
-  └── @weave/playground  browser            uses crdt, compiler and runtime
+  ├── @weave/playground  browser            uses crdt, compiler and runtime
+  └── weave-vscode       VS Code            uses compiler
 ```
 
 Inside `@weave/runtime`:

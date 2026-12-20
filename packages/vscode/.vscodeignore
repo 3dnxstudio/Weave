@@ -1,0 +1,8 @@
+**
+!build/*.cjs
+!build/THIRD-PARTY-NOTICES.txt
+!language-configuration.json
+!snippets/**
+!syntaxes/**
+!LICENSE
+!README.md
