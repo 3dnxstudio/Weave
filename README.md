@@ -216,7 +216,7 @@ code --install-extension packages/vscode/build/weave.vsix
 | [docs/03-crdt-and-sync-model.md](docs/03-crdt-and-sync-model.md) | CRDT math, HLC, base-62 order keys, 1-RTT sync protocol, transports & honest limits |
 | [docs/04-compiler-and-runtime.md](docs/04-compiler-and-runtime.md) | Compiler pipeline, real generated JS output, diagnostics, and reactive DOM runtime |
 | [docs/05-playground-and-demo.md](docs/05-playground-and-demo.md) | Split-screen Playground architecture and scripted 3-minute live demo |
-| [docs/06-roadmap-and-scope.md](docs/06-roadmap-and-scope.md) | Scope triage (Core / V1 / Later / Out of Scope), milestones M0–M3, and risks |
+| [docs/06-roadmap-and-scope.md](docs/06-roadmap-and-scope.md) | Scope triage (Core / V1 / V1+ / Out of Scope), milestones M0–M4, and risks |
 | [docs/07-dev-plan-m3.md](docs/07-dev-plan-m3.md) | **Contributor execution plan**: package readiness matrix + parallel tickets (`M3-A1`–`M3-B3`) |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Two-developer parallel workflow (Track A / Track B) and coding conventions |
 | [CHANGELOG.md](CHANGELOG.md) | Version history and release notes |

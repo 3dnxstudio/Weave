@@ -12,7 +12,7 @@ Technical documentation for **Weave (`.wv`)**, a multiplayer-first, offline-firs
 | [03-crdt-and-sync-model.md](03-crdt-and-sync-model.md) | CRDT math, HLC, base-62 fractional order keys, 1-RTT anti-entropy sync protocol, presence, transports, and honest limits |
 | [04-compiler-and-runtime.md](04-compiler-and-runtime.md) | Actual compiler pipeline, real emitted JS module format, diagnostics, and keyed Proxy DOM runtime |
 | [05-playground-and-demo.md](05-playground-and-demo.md) | Split-screen Playground architecture, standalone multi-tab mode, and scripted 3-minute live demo |
-| [06-roadmap-and-scope.md](06-roadmap-and-scope.md) | Scope triage (Core / V1 / Later / Out of Scope), milestone status (M0–M3), and technical risks |
+| [06-roadmap-and-scope.md](06-roadmap-and-scope.md) | Scope triage (Core / V1 / V1+ / Out of Scope), milestone status (M0–M4), and technical risks |
 | [07-dev-plan-m3.md](07-dev-plan-m3.md) | **Contributor execution plan**: current package readiness matrix + independent parallel tickets (`M3-A1`–`M3-B3`) ready to pick up |
 
 ## Current Project Status

@@ -4,8 +4,9 @@
 
 | Tier | Scope | Status |
 |---|---|---|
-| **CORE (M0–M2)** | • Pure ES2022 CRDT engine (`HLC`, `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList`, `WeaveDoc`, `VirtualNetwork`) + 1,000-scenario convergence fuzzer<br>• Full compiler (`Lexer`, `Parser`, `Analyzer` with `computed` provenance, `E000`–`E008` / `W001`–`W004`, ES module `Codegen`, Rust-style `formatDiagnostic`)<br>• Reactive DOM runtime (`createApp`, `PresenceManager`, `BroadcastChannelTransport`, `$id`-keyed Proxy list reconciliation, default CSS theme)<br>• Interactive split-screen Playground (2–3 clients, per-client Airplane Mode, latency/reordering, 3-tab inspector, real-tab mode, static bundle of about 69 kB gzipped) | **Done** |
+| **CORE (M0–M2)** | • Pure ES2022 CRDT engine (`HLC`, `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList`, `WeaveDoc`, `VirtualNetwork`) + 1,000-scenario convergence fuzzer<br>• Full compiler (`Lexer`, `Parser`, `Analyzer` with `computed` provenance, `E000`–`E009` / `W001`–`W004`, ES module `Codegen`, Rust-style `formatDiagnostic`)<br>• Reactive DOM runtime (`createApp`, `PresenceManager`, `BroadcastChannelTransport`, `$id`-keyed Proxy list reconciliation, default CSS theme)<br>• Interactive split-screen Playground (2–3 clients, per-client Airplane Mode, latency/reordering, 3-tab inspector, real-tab mode, static bundle of about 69 kB gzipped) | **Done** |
 | **V1 (M3)** | • Schema-blind WebSocket relay server (`@weave/relay`) + `WebSocketRelayTransport` in `@weave/runtime`<br>• Offline local persistence via IndexedDB (`weave:<app>:<room>`) with debounced snapshots<br>• Full CLI (`weave check <file.wv>`, `weave dev <file.wv>` with LAN URL, `weave build <file.wv>` emitting standalone HTML)<br>• Playground state preservation across live edits + URL snippet sharing (`#code=...`)<br>• `slider` & `select` components + scoped effect disposal | **Done (`v0.2.0`)** |
+| **V1+ (M4)** | • Collaborative `@text` (`RGAText`), merged character by character<br>• Rooms encrypted with a key that stays in the link (`#key=...`)<br>• Direct connections between browsers (`--p2p`), with the relay as a fallback<br>• VS Code extension: colors, live errors, CRDT tooltips<br>• Undo and redo of one's own changes, `compactTombstones`<br>• Live reload and QR code in `weave dev` | **Done (`v0.5.0` to `v0.9.0`)** |
 | **OUT OF SCOPE** | • Replacing general-purpose TypeScript or importing arbitrary npm packages inside `.wv`<br>• Authoritative SQL databases or strict ACID banking transactions<br>• Classic Server-Side Rendering (SSR) / SEO | Explicit Non-Goal |
 
 ## 2. Milestones & Exit Criteria
@@ -18,6 +19,8 @@
   - *Exit criterion met:* split-screen Playground builds cleanly to a 22.3 kB gzipped static bundle, runs the full 3-minute demo script, and passes automated tests.
 - **M3 — CLI, IndexedDB Persistence & Cross-Device Relay (`Done — v0.2.0`)**
   - *Exit criterion met:* `weave dev examples/ideas.wv` serves a live app + embedded WebSocket relay on the same port (with LAN URLs for PC ↔ phone sync), `weave build` emits a standalone HTML bundle, and `IndexedDBStorage` persists state across offline reloads.
+- **M4 — Text, Privacy, Direct Connections & Comfort (`Done — v0.9.0`)**
+  - *Exit criterion met:* collaborative texts converge across 1,000 chaotic scenarios (`rga-text.fuzz.test.ts`), undoing never touches what others did (`undo.fuzz.test.ts`), and the browser suite (`e2e/`) checks that a relay reads nothing of an encrypted room and that two browsers go on without it.
 
 ## 3. Technical Risks & Mitigations
 

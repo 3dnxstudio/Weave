@@ -2,7 +2,7 @@
 
 This monorepo is structured into **independent packages** connected by explicit TypeScript contracts so two (or more) developers can work in parallel with minimal merge friction.
 
-> **Ready to grab a ticket right away?** Check the active **M4** GitHub Issues board: [github.com/3dnxstudio/Weave/issues](https://github.com/3dnxstudio/Weave/issues) (filtered by `track:a-distributed` or `track:b-language`), or review the completed M3 reference plan in [docs/07-dev-plan-m3.md](docs/07-dev-plan-m3.md).
+> **Ready to grab a ticket right away?** Check the open GitHub issues: [github.com/3dnxstudio/Weave/issues](https://github.com/3dnxstudio/Weave/issues) (filtered by `track:a-distributed` or `track:b-language`), or review the completed M3 reference plan in [docs/07-dev-plan-m3.md](docs/07-dev-plan-m3.md).
 
 ## Parallel Work Tracks
 
