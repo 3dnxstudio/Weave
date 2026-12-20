@@ -82,6 +82,7 @@ export type WireMessage =
   | { type: "SYNC_RES"; room: string; from: NodeId; to: NodeId; hlc: HLC; state: CRDTMapState }
   | { type: "PRESENCE"; room: string; from: NodeId; data: Record<string, unknown>; ttlMs: number }
   | { type: "PRESENCE_BYE"; room: string; from: NodeId }
+  | { type: "SIGNAL"; room: string; from: NodeId; to: NodeId; session: string; description?: object; candidate?: object }
   | { type: "ENCRYPTED"; room: string; from: NodeId; to?: NodeId; iv: string; data: string };
 ```
 
@@ -102,7 +103,7 @@ A room whose link ends with `#key=...` is encrypted end to end. Browsers never s
 - **Saved data:** what a browser saves is kept apart for each key. It is not encrypted there.
 - **Never in clear by accident:** altered messages, other keys and messages in clear are ignored. With a damaged key, or on a page without HTTPS, where browsers have no encryption, the app shows an error and does not connect.
 
-What the relay still sees: random peer identifiers, when they are connected, and the number, size and time of the messages. What encryption does not do: anyone with the link can read and write, and a key cannot be withdrawn. To exclude someone, open a room with a new link.
+What the relay still sees: random peer identifiers, their IP address, when they are connected, and the number, size and time of the messages. What encryption does not do: anyone with the link can read and write, and a key cannot be withdrawn. To exclude someone, open a room with a new link.
 
 ## 5. Pluggable Transport Layer
 
@@ -123,7 +124,48 @@ export interface SyncTransport {
 | `PlaygroundNetwork` (`@weave/playground`) | **Implemented (M2)** | Live browser split-screen with latency slider, jitter, Airplane Mode & byte logs |
 | `BroadcastChannelTransport` (`@weave/runtime`) | **Implemented (M1)** | Zero-server synchronization across real browser tabs on the same origin |
 | `WebSocketRelayTransport` (`@weave/runtime`) | **Implemented (M3)** | Cross-device collaboration (PC ↔ phone) via schema-blind `@weave/relay` with auto-reconnect |
-| `WebRTCTransport` | **Later** | True browser-to-browser P2P after initial signaling |
+| `EncryptedTransport` (`@weave/runtime`) | **Implemented (M4)** | Encrypts what goes through another transport, with the key of the link |
+| `WebRTCTransport` (`@weave/runtime`) | **Implemented (M4)** | Direct connections between browsers, over another transport that puts them in touch |
+
+The last two wrap another transport. An app built with every option stacks them in this order, so that the relay can read neither the messages nor what puts the browsers in touch:
+
+```text
+WeaveDoc, PresenceManager
+        │
+WebRTCTransport ◄───────── directly ─────────► other browsers
+        │  what puts peers in touch, and everything else when one is not connected directly
+EncryptedTransport            (if the link has a #key=...)
+        │
+WebSocketRelayTransport ◄──── @weave/relay ───► other browsers
+```
+
+### Direct Connections (`WebRTCTransport`)
+With `--p2p`, two browsers that meet through the relay open a connection between them:
+
+```mermaid
+sequenceDiagram
+    participant A as Alice
+    participant R as Relay
+    participant B as Bob
+    B->>R: SYNC_REQ, PRESENCE
+    R->>A: SYNC_REQ, PRESENCE
+    Note over A: "alice" comes before "bob":<br/>Alice calls, Bob never does
+    A->>R: SIGNAL (offer, candidates)
+    R->>B: SIGNAL (offer, candidates)
+    B->>R: SIGNAL (answer, candidates)
+    R->>A: SIGNAL (answer, candidates)
+    A->>B: Direct connection open
+    A->>B: DELTA, PRESENCE
+    B->>A: DELTA, PRESENCE
+    Note over A,B: If it breaks: back to the relay, SYNC_REQ,<br/>and another attempt 30 s later
+```
+
+- **All or nothing:** edits and presence leave the relay once every known peer is connected directly. If one is not, everyone uses the relay, so that nobody misses a message or gets it twice. `SYNC_REQ` always goes through the relay too, which is how a newcomer is noticed.
+- **Cuts:** what was on its way when a connection breaks is lost, so both sides sync again. A connection gets 3 s to come back by itself.
+- **Without the relay:** peers already connected go on if it stops. Nobody new can join until it is back.
+- **Across networks:** by default, browsers of different networks usually cannot connect directly. `--ice stun:<server>` helps them, but some networks never allow it: they stay on the relay.
+- **Privacy:** a direct connection shows the IP address of a user to the others in the room, and a STUN server sees it too. This is why it is an option. The relay always sees the address of those who connect to it, even in an encrypted room.
+- **Large rooms:** above 8 other peers, everything stays on the relay, as each one would have to send its edits to all the others.
 
 ## 6. Honest Limits & Security Boundaries
 

@@ -10,6 +10,10 @@ export interface BundleHtmlOptions {
   relayUrl?: string | "auto";
   /** Give a key to the rooms opened without one, so that they are always encrypted. Needs a relay. */
   e2e?: boolean;
+  /** Connect the browsers directly when possible. Needs a relay, to put them in touch and as a fallback. */
+  p2p?: boolean;
+  /** STUN servers helping browsers of different networks to find each other (e.g. `stun:stun.example.com`). */
+  iceServers?: string[];
   /** Enable IndexedDB offline persistence in the generated app (default: true). */
   persist?: boolean;
   /** Minify the inlined JS bundle (default: true). */
@@ -93,6 +97,16 @@ export async function bundleWeaveToHtml(
 `
     : "";
 
+  // Over the encrypted transport, so that the relay cannot read what puts the browsers in touch either
+  const direct =
+    relayUrl && options.p2p
+      ? `
+  transport = new rt.WebRTCTransport(transport, {
+    iceServers: ${JSON.stringify((options.iceServers ?? []).map((urls) => ({ urls })))}
+  });
+`
+      : "";
+
   const entrySource = `
 import * as rt from "@weave/runtime";
 ${compileResult.code.replace(/^import \* as rt from "@weave\/runtime";/m, "")}
@@ -104,7 +118,7 @@ const params = new URLSearchParams(location.search);
 async function start() {
   let room = params.get("room") || appMeta.room;
   let transport = ${transportExpr};
-${encryption}
+${encryption}${direct}
   mount(root, {
     room,
     nodeId: "peer-" + peerTag.toLowerCase(),

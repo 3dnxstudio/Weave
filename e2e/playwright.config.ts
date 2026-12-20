@@ -7,12 +7,14 @@ import { defineConfig } from "@playwright/test";
 const channel = process.env.PW_CHANNEL ?? (process.platform === "win32" ? "msedge" : "chrome");
 const isCI = Boolean(process.env.CI);
 
-/** First of the three ports used, in case they are taken. */
+/** First of the four ports used, in case they are taken. */
 const port = Number(process.env.E2E_PORT ?? 4174);
 export const PLAYGROUND_URL = `http://localhost:${port}`;
 export const DEV_URL = `http://localhost:${port + 1}`;
 /** Same server as `DEV_URL`, started with `--e2e`. */
 export const ENCRYPTED_URL = `http://localhost:${port + 2}`;
+/** Same server as `DEV_URL`, started with `--p2p`. */
+export const P2P_URL = `http://localhost:${port + 3}`;
 
 export default defineConfig({
   testDir: ".",
@@ -42,9 +44,14 @@ export default defineConfig({
       cwd: ".."
     },
     {
-      // Started after the previous one, which has just built everything
+      // These start after the previous one, which has just built everything
       command: `npm run weave -- dev examples/ideas.wv --port ${port + 2} --e2e`,
       url: ENCRYPTED_URL,
+      cwd: ".."
+    },
+    {
+      command: `npm run weave -- dev examples/ideas.wv --port ${port + 3} --p2p`,
+      url: P2P_URL,
       cwd: ".."
     }
   ]

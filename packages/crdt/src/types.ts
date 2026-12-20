@@ -108,6 +108,17 @@ export type WireMessage =
   | { type: "SYNC_RES"; room: string; from: NodeId; to: NodeId; hlc: HLC; state: CRDTMapState }
   | { type: "PRESENCE"; room: string; from: NodeId; data: Record<string, unknown>; ttlMs: number }
   | { type: "PRESENCE_BYE"; room: string; from: NodeId }
+  /** Puts two peers in touch for a direct connection (WebRTC). */
+  | {
+      type: "SIGNAL";
+      room: string;
+      from: NodeId;
+      to: NodeId;
+      /** Attempt this message belongs to. */
+      session: string;
+      description?: { type: string; sdp: string };
+      candidate?: { candidate?: string; sdpMid?: string | null; sdpMLineIndex?: number | null };
+    }
   /** Any of the others, which only the peers with the key of the room can read. */
   | { type: "ENCRYPTED"; room: string; from: NodeId; to?: NodeId; iv: string; data: string };
 

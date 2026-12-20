@@ -12,6 +12,9 @@ export interface DevServerOptions {
   host?: string;
   /** Always encrypt the rooms, with a key in their link. */
   e2e?: boolean;
+  /** Connect the browsers directly when possible. */
+  p2p?: boolean;
+  iceServers?: string[];
 }
 
 export interface RunningDevServer {
@@ -67,6 +70,8 @@ export async function startDevServer(
         fileName,
         relayUrl: "auto",
         e2e: options.e2e,
+        p2p: options.p2p,
+        iceServers: options.iceServers,
         persist: true,
         minify: false
       }).then((result) => {

@@ -6,8 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Direct connections between browsers: with `weave build --relay <url> --p2p` or `weave dev --p2p`, edits and cursors no longer go through the relay, which puts the browsers in touch and remains the fallback. Peers already connected go on if the relay stops. `--ice` gives STUN servers to connect across networks.
+
 ### Planned (M4 / V1+)
-- Pure P2P `WebRTCTransport` (WebSocket used for signaling only)
 - VS Code extension (TextMate grammar + LSP powered by `@weave/compiler`)
 
 ## [0.6.0] - 2026-12-20

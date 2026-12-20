@@ -2,6 +2,7 @@ export * from "./types.js";
 export * from "./helpers.js";
 export * from "./storage.js";
 export * from "./transports.js";
+export { WebRTCTransport, type WebRTCTransportOptions } from "./webrtc-transport.js";
 export * from "./presence.js";
 export * from "./app.js";
 export { EncryptedTransport, generateRoomKey, roomKeyFromHash } from "./crypto-transport.js";

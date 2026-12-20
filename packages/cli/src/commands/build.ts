@@ -7,6 +7,9 @@ export interface BuildCommandOptions {
   relayUrl?: string;
   /** Always encrypt the rooms, with a key in their link. Needs `relayUrl`. */
   e2e?: boolean;
+  /** Connect the browsers directly when possible. Needs `relayUrl`. */
+  p2p?: boolean;
+  iceServers?: string[];
   persist?: boolean;
 }
 
@@ -21,8 +24,9 @@ export async function buildFile(
   filePath: string,
   options: BuildCommandOptions = {}
 ): Promise<BuildCommandResult> {
-  if (options.e2e && !options.relayUrl) {
-    return { ok: false, output: "'--e2e' needs '--relay <url>': without a relay, nothing leaves the browser." };
+  const flag = options.e2e ? "--e2e" : options.p2p ? "--p2p" : undefined;
+  if (flag && !options.relayUrl) {
+    return { ok: false, output: `'${flag}' needs '--relay <url>': without a relay, nothing leaves the browser.` };
   }
   const absIn = resolve(filePath);
   const source = readFileSync(absIn, "utf8");
@@ -32,6 +36,8 @@ export async function buildFile(
     fileName,
     relayUrl: options.relayUrl,
     e2e: options.e2e,
+    p2p: options.p2p,
+    iceServers: options.iceServers,
     persist: options.persist ?? true,
     minify: true
   });

@@ -41,7 +41,7 @@ describe("@weave/cli — check, build, and dev", () => {
     expect(html).toContain("<script>");
   });
 
-  it("only encrypts an app that has a relay, and gives a key to every room with --e2e", async () => {
+  it("only encrypts and connects directly an app that has a relay", async () => {
     tempDir = mkdtempSync(join(tmpdir(), "weave-cli-e2e-"));
     const build = async (options: Parameters<typeof buildFile>[1]) => {
       const outFile = join(tempDir!, "app.html");
@@ -53,6 +53,12 @@ describe("@weave/cli — check, build, and dev", () => {
     const creates = "replaceState(null";
     expect(await build({ relayUrl: "wss://relay.test" })).toContain("AES-GCM");
     expect(await build({ relayUrl: "wss://relay.test", e2e: true })).toContain(creates);
+
+    expect(await build({ p2p: true })).toContain("'--p2p' needs '--relay <url>'");
+    expect(await build({ relayUrl: "wss://relay.test" })).not.toContain("createDataChannel");
+    const direct = await build({ relayUrl: "wss://relay.test", p2p: true, iceServers: ["stun:stun.test"] });
+    expect(direct).toContain("createDataChannel");
+    expect(direct).toContain("stun:stun.test");
 
     devServer = await startDevServer(resolve(process.cwd(), "examples/ideas.wv"), { port: 0, host: "127.0.0.1", e2e: true });
     expect(devServer.encryptedUrl).toMatch(/^http:\/\/localhost:\d+\/#key=[\w-]{43}$/);
