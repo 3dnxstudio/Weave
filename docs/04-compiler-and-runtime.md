@@ -6,18 +6,30 @@ Both `@weave/compiler` and `@weave/crdt` are written in **strict, zero-dependenc
 
 1. **Isomorphic execution:** the exact same compiler runs inside the Node.js CLI (`@weave/cli`) and directly in the browser Playground (`@weave/playground`) in < 2 ms per compile.
 2. **Inspectable ES module output:** codegen emits clean, readable JavaScript targeting `@weave/runtime` — inspectable live inside the Playground's *Generated code* tab.
-3. **Tiny footprint:** the entire Playground bundle (compiler + CRDT core + reactive DOM runtime + split-screen UI + 6 examples) builds to about **52 kB gzipped** with Vite.
+3. **Tiny footprint:** the entire Playground bundle (compiler + CRDT core + reactive DOM runtime + split-screen UI + 6 examples) builds to about **54 kB gzipped** with Vite.
 
 ## 2. Monorepo Package Graph
 
 ```text
-@weave/crdt        (pure ES2022 — zero dependencies)
-  ├── @weave/compiler   (pure ES2022 — depends on @weave/crdt types)
-  │     └── @weave/cli  (Node CLI — depends on @weave/compiler)
-  ├── @weave/runtime    (DOM + BroadcastChannel + Presence — depends on @weave/crdt)
-  ├── @weave/relay      (Node WS room relay — depends on @weave/crdt types)
-  └── @weave/playground (Browser app — depends on crdt, compiler, runtime)
+@weave/crdt            pure ES2022, no dependency
+  ├── @weave/compiler    pure ES2022        uses the types of crdt
+  ├── @weave/runtime     browser            uses crdt
+  ├── @weave/relay       Node               uses the types of crdt
+  ├── @weave/cli         Node               uses compiler and relay, and bundles runtime into the apps
+  └── @weave/playground  browser            uses crdt, compiler and runtime
 ```
+
+Inside `@weave/runtime`:
+
+| File | Role |
+|---|---|
+| `app.ts` | One running app: state, effects, batches, storage, network status |
+| `dom.ts`, `text.ts`, `dnd.ts`, `overlay.ts` | Components, collaborative text fields, drag and drop, modals and drawers |
+| `presence.ts` | Own presence and list of `peers` |
+| `storage.ts` | Offline copy of the room (IndexedDB) |
+| `transports.ts` | Tabs of the same browser (`BroadcastChannel`) and relay (WebSocket) |
+| `crypto-transport.ts` | Encryption, over any other transport |
+| `webrtc-transport.ts` | Direct connections, over the relay or the encrypted transport |
 
 ## 3. Compiler Pipeline (`packages/compiler/src/`)
 
@@ -143,6 +155,7 @@ export function mount(root, options = {}) {
 - **`dom.ts`**:
   - Zero Virtual DOM: `bindText`, `bindValue`, `bindCheckbox`, `bindProp`, `mountIf`, `mountCursor`, and `mountStatusBar` mutate only the target DOM node.
   - **Keyed Proxy list reconciliation (`mountList`)**: each item wrapper is keyed by its stable CRDT `$id` (or peer `id`) and receives a live `Proxy` pointing to a mutable `{ current }` box. When a remote vote or text edit arrives, `box.current` updates in place so child bindings refresh **without recreating DOM elements or losing input focus**.
+  - **Direct connections (`webrtc-transport.ts`)**: `WebRTCTransport` takes over from the transport below it once every peer is connected directly, and gives way when one is not.
   - **Encrypted rooms (`crypto-transport.ts`)**: `EncryptedTransport` wraps any other transport and keeps the messages in order, although encryption is asynchronous.
   - **Collaborative text (`text.ts`)**: turns each `input` event into the smallest edit, using the caret to locate repeated letters (`diffText`), and anchors the caret to the character before it when others write.
   - **Drag and drop (`dnd.ts`)**: pointer events, since the native HTML drag and drop does not work on touch screens. `dropIndex` converts the neighbors of the drop point into an index of the whole list.

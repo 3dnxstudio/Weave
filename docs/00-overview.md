@@ -15,8 +15,9 @@ In **Weave (`.wv`)**, every state declaration explicitly chooses one of three pl
 1. **`local`** — Private to the current tab (draft text, search filter, UI toggles). Never leaves the device.
 2. **`shared`** — **Replicated, conflict-free CRDT state** shared across every peer in the room, including across offline partitions. The compiler inspects every write site to infer the right CRDT automatically:
    - Direct assignment (`=`) → **LWW-Register** (Last-Write-Wins ordered by Hybrid Logical Clock).
+   - Text declared with `@text` → **RGA text** (several people write in it, merged letter by letter).
    - Additive increments (`+=`, `-=`) → **PN-Counter** (two offline `+1` votes merge to `+2`, never overwritten to `+1`).
-   - Lists (`push`, `insert`, `remove`) → **OR-List** (Remove-Wins tombstones + deterministic base-62 fractional order keys).
+   - Lists (`push`, `insert`, `move`, `remove`) → **OR-List** (Remove-Wins tombstones + deterministic base-62 fractional order keys).
    - Objects (`{ ... }`) → **CRDT-Map** (field-by-field merge, never clobbering sibling properties).
 3. **`presence`** — **Ephemeral per-peer state** (cursor coordinates, avatar, typing status). Broadcast throttled at ~30 Hz without history, automatically cleaned up on disconnect (`PRESENCE_BYE` / TTL), and exposed read-only for remote peers via `peers`.
 
@@ -25,7 +26,7 @@ In **Weave (`.wv`)**, every state declaration explicitly chooses one of three pl
 1. **~10× less code** for collaborative apps: live brainstorm boards with votes, private filters, offline convergence, and multiplayer cursors fit in ~35 lines.
 2. **Compile-time distributed safety**: mutating `peers` (`E001`), mixing `=` and `+=` on a shared counter without an explicit annotation (`E002`), mutating state inside `view` (`E003`), or mutating `shared` inside 60 Hz `on move` (`W002`) are caught before code ever runs.
 3. **Offline-first by default**: local mutations apply in 0 ms and converge automatically via 1-RTT bidirectional anti-entropy when connectivity returns.
-4. **Transport-agnostic**: the exact same `.wv` file runs over `VirtualNetwork` (simulator), `BroadcastChannel` (zero-server multi-tab), or a schema-blind WebSocket relay (M3).
+4. **Transport-agnostic**: the exact same `.wv` file runs over `VirtualNetwork` (simulator), `BroadcastChannel` (zero-server multi-tab), a WebSocket relay, encrypted or not, or directly between browsers.
 
 ## Current Implementation Status
 
@@ -35,3 +36,5 @@ In **Weave (`.wv`)**, every state declaration explicitly chooses one of three pl
 | **M1** | `@weave/compiler` (Lexer, Parser, Analyzer, CRDT inference, diagnostics `E000`–`W002`, JS codegen) + `@weave/runtime` (reactive DOM, `PresenceManager`, `BroadcastChannelTransport`) | **Done** |
 | **M2** | `@weave/playground` split-screen web app (live editor, 2–3 clients, per-client Airplane Mode, latency/reordering, delta/schema/JS inspector, standalone real-tab mode) | **Done** |
 | **M3** | IndexedDB offline persistence, `@weave/relay` WebSocket server + `WebSocketRelayTransport`, `@weave/cli` (`check`, `dev`, `build`), `slider`/`select`, scoped effect disposal, Playground `#code=` sharing | **Done (`v0.2.0`)** |
+| **Since then** | Movable lists and `batch` (`v0.3.0`), drag and drop, modals and drawers (`v0.4.0`) | **Done** |
+| **M4** | Collaborative `@text` (`v0.5.0`), encrypted rooms (`v0.6.0`), direct connections between browsers. Next: VS Code extension, undo/redo, live reload in `weave dev` | **In progress** |

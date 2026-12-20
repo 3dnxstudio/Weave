@@ -7,8 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Planned (M4 / V1+)
-- Pure P2P `WebRTCTransport` (WebSocket used for signaling only)
 - VS Code extension (TextMate grammar + LSP powered by `@weave/compiler`)
+
+## [0.7.0] - 2026-12-20
+
+### Added
+- Direct connections between browsers: with `weave build --relay <url> --p2p` or `weave dev --p2p`, edits and cursors no longer go through the relay, which puts the browsers in touch and remains the fallback. Peers already connected go on if the relay stops. `--ice` gives STUN servers to connect across networks.
 
 ## [0.6.0] - 2026-12-20
 
@@ -127,7 +131,8 @@ First public baseline completing milestones **M0 (CRDT Core)**, **M1 (Compiler &
 - **`@weave/playground` (M2):** Live split-screen browser Playground with sub-2 ms in-browser compilation, 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, 3-tab inspector (Deltas, Inferred CRDT Schema, Generated JS), standalone multi-tab mode (`BroadcastChannel`), and 4 interactive templates.
 - **Examples & Documentation:** Runnable reference apps (`examples/ideas.wv`, `examples/groceries.wv`, `examples/stickies.wv`), full English specification & architecture docs (`docs/00-overview.md`–`docs/06-roadmap-and-scope.md`), two-developer M3 execution plan (`docs/07-dev-plan-m3.md`), CI workflow, and automated GitHub Pages deployment.
 
-[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/3dnxstudio/Weave/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/3dnxstudio/Weave/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/3dnxstudio/Weave/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/3dnxstudio/Weave/compare/v0.4.1...v0.4.2

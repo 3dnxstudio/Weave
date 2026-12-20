@@ -101,14 +101,32 @@ The compiler inspects every write site for each `shared` variable (including lis
 ## Architecture
 
 ```mermaid
-flowchart LR
-    WV["Source .wv"] --> C["@weave/compiler\nLexer → Parser → Analyzer → Codegen"]
-    C --> JS["ES Module + CRDT Schema"]
-    JS --> RT["@weave/runtime\nFine-grained DOM + Presence + Transports"]
-    RT <--> CRDT["@weave/crdt\nHLC • LWW • PNCounter • Map • ORList"]
-    CRDT <--> T["SyncTransport\nVirtualNetwork • BroadcastChannel • WS Relay"]
-    T <--> RELAY["@weave/relay\nSchema-blind WebSocket relay"]
+flowchart TB
+    subgraph BUILD["Build: weave check, build, dev, or live in the Playground"]
+        direction LR
+        WV["app.wv"] --> COMPILER["@weave/compiler<br/>Lexer → Parser<br/>→ Analyzer → Codegen"]
+        COMPILER --> MODULE["ES module<br/>+ CRDT schema"]
+    end
+
+    subgraph BROWSER["Browser of each peer"]
+        direction LR
+        UI["@weave/runtime<br/>Reactive DOM, dialogs,<br/>drag and drop"]
+        UI <--> DOC["shared: WeaveDoc<br/>CRDTs of @weave/crdt"]
+        UI <--> PRESENCE["presence<br/>cursors, up to 30 Hz"]
+        DOC <--> STORAGE[("IndexedDB<br/>offline copy")]
+        DOC <--> P2P["WebRTCTransport<br/>with --p2p"]
+        PRESENCE <--> P2P
+        P2P <--> E2E["EncryptedTransport<br/>with #key=..."]
+        E2E <--> WS["WebSocketRelay-<br/>Transport"]
+    end
+
+    BUILD --> BROWSER
+    BROWSER <-->|"WebSocket: everything,<br/>or only what puts peers in touch"| RELAY["@weave/relay<br/>forwards by room"]
+    BROWSER <-.->|"WebRTC: edits and<br/>presence, directly"| OTHERS["Other peers"]
+    RELAY <--> OTHERS
 ```
+
+Every layer between `WeaveDoc` and the network implements the same `SyncTransport` interface, so each one can be added, removed or replaced: the Playground uses a simulated network instead, and separate tabs a `BroadcastChannel`. Details are in [docs/03](docs/03-crdt-and-sync-model.md#5-pluggable-transport-layer).
 
 ### Monorepo Layout
 
@@ -116,10 +134,11 @@ flowchart LR
 Weave/
 ├── docs/                   # Consolidated specification, architecture, and roadmap
 ├── examples/               # Reference .wv apps (ideas, kanban, groceries, doc, stickies)
+├── e2e/                    # Tests playing the Playground and weave dev in a real browser
 └── packages/
-    ├── crdt/               # @weave/crdt — Pure ES2022 HLC, CRDT primitives, WeaveDoc, VirtualNetwork
+    ├── crdt/               # @weave/crdt — Pure ES2022 HLC, CRDT primitives, collaborative text, WeaveDoc
     ├── compiler/           # @weave/compiler — Pure ES2022 Lexer, Parser, Analyzer, Diagnostics, JS Codegen
-    ├── runtime/            # @weave/runtime — Reactive DOM (keyed Proxy lists), Presence, BroadcastChannel
+    ├── runtime/            # @weave/runtime — Reactive DOM, presence, storage, transports (relay, encrypted, direct)
     ├── playground/         # @weave/playground — Split-screen live Playground + network chaos simulator
     ├── cli/                # @weave/cli — weave check / dev / build commands
     └── relay/              # @weave/relay — Schema-blind WebSocket room relay
@@ -155,6 +174,7 @@ npm run weave -- check examples/ideas.wv
 npm run weave -- build examples/ideas.wv --out dist/ideas.html
 npm run weave -- dev examples/ideas.wv --port 3000   # LAN-ready PC ↔ phone live sync!
 npm run weave -- build examples/ideas.wv --relay wss://relay.example.com --e2e   # The relay cannot read anything
+npm run weave -- dev examples/ideas.wv --p2p         # Browsers talk directly, the relay puts them in touch
 ```
 
 ---
@@ -163,13 +183,14 @@ npm run weave -- build examples/ideas.wv --relay wss://relay.example.com --e2e  
 
 - [x] **M0 — CRDT Core & Convergence Proof**: HLC, `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList` (base-62 order keys), `WeaveDoc` (1-RTT bidirectional anti-entropy), `VirtualNetwork`, and 1,000-scenario chaotic fuzzing (100% convergence)
 - [x] **M1 — Compiler & Runtime v0**: Lexer (with `"${...}"` interpolation), Parser, CRDT inference through `computed` provenance, diagnostics `E001`–`E005` / `W001`–`W002`, ES module codegen, fine-grained DOM runtime with keyed `$id` Proxy reconciliation, `PresenceManager`, `BroadcastChannelTransport`, and `weave check`
-- [x] **M2 — Interactive Split-Screen Playground**: Live `.wv` editor (< 2 ms compile), 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, live delta/schema/JS inspector, live state preservation across edits, `#code=` shareable URLs, and standalone real-tab mode (`BroadcastChannel`) — static bundle of about **52 kB gzipped**
+- [x] **M2 — Interactive Split-Screen Playground**: Live `.wv` editor (< 2 ms compile), 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, live delta/schema/JS inspector, live state preservation across edits, `#code=` shareable URLs, and standalone real-tab mode (`BroadcastChannel`) — static bundle of about **54 kB gzipped**
 - [x] **M3 — Full CLI, Offline Persistence & Cross-Device Relay**: Schema-blind `@weave/relay` WebSocket server, `WebSocketRelayTransport` with exponential reconnect, `IndexedDBStorage` offline persistence, `slider`/`select` components, scoped effect disposal, and `weave check` / `weave build` (single-file HTML) / `weave dev` (LAN-ready PC ↔ phone sync)
 - [x] **v0.3.0 — Movable lists**: `move` and `batch` keep concurrent edits when items are reordered, *Team Board* Kanban example, Playground with scope colors, live packets and a guided offline scenario
 - [x] **v0.4.0 — Drag and drop**: `draggable` and `on drop` with the mouse or a finger, `modal`, `drawer`, `tag` and `avatar`
 - [x] **M4 — Collaborative text**: `@text` merges what several people write letter by letter, with carets that stay in place
 - [x] **M4 — Encrypted rooms**: with `#key=...` in the link, the relay forwards messages it cannot read
-- [ ] **M4 — Next (V1+):** pure P2P `WebRTCTransport` and VS Code LSP extension
+- [x] **M4 — Direct connections**: with `--p2p`, browsers talk to each other without the relay, which remains the fallback
+- [ ] **M4 — Next (V1+):** VS Code LSP extension, undo/redo, and live reload in `weave dev`
 
 ---
 

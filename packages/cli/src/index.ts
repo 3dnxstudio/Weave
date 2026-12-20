@@ -19,11 +19,22 @@ const USAGE = `Usage: weave <command> <file.wv> [options]
 
 Commands:
   check <file.wv>                      Type-check & infer CRDT schema
-  build <file.wv> [--out dist/app.html] [--relay wss://...] [--e2e]
+  build <file.wv> [--out dist/app.html] [--relay wss://...] [--e2e] [--p2p]
                                        Build a standalone single-file HTML app
-  dev <file.wv> [--port 3000] [--e2e]  Start local dev server + WebSocket relay (LAN-ready)
+  dev <file.wv> [--port 3000] [--e2e] [--p2p]
+                                       Start local dev server + WebSocket relay (LAN-ready)
 
-  --e2e   Always encrypt the rooms, with a key in their link that the relay never sees`;
+  --e2e          Always encrypt the rooms, with a key in their link that the relay never sees
+  --p2p          Connect the browsers directly, which shows their IP address to the others in the room.
+                 The relay puts them in touch, and remains the fallback
+  --ice <urls>   STUN servers for --p2p across networks, separated by commas (none by default)`;
+
+/** Options shared by `build` and `dev`. */
+const networkOptions = (argv: string[]) => ({
+  e2e: argv.includes("--e2e"),
+  p2p: argv.includes("--p2p"),
+  iceServers: parseFlag(argv, "--ice")?.split(",")
+});
 
 /** Runs the Weave CLI command and returns a process exit code. */
 export async function runCli(argv: string[]): Promise<number> {
@@ -54,7 +65,7 @@ export async function runCli(argv: string[]): Promise<number> {
     const outFile = parseFlag(rest, "--out") ?? parseFlag(rest, "-o");
     const relayUrl = parseFlag(rest, "--relay");
     try {
-      const res = await buildFile(target, { outFile, relayUrl, e2e: rest.includes("--e2e") });
+      const res = await buildFile(target, { outFile, relayUrl, ...networkOptions(rest) });
       console.log(res.output);
       return res.ok ? 0 : 1;
     } catch (err) {
@@ -67,7 +78,7 @@ export async function runCli(argv: string[]): Promise<number> {
     const portArg = parseFlag(rest, "--port") ?? parseFlag(rest, "-p");
     const port = portArg ? Number(portArg) : 3000;
     try {
-      const srv = await startDevServer(target, { port, e2e: rest.includes("--e2e") });
+      const srv = await startDevServer(target, { port, ...networkOptions(rest) });
       console.log(`\nWeave dev server running for ${target}`);
       console.log(`  Local:   ${srv.encryptedUrl ?? srv.localUrl}`);
       if (srv.encryptedUrl) {
