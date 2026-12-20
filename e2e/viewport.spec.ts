@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { client, drag, expect, openExample, openProgram, pointIn, test, type Point } from "./helpers.js";
+import { client, drag, expect, openExample, openProgram, pointIn, scrollToClients, test, type Point } from "./helpers.js";
 
 type App = ReturnType<typeof client>["app"];
 const viewport = (app: App): Locator => app.locator(".wv-viewport");
@@ -190,7 +190,7 @@ test.describe("with a finger", () => {
 
   test("two fingers zoom and move the board, one moves it or a shape", async ({ page }) => {
     const { alice } = await openBoard(page);
-    await viewport(alice).scrollIntoViewIfNeeded();
+    await scrollToClients(page);
     const cdp = await page.context().newCDPSession(page);
     const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...points: Point[]) =>
       cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map((point, id) => ({ ...point, id })) });

@@ -1,5 +1,5 @@
 import type { CDPSession, Locator, Page } from "@playwright/test";
-import { client, drag, expect, openExample, pointIn, test, type Client, type Point } from "./helpers.js";
+import { client, drag, expect, openExample, pointIn, scrollToClients, test, type Client, type Point } from "./helpers.js";
 
 const POSTER = "Draw the poster";
 const ROOM = "Book the room";
@@ -176,7 +176,7 @@ test.describe("with a finger", () => {
   test("a long press drags a card, a quick swipe scrolls", async ({ page }) => {
     const { alice } = await openBoard(page);
     const session = await page.context().newCDPSession(page);
-    await page.locator(".pg-sandbox").first().evaluate((frame) => frame.scrollIntoView({ block: "start" }));
+    await scrollToClients(page);
 
     // Brings the card to the middle of the app, whatever there is above it
     await card(alice, ROOM).evaluate((el) =>
@@ -207,7 +207,7 @@ test.describe("with a finger", () => {
   test("a card held near the edge stays under the finger until it moves", async ({ page }) => {
     const { alice } = await openBoard(page);
     const session = await page.context().newCDPSession(page);
-    await page.locator(".pg-sandbox").first().evaluate((frame) => frame.scrollIntoView({ block: "start" }));
+    await scrollToClients(page);
     // Brings the top of the card 30 px above the bottom of the app
     await card(alice, TRAILER).evaluate((el) =>
       window.scrollBy(0, el.getBoundingClientRect().top - (window.innerHeight - 30))
@@ -232,7 +232,7 @@ test.describe("with a finger", () => {
     const { alice } = await openBoard(page);
     const session = await page.context().newCDPSession(page);
     const frame = page.locator(".pg-sandbox").first();
-    await frame.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await scrollToClients(page);
 
     const held = await pointIn(card(alice, POSTER), 0.5, 0.15);
     await touch(session, "touchStart", held);

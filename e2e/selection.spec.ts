@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { client, drag, expect, openExample, pointIn, test, type Point } from "./helpers.js";
+import { client, drag, expect, openExample, pointIn, scrollToClients, test, type Point } from "./helpers.js";
 
 type App = ReturnType<typeof client>["app"];
 const IDEA = "Someone has an idea";
@@ -136,6 +136,7 @@ test.describe("with the mouse", () => {
     const frame = alice.locator(".wv-frame:has(.wv-handle)");
     const before = await place(frame);
     const boxes = (app: App) => app.locator(".wv-rect, .wv-ellipse").evaluateAll((all) => all.map((el) => `${el.style.translate} ${el.style.width} ${el.style.height}`));
+    await expect(lassoOf(bob)).toHaveCount(0); // It is a shape too, and goes away a little later for him
     const start = await boxes(bob);
 
     const sent = page.locator("#pkt-count");
@@ -185,7 +186,7 @@ test.describe("with a finger", () => {
 
   test("a long press draws a lasso, and a corner can be held", async ({ page }) => {
     const { alice, bob } = await openBoard(page);
-    await viewport(alice).scrollIntoViewIfNeeded();
+    await scrollToClients(page);
     const cdp = await page.context().newCDPSession(page);
     const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...points: Point[]) =>
       cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map((point, id) => ({ ...point, id })) });
