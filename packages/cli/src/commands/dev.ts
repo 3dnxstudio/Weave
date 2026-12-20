@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -9,6 +10,8 @@ import { bundleWeaveToHtml } from "../bundler.js";
 export interface DevServerOptions {
   port?: number;
   host?: string;
+  /** Always encrypt the rooms, with a key in their link. */
+  e2e?: boolean;
 }
 
 export interface RunningDevServer {
@@ -16,6 +19,8 @@ export interface RunningDevServer {
   readonly localUrl: string;
   readonly lanUrls: string[];
   readonly relayUrl: string;
+  /** Link of an encrypted room, with a new key, when `e2e` is on. Only works on this machine. */
+  readonly encryptedUrl?: string;
   close(): Promise<void>;
 }
 
@@ -61,6 +66,7 @@ export async function startDevServer(
       void bundleWeaveToHtml(source, {
         fileName,
         relayUrl: "auto",
+        e2e: options.e2e,
         persist: true,
         minify: false
       }).then((result) => {
@@ -103,6 +109,7 @@ export async function startDevServer(
     localUrl,
     lanUrls,
     relayUrl,
+    encryptedUrl: options.e2e ? `${localUrl}/#key=${randomBytes(32).toString("base64url")}` : undefined,
     async close(): Promise<void> {
       await relay.close();
       await new Promise<void>((resolveClose, reject) => {

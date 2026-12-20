@@ -81,7 +81,8 @@ export type WireMessage =
   | { type: "SYNC_REQ"; room: string; from: NodeId; hlc: HLC; state: CRDTMapState }
   | { type: "SYNC_RES"; room: string; from: NodeId; to: NodeId; hlc: HLC; state: CRDTMapState }
   | { type: "PRESENCE"; room: string; from: NodeId; data: Record<string, unknown>; ttlMs: number }
-  | { type: "PRESENCE_BYE"; room: string; from: NodeId };
+  | { type: "PRESENCE_BYE"; room: string; from: NodeId }
+  | { type: "ENCRYPTED"; room: string; from: NodeId; to?: NodeId; iv: string; data: string };
 ```
 
 - **Normal online operation:** every local mutation emits a minimal `DELTA` patch containing only the modified path.
@@ -92,6 +93,16 @@ export type WireMessage =
 - **Throttled broadcast:** max ~30 Hz (`33 ms` default) to prevent flooding on mouse moves. The last update of a burst is always sent when the window ends.
 - **Heartbeat & TTL:** periodic heartbeat every `2 s`; peers silent for `6 s` are automatically pruned.
 - **Clean disconnect:** `destroy()` emits `PRESENCE_BYE` so remote cursors disappear immediately.
+
+### Encrypted Rooms (`EncryptedTransport`)
+A room whose link ends with `#key=...` is encrypted end to end. Browsers never send this part of an address to a server, so the relay forwards messages it cannot read.
+
+- **Messages:** each one is encrypted with AES-GCM (256 bits) and a new random IV, then sent as `ENCRYPTED`. `from` and `to` stay readable, as the relay needs them, but are authenticated: changing them makes the message unreadable.
+- **Name of the room:** the relay gets a name derived from the key. Two keys therefore make two rooms, even under the same name.
+- **Saved data:** what a browser saves is kept apart for each key. It is not encrypted there.
+- **Never in clear by accident:** altered messages, other keys and messages in clear are ignored. With a damaged key, or on a page without HTTPS, where browsers have no encryption, the app shows an error and does not connect.
+
+What the relay still sees: random peer identifiers, when they are connected, and the number, size and time of the messages. What encryption does not do: anyone with the link can read and write, and a key cannot be withdrawn. To exclude someone, open a room with a new link.
 
 ## 5. Pluggable Transport Layer
 
@@ -118,5 +129,5 @@ export interface SyncTransport {
 
 Weave is explicit about where CRDTs are **not** the right tool:
 - **Strict global invariants** (bank balances, single-seat ticketing, globally unique usernames): CRDTs provide eventual consistency, not linearizable transactions. Those domains require an authoritative backend.
-- **Untrusted write authorization:** in a pure client-to-client room, a malicious client could craft arbitrary deltas. Production deployments should use signed room tokens and optional E2E encryption keys carried in the URL fragment (`#key=...`).
+- **Untrusted write authorization:** in a pure client-to-client room, a malicious client could craft arbitrary deltas. An encrypted room (`#key=...`) limits this to the people who have its link. Finer rights, such as read-only access, need an authoritative backend.
 - **Rich text and very long documents:** `@text` merges plain text, without bold or links, and its whole state travels when a peer joins. Other texts bound to `input`/`textarea` keep the last write as a whole (`LWWRegister`), which suits titles and short notes.

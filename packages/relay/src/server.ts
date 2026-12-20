@@ -34,7 +34,7 @@ interface ClientMeta {
 
 /**
  * Attaches a schema-blind Weave room relay to an existing Node HTTP server.
- * Routes WireMessage JSON frames strictly by `room` (and `to` for SYNC_RES)
+ * Routes WireMessage JSON frames strictly by `room` (and by `to` when they have one)
  * and synthesizes PRESENCE_BYE automatically on socket disconnect.
  */
 export function attachRelayToHttpServer(
@@ -68,11 +68,12 @@ export function attachRelayToHttpServer(
     const bucket = rooms.get(room);
     if (!bucket) return;
     const payload = JSON.stringify(message);
+    const to = "to" in message ? message.to : undefined;
 
     for (const peer of bucket) {
       if (peer.ws.readyState !== WebSocket.OPEN) continue;
       if (excludeNodeId && peer.nodeId === excludeNodeId) continue;
-      if (message.type === "SYNC_RES" && peer.nodeId && peer.nodeId !== message.to) continue;
+      if (to && peer.nodeId && peer.nodeId !== to) continue;
       peer.ws.send(payload);
     }
   };

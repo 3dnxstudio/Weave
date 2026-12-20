@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { client, drag, expect, openPlayground, openProgram, pointIn, test } from "./helpers.js";
+import { client, drag, expect, openPlayground, openProgram, pointIn, savedRooms, test } from "./helpers.js";
 import { DEV_URL } from "./playwright.config.js";
 
 const LIST = `app "List" room "list"
@@ -106,24 +106,6 @@ test("two real tabs: a field keeps its focus when someone else moves its item", 
   await bob.page.keyboard.type("ITEM");
   for (const { app } of [alice, bob]) await expect(app.locator(".wv-card .wv-input").first()).toHaveValue("ITEM 1");
 });
-
-/** Runs in the page: everything `IndexedDBStorage` has saved, as text. */
-async function savedRooms(): Promise<string> {
-  const done = <T>(request: IDBRequest<T>) =>
-    new Promise<T>((resolve, reject) => {
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-  const texts: string[] = [];
-  for (const { name } of await indexedDB.databases()) {
-    const db = await done(indexedDB.open(name!));
-    for (const store of db.objectStoreNames) {
-      texts.push(JSON.stringify(await done(db.transaction(store).objectStore(store).getAll())));
-    }
-    db.close();
-  }
-  return texts.join();
-}
 
 test("weave dev syncs two browsers through its relay, and keeps the data after a reload", async ({ browser }) => {
   const room = randomUUID();

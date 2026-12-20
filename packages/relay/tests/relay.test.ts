@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WireMessage } from "@weave/crdt";
 import { createRelayServer, type RelayServer } from "../src/index.js";
 
@@ -68,6 +68,20 @@ describe("@weave/relay — Schema-blind WebSocket room relay", () => {
     bob.send(JSON.stringify(syncRes));
     expect(await aliceSyncPromise).toEqual(syncRes);
 
+    // The relay cannot read an encrypted message, but follows its address in the same way
+    const carol = await openWs(`${server.url}?room=alpha&nodeId=carol`);
+    const carolReceived: unknown[] = [];
+    carol.onmessage = (ev) => carolReceived.push(JSON.parse(String(ev.data)));
+    const forAlice: WireMessage = { type: "ENCRYPTED", room: "alpha", from: "bob", to: "alice", iv: "i", data: "d" };
+    const forAll: WireMessage = { type: "ENCRYPTED", room: "alpha", from: "alice", iv: "i", data: "d" };
+    const aliceEncryptedPromise = nextMessage(alice);
+    bob.send(JSON.stringify(forAlice));
+    expect(await aliceEncryptedPromise).toEqual(forAlice);
+    const bobEncryptedPromise = nextMessage(bob);
+    alice.send(JSON.stringify(forAll));
+    expect(await bobEncryptedPromise).toEqual(forAll);
+    await vi.waitFor(() => expect(carolReceived).toEqual([forAll]));
+
     // 3. Disconnecting Bob synthesizes PRESENCE_BYE for Alice
     const byePromise = nextMessage(alice);
     bob.close();
@@ -75,6 +89,7 @@ describe("@weave/relay — Schema-blind WebSocket room relay", () => {
     expect(byeMsg).toEqual({ type: "PRESENCE_BYE", room: "alpha", from: "bob" });
 
     alice.close();
+    carol.close();
     eve.close();
   });
 });

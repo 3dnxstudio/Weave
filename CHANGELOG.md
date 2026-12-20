@@ -8,8 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Planned (M4 / V1+)
 - Pure P2P `WebRTCTransport` (WebSocket used for signaling only)
-- End-to-end room encryption via URL fragment key (`#key=...`)
 - VS Code extension (TextMate grammar + LSP powered by `@weave/compiler`)
+
+## [0.6.0] - 2026-12-20
+
+### Added
+- Encrypted rooms: with a key in the link (`#key=...`), the relay forwards messages it cannot read, and does not even get the name of the room. `weave build --relay <url> --e2e` and `weave dev --e2e` give a key to every room opened without one.
+
+### Changed
+- An app built by `weave build` or `weave dev` shows an error in the page when it cannot start.
+
+### Fixed
+- Apps no longer make the browser ask for a missing `favicon.ico`.
 
 ## [0.5.0] - 2026-12-20
 
@@ -117,7 +127,8 @@ First public baseline completing milestones **M0 (CRDT Core)**, **M1 (Compiler &
 - **`@weave/playground` (M2):** Live split-screen browser Playground with sub-2 ms in-browser compilation, 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, 3-tab inspector (Deltas, Inferred CRDT Schema, Generated JS), standalone multi-tab mode (`BroadcastChannel`), and 4 interactive templates.
 - **Examples & Documentation:** Runnable reference apps (`examples/ideas.wv`, `examples/groceries.wv`, `examples/stickies.wv`), full English specification & architecture docs (`docs/00-overview.md`–`docs/06-roadmap-and-scope.md`), two-developer M3 execution plan (`docs/07-dev-plan-m3.md`), CI workflow, and automated GitHub Pages deployment.
 
-[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/3dnxstudio/Weave/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/3dnxstudio/Weave/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/3dnxstudio/Weave/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/3dnxstudio/Weave/compare/v0.4.0...v0.4.1

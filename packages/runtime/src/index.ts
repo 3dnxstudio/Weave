@@ -4,6 +4,7 @@ export * from "./storage.js";
 export * from "./transports.js";
 export * from "./presence.js";
 export * from "./app.js";
+export { EncryptedTransport, generateRoomKey, roomKeyFromHash } from "./crypto-transport.js";
 export * from "./dom.js";
 export { bindSharedText, moveCaret } from "./text.js";
 export { bindDraggable, dropIndex, onDrop } from "./dnd.js";
