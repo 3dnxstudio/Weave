@@ -17,7 +17,7 @@ const DEFAULT_CSS = `
 }
 /* Fields fill the width of a row but keep their natural height in a column. An inherited variable follows
    the nearest container even through the wrappers of for and if blocks, which a ">" selector would miss. */
-.wv-app, .wv-col, .wv-card { --wv-field-flex: 0 1 auto; --wv-badge-self: flex-start; }
+.wv-app, .wv-col, .wv-card, .wv-overlay-body { --wv-field-flex: 0 1 auto; --wv-badge-self: flex-start; }
 .wv-header, .wv-row { --wv-field-flex: 1; --wv-badge-self: auto; }
 .wv-app [hidden] { display: none; }
 .wv-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid #e6e3ed; }
@@ -35,7 +35,7 @@ const DEFAULT_CSS = `
 .wv-button:disabled { opacity: 0.45; cursor: not-allowed; }
 .wv-input, .wv-textarea, .wv-select { padding: 7px 10px; border: 1px solid #d5d0e0; border-radius: 8px; font: inherit; font-size: 0.95rem; background: #ffffff; color: inherit; flex: var(--wv-field-flex); min-width: 120px; }
 .wv-input::placeholder, .wv-textarea::placeholder { color: #756e87; }
-.wv-app :is(.wv-button, .wv-input, .wv-textarea, .wv-select, .wv-checkbox, .wv-slider):focus-visible { outline: 2px solid #6a70f5; outline-offset: 1px; }
+.wv-app :is(.wv-button, .wv-input, .wv-textarea, .wv-select, .wv-checkbox, .wv-slider, .wv-overlay-close):focus-visible { outline: 2px solid #6a70f5; outline-offset: 1px; }
 .wv-checkbox { width: 18px; height: 18px; margin: 0; accent-color: #6a70f5; cursor: pointer; }
 .wv-slider { accent-color: #6a70f5; cursor: pointer; min-width: 120px; }
 .wv-canvas { position: relative; min-height: 360px; flex: 1; border: 1px solid #e6e3ed; border-radius: 12px; background: radial-gradient(#d5d0e0 1px, transparent 1px) 0 0 / 18px 18px #ffffff; overflow: hidden; }
@@ -46,6 +46,26 @@ const DEFAULT_CSS = `
 .wv-cursor-label { position: absolute; top: 15px; left: 11px; padding: 2px 7px; border-radius: 3px 8px 8px 8px; color: #ffffff; font-size: 0.72rem; font-weight: 600; white-space: nowrap; }
 .wv-status-bar { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: #e5f5ee; color: #14694d; }
 .wv-status-bar.is-offline { background: #fdeceb; color: #a3302a; }
+.wv-tag { --wv-tint: var(--wv-color, #57516a); display: inline-flex; align-items: center; align-self: var(--wv-badge-self); padding: 2px 9px; border-radius: 6px; font-size: 0.78rem; font-weight: 600; background: color-mix(in srgb, var(--wv-tint) 14%, white); color: color-mix(in srgb, var(--wv-tint) 72%, black); }
+.wv-avatar { display: inline-flex; align-items: center; justify-content: center; align-self: var(--wv-badge-self); flex: none; width: 26px; height: 26px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; background-color: var(--wv-color, #57516a); color: #ffffff; cursor: default; }
+.wv-draggable { cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.wv-draggable :is(input, textarea) { user-select: text; -webkit-user-select: text; }
+.wv-draggable.is-lifted { opacity: 0.35; cursor: grabbing; }
+.wv-app .wv-drag-ghost { position: fixed; top: 0; left: 0; z-index: 1000; margin: 0; pointer-events: none; box-shadow: 0 14px 30px rgba(34, 32, 43, 0.24); }
+.wv-drop-line { position: fixed; z-index: 1001; border-radius: 2px; background: #6a70f5; pointer-events: none; }
+.wv-dropzone { align-self: stretch; min-height: 84px; border-radius: 10px; }
+.wv-dropzone.is-drop-target { background: rgba(106, 112, 245, 0.07); box-shadow: 0 0 0 5px rgba(106, 112, 245, 0.07); }
+.wv-modal, .wv-drawer { padding: 0; border: 0; overflow: auto; background: #ffffff; color: inherit; outline: none; box-shadow: 0 20px 60px rgba(34, 32, 43, 0.3); }
+.wv-modal { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border-radius: 14px; animation: wv-modal-in 140ms ease-out; }
+.wv-drawer { width: min(360px, calc(100vw - 44px)); max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 auto; border-radius: 14px 0 0 14px; animation: wv-drawer-in 160ms ease-out; }
+.wv-modal::backdrop, .wv-drawer::backdrop { background: rgba(34, 32, 43, 0.4); }
+.wv-overlay-body { display: flex; flex-direction: column; gap: 14px; min-height: 100%; box-sizing: border-box; padding: 16px 20px 22px; }
+.wv-overlay-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wv-overlay-close { width: 34px; height: 34px; margin-right: -8px; border: 0; border-radius: 8px; background: transparent; color: #57516a; font: inherit; cursor: pointer; }
+.wv-overlay-close:hover { background: #f3f1f8; }
+@keyframes wv-modal-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes wv-drawer-in { from { opacity: 0; transform: translateX(32px); } }
+@media (prefers-reduced-motion: reduce) { .wv-modal, .wv-drawer { animation: none; } }
 `;
 
 export function injectDefaultStyles(): void {
@@ -70,6 +90,8 @@ const TAG_MAP: Record<string, string> = {
   title: "h2",
   text: "p",
   badge: "span",
+  tag: "span",
+  avatar: "span",
   button: "button",
   input: "input",
   textarea: "textarea",
@@ -232,11 +254,26 @@ export function bindProp(
     } else if (prop === "y" && typeof val === "number") {
       el.style.top = `${Math.round(val)}px`;
     } else if (prop === "color" && typeof val === "string") {
-      el.style.borderTop = `4px solid ${val}`;
+      if (/\bwv-(tag|avatar)\b/.test(el.className)) el.style.setProperty("--wv-color", val);
+      else el.style.borderTop = `4px solid ${val}`;
     } else if (val !== undefined && val !== null) {
       el.setAttribute(prop, String(val));
     }
   });
+}
+
+/** Clicks already handled by a component. */
+const handledClicks = new WeakSet<object>();
+
+/**
+ * A click on a button, or in a field, of a card must not count as a click on the card itself.
+ * Returns false when the event belongs to a component inside `el`.
+ */
+function claimsClick(el: HTMLElement, raw: Event): boolean {
+  const field = (raw.target as Element | null)?.closest?.("input, textarea, select");
+  if (handledClicks.has(raw) || (field && field !== el)) return false;
+  handledClicks.add(raw);
+  return true;
 }
 
 /**
@@ -313,6 +350,7 @@ export function onEvent(
   }
 
   el.addEventListener(event, (raw) => {
+    if (!claimsClick(el, raw)) return;
     const me = raw as MouseEvent;
     const rect = el.getBoundingClientRect();
     handler({

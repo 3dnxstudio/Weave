@@ -55,6 +55,8 @@ When the compiler's automatic inference needs an explicit override, annotate a `
 
 Call them on the list itself: on a filtered or computed copy, the write would be lost (`E006`). `index` is a position in the whole list, not in a filtered view of it.
 
+Each item has an identity, `item.$id`, which never changes and can only be read. Use it to remember an item, for example the one being edited: `openId = task.$id`, then `for task in tasks.filter(t -> t.$id == openId) { ... }`.
+
 ### Grouping Writes with `batch`
 The writes of a `batch` block reach the other peers as a single update, so nobody sees an intermediate state:
 
@@ -71,7 +73,7 @@ It is not a transaction: concurrent writes by other peers still merge field by f
 
 Actions can mutate the fields of a parameter when every call passes an item of the same shared list: `action upvote(note) { note.votes += 1 }`. Until the view uses the action, its list is unknown: the program still compiles, with a `W003` warning.
 
-## 3. Compile-Time Diagnostics (`E000`–`E008`, `W001`–`W003`)
+## 3. Compile-Time Diagnostics (`E000`–`E008`, `W001`–`W004`)
 
 All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `parser.ts` and `security.ts`, formatted with source excerpts and hints by `packages/compiler/src/diagnostics.ts`:
 
@@ -85,10 +87,11 @@ All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `p
 | `E005` | Error | Non-deterministic call in `computed` | `computed r = random()` | `computed` expressions must be pure (`random`, `now`, `uid` forbidden) |
 | `E006` | Error | Assignment that cannot be synced | `settings.pos.x = 1`, `notes = notes.sort()` | Nested fields, sorted lists, list writes on a filtered copy, or a parameter that is not always an item of one shared list |
 | `E007` | Error | Name giving access to JavaScript internals | `"".constructor`, `{ __proto__: x }` | `constructor`, `prototype` and names starting with `__` are reserved |
-| `E008` | Error | Argument a component does not support | `text("x", onclick: "...")` | Only the arguments listed in section 5 are accepted |
+| `E008` | Error | Argument or event a component does not support | `text("x", onclick: "...")`, `modal` without `on close:` | Only the arguments and events listed in section 5 are accepted |
 | `W001` | Warning | Unused `shared` variable | `shared ghost = 0` never read | Variable is synced over the network but never read |
 | `W002` | Warning | High-frequency `shared` mutation in `on move` | `view on move(e) -> sharedPos = ...` | `on move` fires at 60 Hz; use `presence` instead of `shared` |
 | `W003` | Warning | Action that mutates a parameter but is not used in the view | `action up(note) { note.votes += 1 }` without `up(note)` in the view | The shared list behind the parameter is unknown until the action is called |
+| `W004` | Warning | `draggable:` without any `on drop`, or the opposite | `card(draggable: task)` alone | Items could be dragged but not dropped, or nothing could be dropped |
 
 ## 4. Grammar (EBNF — Implemented V0)
 
@@ -120,14 +123,14 @@ IfNode        = "if" Expr ViewBlock ("else" (IfNode | ViewBlock))? ;
 ElementNode   = IDENT ("(" ArgList? ")")? ViewBlock? ;
 
 ArgList       = ElementArg ("," ElementArg)* ;
-ElementArg    = "on" IDENT ("(" IDENT ")")? ":" (StmtBlock | Stmt)
+ElementArg    = "on" IDENT ("(" IDENT ("," IDENT)* ")")? ":" (StmtBlock | Stmt)
               | IDENT ":" Expr
               | Expr ;
 
 Expr          = Lambda | OrExpr ;
 Lambda        = IDENT "->" Expr ;
 (* Precedence: ||, &&, == !=, < <= > >=, + -, * /, unary ! -,
-   postfix .prop / [idx] / (args), literals, [...], { k: v },
+   postfix .prop / .$id / [idx] / (args), literals, [...], { k: v },
    and interpolated strings "Hello ${me.name}" *)
 ```
 
@@ -136,19 +139,46 @@ Lambda        = IDENT "->" Expr ;
 Every compiled app ships with a clean default stylesheet (`injectDefaultStyles()`):
 
 - **Layout:** `header`, `main`, `section`, `row`, `col`, `grid`, `card`, `canvas`, `divider`, `spacer`, `empty`
-- **Display:** `title`, `text`, `badge`
+- **Display:** `title`, `text`, `badge`, `tag("High", color: "#e5484d")` (tinted label), `avatar(p.name, color: p.color)` (initials, with the full name as a tooltip)
+- **Overlays:** `modal` and `drawer` (slides in from the right)
 - **Inputs & Interactions:** `button`, `input` (supports `bind:`, `placeholder:`, `on enter:`), `textarea` (`bind:`), `checkbox` (`bind:`)
-- **Events:** `on click`, `on dblclick(e)`, `on enter`, `on move(e)`, `on drag(e)` (with element-relative `e.x`, `e.y`; the DOM event itself is not exposed)
-- **Arguments:** `bind`, `placeholder`, `options`, `min`, `max`, `step`, `x`, `y`, `color`, `label`, `title`, `disabled`, `readonly`, `hidden`, `maxlength`, `rows`, `cols`, `role`. Any other name is an `E008` error. `disabled`, `readonly` and `hidden` apply while their value is truthy.
+- **Events:** `on click`, `on dblclick(e)`, `on enter`, `on move(e)`, `on drag(e)` (with element-relative `e.x`, `e.y`; the DOM event itself is not exposed), `on drop(item, index)`, `on close` (overlays). A click on a button or in a field of a card does not count as a click on the card
+- **Arguments:** `bind`, `draggable`, `open` (overlays), `placeholder`, `options`, `min`, `max`, `step`, `x`, `y`, `color`, `label`, `title`, `disabled`, `readonly`, `hidden`, `maxlength`, `rows`, `cols`, `role`. Any other name is an `E008` error. `disabled`, `readonly` and `hidden` apply while their value is truthy.
 - **Collaborative Primitives:**
   - `cursor(x:, y:, color:, label:)` — smoothly transformed remote cursor with colored name pill.
   - `status_bar()` — live Online/Offline indicator with peer count and pending offline operation counter.
+
+### Drag and Drop
+`draggable: item` lets the user drag a component showing an item of a shared list, and `on drop(item, index)` makes another one accept it:
+
+```weave
+col(on drop(task, index): send(task, "done", index)) {
+  for task in tasks.filter(t -> t.status == "done") {
+    card(draggable: task) { text(task.name) }
+  }
+}
+```
+
+- `index` is the one to give to `move`. It is a position in the whole list, computed from the neighbors of the drop point, so it is also right when the component only shows a part of the list.
+- A line shows where the item will land. Dropping it where it was does nothing, and Escape cancels.
+- With the mouse, the drag starts when the pointer moves. With a finger, it starts after a short press, so that a quick move still scrolls the page. The page scrolls by itself near its edges.
+- A drag does not start from a button or a field.
+- It is not available from the keyboard: offer another way to move items, such as the column selector in the drawer of `examples/kanban.wv`.
+
+### Modals and Drawers
+```weave
+modal(open: editing, title: "Rename", on close: editing = false) {
+  input(bind: title)
+}
+```
+
+`open:` and `on close:` are both required. `on close` runs on Escape, on a click outside, or with the close button, and the overlay stays open until `open:` becomes false. Its content only exists while it is open. Keeping `open:` in a `local` variable opens it for this user only.
 
 ## 6. Reference Examples
 
 All four runnable reference files live in `examples/` and are compiled and executed in CI:
 
 - [examples/ideas.wv](../examples/ideas.wv) — Collaborative brainstorming board (`LWWRegister` title, `ORList` of `CRDTMap` notes with inferred `PNCounter` votes, private `local filter`, `computed filteredNotes` preserving list provenance, and live `presence cursor`).
-- [examples/kanban.wv](../examples/kanban.wv) — Kanban board (one `ORList` of tasks shown through three `computed` columns, tasks sent from one to another with `batch` and `move`).
+- [examples/kanban.wv](../examples/kanban.wv) — Kanban board (one `ORList` of tasks filtered into three columns, tasks dragged from one to another with `batch` and `move`, a `drawer` to edit one, and `avatar`s showing who is viewing it).
 - [examples/groceries.wv](../examples/groceries.wv) — Offline-first grocery checklist (`ORList` items with `PNCounter` `qty` starting at `1`, `checkbox(bind: item.done)`, and `computed remaining`).
 - [examples/stickies.wv](../examples/stickies.wv) — Interactive shared whiteboard (`canvas` with `on dblclick(e)`, draggable `card`s via `on drag(e)`, live `textarea(bind: note.text)`, and remote cursors).

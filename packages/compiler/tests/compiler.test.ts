@@ -100,7 +100,7 @@ view {
   });
 });
 
-describe("@weave/compiler — Static rules and diagnostics (E001–E006, W001–W003)", () => {
+describe("@weave/compiler — Static rules and diagnostics (E001–E006, W001–W004)", () => {
   it("E001: forbids mutating a peer from `peers`", () => {
     const source = `
 app "Test E001"
@@ -302,6 +302,73 @@ view { button("\${batch}", on click: move(batch + 1)) }
 `);
       expect(result.diagnostics).toEqual([]);
     });
+  });
+
+  describe("drag and drop", () => {
+    const source = (zone: string, card: string, extra = "") => `
+shared cards = []
+shared others = []
+action add() { cards.push({ col: "a", votes: 0 })
+  others.push({ col: "a", votes: 0 }) }
+action send(card, index) { card.col = "b"
+  cards.move(card, index) }
+view {
+  button("add", on click: add)
+  col(${zone}) { for c in cards.filter(x -> x.votes > 0) { card(${card}) { text(c.col) } } }
+  ${extra}
+  for o in others { text(o.col) }
+}
+`;
+    const codes = (src: string) => compile(src).diagnostics.map((d) => d.code);
+
+    it("knows which list a dropped item comes from, even in an action", () => {
+      const result = compile(source("on drop(c, i): send(c, i)", "draggable: c"));
+      expect(result.diagnostics).toEqual([]);
+      expect(result.code).toMatch(/rt\.bindDraggable\(app, card_\d+, "cards", \(\) => \$c\)/);
+      expect(result.code).toMatch(/rt\.onDrop\(app, col_\d+, \(\$c, \$i\) => \{/);
+      const direct = compile(source("on drop(c): c.votes += 1", "draggable: c"));
+      expect(direct.diagnostics.map((d) => d.code)).toEqual(["W003"]); // `send` is not used any more
+      expect(direct.schema.shared.cards).toMatchObject({ item: { fields: { votes: { kind: "pn-counter" } } } });
+    });
+
+    it("E006: refuses to write to a dropped item that may come from two lists", () => {
+      const twoLists = source("on drop(c, i): send(c, i)", "draggable: c", "for o in others { card(draggable: o) }");
+      expect(codes(twoLists)).toContain("E006");
+    });
+
+    it("E008: needs an item of a shared list, and an event that provides its values", () => {
+      expect(codes(source("on drop(c, i): send(c, i)", "draggable: true"))).toContain("E008");
+      expect(codes(source("on drop(c, i, j): send(c, i)", "draggable: c"))).toEqual(["E008"]);
+      expect(codes(`local n = 0\nview { button("x", on click(a, b): n = 1) text(n) }`)).toEqual(["E008"]);
+      expect(codes(`local n = 0\nview on drop(a) -> n = 1 { text(n) }`)).toContain("E008");
+    });
+
+    it("W004: warns when one half is missing", () => {
+      expect(codes(source("on drop(c, i): cards.move(c, i)", `color: "red"`))).toContain("W004");
+      expect(codes(source(`color: "red"`, "draggable: c"))).toContain("W004");
+    });
+  });
+
+  it("reads the identity of an item with $id, and never writes it", () => {
+    const source = (stmt: string) =>
+      `shared l = []\nlocal open = null\naction add() { l.push({ a: 1 }) }\nview { button("x", on click: add) for i in l { button("y", on click: ${stmt}) text("\${i.$id == open}") } }`;
+    const ok = compile(source("open = i.$id"));
+    expect(ok.diagnostics).toEqual([]);
+    expect(ok.code).toContain(`app.setLocal("open", $i.$id);`);
+    expect(compile(source("i.$id = 1")).diagnostics.map((d) => d.code)).toEqual(["E006"]);
+    for (const bad of ["local $id = 1", "local a = { $id: 1 }", "local a = $id", "local a = 1.$idx"]) {
+      expect(compile(`${bad}\nview { text("x") }`).ok, bad).toBe(false);
+    }
+  });
+
+  it("E008: checks the arguments of modal and drawer", () => {
+    const codes = (view: string) => compile(`local o = false\nview { ${view} text(o) }`).diagnostics.map((d) => d.code);
+    expect(codes(`modal(open: o, title: "T", on close: o = false) { text("x") }`)).toEqual([]);
+    expect(codes(`drawer(open: o) { text("x") }`)).toEqual(["E008"]);
+    expect(codes(`modal(on close: o = false) { text("x") }`)).toEqual(["E008"]);
+    expect(codes(`modal(open: o, x: 1, on close: o = false) { text("x") }`)).toEqual(["E008"]);
+    expect(codes(`card(open: o)`)).toEqual(["E008"]);
+    expect(codes(`card(on close: o = false)`)).toEqual(["E008"]);
   });
 
   it("E004: detects writes to undeclared fields of a shared object", () => {

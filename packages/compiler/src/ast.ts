@@ -45,7 +45,7 @@ export interface ActionDeclNode {
 
 export interface ViewEventHook {
   event: string;
-  param?: string;
+  params: string[];
   body: StmtNode[];
   span: SourceSpan;
 }
@@ -62,7 +62,7 @@ export type ViewNode = ElementViewNode | ForViewNode | IfViewNode;
 export type ElementArg =
   | { kind: "PositionalArg"; expr: ExprNode; span: SourceSpan }
   | { kind: "NamedArg"; name: string; expr: ExprNode; span: SourceSpan }
-  | { kind: "EventArg"; event: string; param?: string; body: StmtNode[]; span: SourceSpan };
+  | { kind: "EventArg"; event: string; params: string[]; body: StmtNode[]; span: SourceSpan };
 
 export interface ElementViewNode {
   kind: "Element";

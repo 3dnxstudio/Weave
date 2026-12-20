@@ -4,10 +4,13 @@ import type { Diagnostic, SourceSpan } from "./types.js";
 /**
  * Named arguments accepted by UI components. Everything else is refused: most are written to the DOM
  * with `setAttribute`, where a name such as `onclick` or `srcdoc` would turn a string into code.
- * Keep in sync with `SAFE_PROPS` in `@weave/runtime` (checked by `security.test.ts`).
+ * Keep in sync with `SAFE_PROPS` in `@weave/runtime` (checked by `security.test.ts`), except for `bind`,
+ * `draggable` and `open`, which have their own code and never become attributes.
  */
 export const ALLOWED_NAMED_ARGS: ReadonlySet<string> = new Set([
   "bind",
+  "draggable",
+  "open",
   "placeholder",
   "options",
   "min",

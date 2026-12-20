@@ -71,43 +71,51 @@ view on move(e) -> cursor = { x: e.x, y: e.y } {
   {
     id: "kanban",
     label: "Team Board",
-    description: "Kanban board: cards move between columns without losing concurrent edits or votes",
+    description: "Kanban board: drag cards between columns without losing concurrent edits or votes",
     seed: {
       tasks: [
-        { name: "Draw the poster", status: "todo", votes: 2, author: "Alice" },
-        { name: "Book the room", status: "todo", votes: 0, author: "Bob" },
-        { name: "Record the trailer", status: "doing", votes: 1, author: "Bob" },
-        { name: "Pick a date", status: "done", votes: 4, author: "Alice" }
+        { name: "Draw the poster", status: "todo", priority: "High", votes: 2 },
+        { name: "Book the room", status: "todo", priority: "Normal", votes: 0 },
+        { name: "Record the trailer", status: "doing", priority: "Normal", votes: 1 },
+        { name: "Pick a date", status: "done", priority: "Low", votes: 4 }
       ]
     },
     source: `app "Team Board" room "sprint-1"
 
 shared tasks = []
+presence viewing = null
 local draft = ""
-
-computed todo = tasks.filter(t -> t.status == "todo")
-computed doing = tasks.filter(t -> t.status == "doing")
-computed done = tasks.filter(t -> t.status == "done")
+local openId = null
+local columns = [
+  { id: "todo", name: "To do", color: "#94a3b8" },
+  { id: "doing", name: "Doing", color: "#f59e0b" },
+  { id: "done", name: "Done", color: "#10b981" }
+]
 
 action addTask() {
   if draft.trim() != "" {
-    tasks.push({ name: draft.trim(), status: "todo", votes: 0, author: me.name })
+    tasks.push({ name: draft.trim(), status: "todo", priority: "Normal", votes: 0 })
     draft = ""
   }
 }
 
 // One update for the others: nobody sees a task halfway
-action send(task, status) {
+action send(task, status, index) {
   batch {
     task.status = status
-    tasks.move(task, 0)
+    tasks.move(task, index)
   }
+}
+
+action show(id) {
+  openId = id
+  viewing = id
 }
 
 view {
   header {
     title("Team Board")
-    badge("\${done.count} / \${tasks.count} done")
+    badge("\${tasks.count} tasks")
     status_bar()
   }
 
@@ -117,44 +125,42 @@ view {
   }
 
   grid {
-    col {
-      badge("To do: \${todo.count}")
-      for task in todo {
-        card(color: "#94a3b8") {
-          input(bind: task.name)
-          row {
-            button("▲ \${task.votes}", on click: task.votes += 1)
-            button("Top", on click: tasks.move(task, 0))
-            button("Start →", on click: send(task, "doing"))
+    for column in columns {
+      col(on drop(task, index): send(task, column.id, index)) {
+        badge("\${column.name}: \${tasks.filter(t -> t.status == column.id).count}")
+
+        for task in tasks.filter(t -> t.status == column.id) {
+          card(draggable: task, color: column.color, on click: show(task.$id)) {
+            text(task.name)
+            row {
+              button("▲ \${task.votes}", on click: task.votes += 1)
+              if task.priority != "Normal" {
+                tag(task.priority, color: "#e5484d")
+              }
+              for p in peers {
+                if p.viewing == task.$id { avatar(p.name, color: p.color) }
+              }
+            }
           }
         }
       }
     }
+  }
 
-    col {
-      badge("Doing: \${doing.count}")
-      for task in doing {
-        card(color: "#f59e0b") {
-          input(bind: task.name)
-          row {
-            button("←", on click: send(task, "todo"))
-            button("▲ \${task.votes}", on click: task.votes += 1)
-            button("Done ✓", on click: send(task, "done"))
-          }
-        }
+  drawer(open: tasks.filter(t -> t.$id == openId).count > 0, title: "Task", on close: show(null)) {
+    for task in tasks.filter(t -> t.$id == openId) {
+      input(bind: task.name)
+      row {
+        text("Column")
+        select(bind: task.status, options: ["todo", "doing", "done"])
       }
-    }
-
-    col {
-      badge("Done: \${done.count}")
-      for task in done {
-        card(color: "#10b981") {
-          text(task.name)
-          row {
-            button("← Reopen", on click: send(task, "doing"))
-            button("✕", on click: tasks.remove(task))
-          }
-        }
+      row {
+        text("Priority")
+        select(bind: task.priority, options: ["Low", "Normal", "High"])
+      }
+      row {
+        button("▲ \${task.votes}", on click: task.votes += 1)
+        button("Delete", on click: tasks.remove(task))
       }
     }
   }

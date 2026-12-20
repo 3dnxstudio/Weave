@@ -174,6 +174,16 @@ export function parse(tokens: Token[]): ParseResult {
     };
   };
 
+  const parseEventParams = (): string[] => {
+    const params: string[] = [];
+    if (!match("LPAREN")) return params;
+    do {
+      params.push(expect("IDENT", "an event parameter name").value);
+    } while (match("COMMA"));
+    expect("RPAREN", "')'");
+    return params;
+  };
+
   const parseViewDecl = (): ViewDeclNode => {
     const start = expect("KEYWORD", "'view'", "view");
     const hooks: ViewEventHook[] = [];
@@ -181,16 +191,12 @@ export function parse(tokens: Token[]): ParseResult {
     while (check("KEYWORD", "on")) {
       const hookStart = advance();
       const eventTok = expectIdentOrKeywordName("an event name");
-      let param: string | undefined;
-      if (match("LPAREN")) {
-        param = expect("IDENT", "an event parameter name").value;
-        expect("RPAREN", "')'");
-      }
+      const params = parseEventParams();
       expect("ARROW", "'->'");
       const body = check("LBRACE") ? parseStmtBlock() : [parseStmt()];
       hooks.push({
         event: eventTok.value,
-        param,
+        params,
         body,
         span: mergeSpan(hookStart.span, previous().span)
       });
@@ -365,17 +371,13 @@ export function parse(tokens: Token[]): ParseResult {
     if (check("KEYWORD", "on")) {
       const start = advance();
       const eventTok = expectIdentOrKeywordName("an event name");
-      let param: string | undefined;
-      if (match("LPAREN")) {
-        param = expect("IDENT", "an event parameter name").value;
-        expect("RPAREN", "')'");
-      }
+      const params = parseEventParams();
       expect("COLON", "':'");
       const body = check("LBRACE") ? parseStmtBlock() : [parseStmt()];
       return {
         kind: "EventArg",
         event: eventTok.value,
-        param,
+        params,
         body,
         span: mergeSpan(start.span, previous().span)
       };
@@ -498,7 +500,7 @@ export function parse(tokens: Token[]): ParseResult {
 
     while (true) {
       if (match("DOT")) {
-        const propTok = expectIdentOrKeywordName("a property name");
+        const propTok = match("ITEM_ID") ?? expectIdentOrKeywordName("a property name");
         expr = {
           kind: "Member",
           object: expr,
