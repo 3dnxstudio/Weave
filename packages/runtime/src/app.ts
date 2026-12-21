@@ -44,7 +44,7 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
   const userName = options.userName ?? nodeId;
   const userColor = options.userColor ?? pickColor(nodeId);
   const storageKey = `weave:${options.name}:${options.room}`;
-  const storageDebounceMs = options.storageDebounceMs ?? 150;
+  const storageIntervalMs = options.storageIntervalMs ?? 150;
 
   const localState: Record<string, unknown> = { ...options.schema.local };
   const effects = new Set<() => void>();
@@ -64,6 +64,9 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
   let destroyed = false;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let pendingSave = false;
+  /** False until what was stored is loaded: saving before would put an incomplete copy in its place. */
+  let canSave = false;
+  let nextSaveAt = 0;
 
   const runEffect = (fn: () => void): void => {
     effectDepth++;
@@ -107,25 +110,33 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
       clearTimeout(saveTimer);
       saveTimer = undefined;
     }
-    if (!options.storage) return;
+    if (!options.storage || !canSave) return;
     pendingSave = false;
-    await options.storage.save(storageKey, doc.state());
+    const startedAt = performance.now();
+    const saved = options.storage.save(storageKey, doc.state());
+    // A large room takes longer to copy: leaves it at most a tenth of the time
+    const now = performance.now();
+    nextSaveAt = now + Math.max(storageIntervalMs, (now - startedAt) * 10);
+    await saved;
   };
 
+  /**
+   * Saves at once, then at regular intervals while changes keep coming. Waiting for them to stop would save
+   * nothing during a drag or a game, and would lose the last change of a page that is closed.
+   */
   const scheduleSave = (): void => {
     if (!options.storage || destroyed) return;
     pendingSave = true;
-    if (saveTimer !== undefined) {
-      clearTimeout(saveTimer);
-    }
-    if (storageDebounceMs <= 0) {
+    if (!canSave || saveTimer !== undefined) return;
+    const wait = nextSaveAt - performance.now();
+    if (storageIntervalMs <= 0 || wait <= 0) {
       void flushStorage();
       return;
     }
     saveTimer = setTimeout(() => {
       saveTimer = undefined;
       void flushStorage();
-    }, storageDebounceMs);
+    }, wait);
     const maybeNodeTimer = saveTimer as unknown as { unref?: () => void };
     maybeNodeTimer?.unref?.();
   };
@@ -167,16 +178,13 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
   const ready: Promise<void> = options.storage
     ? options.storage
         .load(storageKey)
+        .catch(() => null) // Storage read errors should never block app boot
         .then((saved) => {
-          if (saved && !destroyed) {
-            doc.mergeState(saved);
-            if (network.online) {
-              doc.requestSync();
-            }
-          }
-        })
-        .catch(() => {
-          // Storage read errors should never block app boot
+          if (destroyed) return;
+          if (saved) doc.mergeState(saved);
+          canSave = true;
+          if (pendingSave) scheduleSave();
+          if (saved && network.online) doc.requestSync();
         })
     : Promise.resolve();
 
@@ -411,6 +419,19 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
       doc.detachTransport();
     }
   };
+
+  if (options.storage && typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    const saveNow = (): void => {
+      if (pendingSave) void flushStorage();
+    };
+    // The last events that a phone gives for sure to a page being closed
+    document.addEventListener("visibilitychange", saveNow);
+    addEventListener("pagehide", saveNow);
+    rootScope.add(() => {
+      document.removeEventListener("visibilitychange", saveNow);
+      removeEventListener("pagehide", saveNow);
+    });
+  }
 
   if (options.transport) {
     const settling = setTimeout(() => {

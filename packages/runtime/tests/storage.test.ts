@@ -22,7 +22,7 @@ describe("StateStorage (MemoryStorage & IndexedDBStorage) + effect scopes", () =
       nodeId: "alice",
       schema,
       storage,
-      storageDebounceMs: 0
+      storageIntervalMs: 0
     });
     await session1.ready;
 
@@ -38,13 +38,66 @@ describe("StateStorage (MemoryStorage & IndexedDBStorage) + effect scopes", () =
       nodeId: "alice",
       schema,
       storage,
-      storageDebounceMs: 0
+      storageIntervalMs: 0
     });
     await session2.ready;
 
     expect(session2.getShared("title")).toBe("Saved Offline");
     expect(session2.getShared("votes")).toBe(3);
     session2.destroy();
+  });
+
+  it("saves the first change at once, then regularly while others keep coming", async () => {
+    const storage = new MemoryStorage();
+    const saved: unknown[] = [];
+    const save = storage.save.bind(storage);
+    storage.save = (key, state) => {
+      saved.push((state.fields.votes as { pos: object }).pos);
+      return save(key, state);
+    };
+    const app = createApp({ name: "Busy", room: "r", nodeId: "alice", schema, storage, storageIntervalMs: 40 });
+    await app.ready;
+
+    app.addShared("votes", 1);
+    expect(saved).toEqual([{ alice: 1 }]);
+    const until = Date.now() + 300;
+    while (Date.now() < until) {
+      app.addShared("votes", 1);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(saved.length).toBeGreaterThan(2);
+    expect(saved.length).toBeLessThan(12);
+    app.destroy();
+    expect(saved.at(-1)).toEqual({ alice: app.getShared("votes") });
+  });
+
+  it("does not replace what is stored before it is loaded, and keeps what is written meanwhile", async () => {
+    const storage = new MemoryStorage();
+    const open = (nodeId: string) => createApp({ name: "Slow", room: "r", nodeId, schema, storage, storageIntervalMs: 0 });
+    const before = open("alice");
+    await before.ready;
+    before.addShared("votes", 3);
+    before.destroy();
+
+    let answer = (): void => {};
+    const load = storage.load.bind(storage);
+    storage.load = async (key) => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      return load(key);
+    };
+    const app = open("bob");
+    app.addShared("votes", 1);
+    await app.flushStorage();
+    answer();
+    await app.ready;
+    expect(app.getShared("votes")).toBe(4);
+    app.destroy();
+
+    storage.load = load;
+    const after = open("carol");
+    await after.ready;
+    expect(after.getShared("votes")).toBe(4);
+    after.destroy();
   });
 
   it("IndexedDBStorage degrades gracefully to a no-op outside browser environments", async () => {

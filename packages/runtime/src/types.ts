@@ -11,8 +11,8 @@ export interface CreateAppOptions {
   transport?: SyncTransport;
   /** Optional local state persistence adapter (e.g. IndexedDBStorage or MemoryStorage). */
   storage?: StateStorage;
-  /** Debounce delay in ms before writing snapshots to storage (default: 150 ms). */
-  storageDebounceMs?: number;
+  /** Time in ms between two snapshots written to storage while changes keep coming (default: 150 ms). */
+  storageIntervalMs?: number;
   /** Throttle interval for the presence channel (default 33 ms ≈ 30 Hz). */
   presenceThrottleMs?: number;
   /** Injectable physical clock for deterministic tests. */
