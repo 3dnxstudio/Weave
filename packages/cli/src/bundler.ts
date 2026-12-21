@@ -142,7 +142,7 @@ async function start() {
 ${encryption}${direct}
   ({ app } = mount(root, {
     room,
-    nodeId: "peer-" + peerTag.toLowerCase(),
+    nodeId: "peer-" + Math.random().toString(36).slice(2, 12),
     userName: params.get("name") || ("Peer " + peerTag),
     transport,
     storage: ${storageExpr}

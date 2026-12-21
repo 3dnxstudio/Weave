@@ -64,8 +64,9 @@ export async function startDevServer(
   };
 
   const httpServer: HttpServer = createServer((req, res) => {
-    const reqUrl = new URL(req.url ?? "/", "http://localhost");
-    if (reqUrl.pathname === "/" || reqUrl.pathname === "/index.html") {
+    // Not `new URL`, which fails on some of the addresses that a client can ask for
+    const pathname = req.url?.split("?")[0];
+    if (pathname === "/" || pathname === "/index.html") {
       let source: string;
       try {
         source = readFileSync(absPath, "utf8");
@@ -105,7 +106,7 @@ export async function startDevServer(
     res.end("Not Found\n");
   });
 
-  const relay = attachRelayToHttpServer(httpServer, { path: "/__weave_ws" });
+  const relay = attachRelayToHttpServer(httpServer, { path: "/__weave_ws", allowedOrigins: "same" });
 
   const pages = new Set<{ send(version: string): void }>();
   let version = "";
