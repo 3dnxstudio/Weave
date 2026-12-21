@@ -201,6 +201,7 @@ code --install-extension packages/vscode/build/weave.vsix
 - [x] **M4 — Comfort of `weave dev`**: open pages reload when the file is saved, and a QR code opens the app on a phone
 - [x] **Components and styles**: reusable `component`s that keep track of shared items, and `style` blocks with themes
 - [x] **Games**: `on tick`, `keys`, `stage`, `sprite`, sounds, and a host chosen among the players without any server (`examples/startag.wv`)
+- [x] **v0.16.0 — Robustness**: nothing lost when a page is closed or a program changes, synchronization by differences, type checks, a lasting identity (`me.user`), and `image`
 - [ ] **M5 — WeaveBoard**: a collaborative whiteboard written in Weave (`examples/board.wv`). Done: an infinite board with zoom, shapes, arrows that follow them, lasso, handles, keyboard shortcuts and notes written together. To come: programs in several files, and the rest of the application
 - [ ] **Later:** npm packages
 

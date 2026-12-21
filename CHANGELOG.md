@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-21
+
 ### Added
 - Mistakes found before the app runs: a misspelled field or method (`E004`, with the closest name), an operation with a list or an object (`E011`), and a wrong number of arguments for an action (`E008`). Two warnings: `n = n + 1` on a shared number, which loses concurrent changes (`W005`), and a write to a field that the items do not have (`W006`).
 - `image("cat.png")` and `sprite(image: ...)` show the files that are next to the program. `weave build` puts them in the page, and `weave dev` reloads when they change (`E012` when one is missing).
@@ -249,7 +251,8 @@ First public baseline completing milestones **M0 (CRDT Core)**, **M1 (Compiler &
 - **`@weave/playground` (M2):** Live split-screen browser Playground with sub-2 ms in-browser compilation, 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, 3-tab inspector (Deltas, Inferred CRDT Schema, Generated JS), standalone multi-tab mode (`BroadcastChannel`), and 4 interactive templates.
 - **Examples & Documentation:** Runnable reference apps (`examples/ideas.wv`, `examples/groceries.wv`, `examples/stickies.wv`), full English specification & architecture docs (`docs/00-overview.md`–`docs/06-roadmap-and-scope.md`), two-developer M3 execution plan (`docs/07-dev-plan-m3.md`), CI workflow, and automated GitHub Pages deployment.
 
-[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/3dnxstudio/Weave/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/3dnxstudio/Weave/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/3dnxstudio/Weave/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/3dnxstudio/Weave/compare/v0.12.0...v0.13.0
