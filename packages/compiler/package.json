@@ -1,6 +1,6 @@
 {
   "name": "@weave/compiler",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "description": "Compiler of Weave (.wv), the multiplayer-first web language",
   "keywords": [
     "weave",
@@ -28,7 +28,7 @@
     }
   },
   "dependencies": {
-    "@weave/crdt": "0.16.0"
+    "@weave/crdt": "0.16.1"
   },
   "files": [
     "dist"
