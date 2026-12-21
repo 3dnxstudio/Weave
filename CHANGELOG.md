@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- WeaveBoard has its field to choose a name in the Playground too, as in `examples/board.wv`.
+
 ## [0.16.0] - 2026-12-21
 
 ### Added

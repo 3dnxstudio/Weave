@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PlaygroundNetwork, type PacketLogEntry } from "../src/network-sim.js";
@@ -9,7 +9,10 @@ import { TEMPLATES } from "../src/templates.js";
 
 describe("@weave/playground", () => {
   it("compiles and loads every application template, identical to its file in examples/", () => {
-    for (const id of ["ideas", "kanban", "groceries", "doc", "stickies", "startag"]) {
+    const examples = readdirSync(resolve(process.cwd(), "examples")).map((file) => file.replace(".wv", ""));
+    // The last one only shows errors: it has no file
+    expect(TEMPLATES.map(({ id }) => id).filter((id) => id !== "diagnostics").sort()).toEqual(examples.sort());
+    for (const id of examples) {
       const tpl = TEMPLATES.find((t) => t.id === id)!;
       expect(tpl.source).toBe(readFileSync(resolve(process.cwd(), `examples/${id}.wv`), "utf8"));
       const { compileResult, room } = compileSource(tpl.source);
