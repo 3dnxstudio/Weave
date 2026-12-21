@@ -168,7 +168,7 @@ export class PresenceManager {
       return;
     }
 
-    if (msg.type === "PRESENCE") {
+    if (msg.type === "PRESENCE" && msg.data && typeof msg.data === "object") {
       const isNew = !this.peersMap.has(msg.from);
       const { __name, __color, __away, ...rest } = msg.data;
       this.peersMap.set(msg.from, {

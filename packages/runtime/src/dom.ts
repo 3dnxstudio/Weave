@@ -469,7 +469,7 @@ export function onEvent(
 }
 
 /**
- * Keyed list reconciliation indexed by stable `$id` or `id`:
+ * Keyed list reconciliation indexed by stable `$id` or `id`, or by the value of an item that is a text or a number:
  * preserves existing DOM subtrees (and keyboard input focus) across remote updates,
  * and disposes child reactive effects automatically when an item is removed.
  */
@@ -488,6 +488,13 @@ export function mountList<T>(
     const items = getItems();
     const nextKeys = new Set<string>();
     const orderedWrappers: HTMLElement[] = [];
+    /** How many times each simple value was seen. */
+    const seen = new Map<unknown, number>();
+    const keyOfValue = (value: unknown): string => {
+      const times = seen.get(value) ?? 0;
+      seen.set(value, times + 1);
+      return `${typeof value} ${times} ${String(value)}`;
+    };
 
     for (let i = 0; i < items.length; i++) {
       const item = items[i]!;
@@ -496,7 +503,9 @@ export function mountList<T>(
           ? String((item as { $id: unknown }).$id)
           : item && typeof item === "object" && "id" in item
             ? String((item as { id: unknown }).id)
-            : String(i);
+            : item && typeof item === "object"
+              ? String(i)
+              : keyOfValue(item);
 
       nextKeys.add(key);
       let entry = mounted.get(key);

@@ -89,7 +89,12 @@ export interface WeaveAppInstance {
   ): void;
   setSharedField(key: string, field: string, value: unknown): void;
   addSharedField(key: string, field: string, amount: number): void;
+  /** Items of a shared list. Those that are not objects, such as texts, are given as they are, without `$id`. */
   getSharedList(key: string): SharedListItem[];
+  /** Identities of the items of a shared list, in the same order. */
+  getSharedIds(key: string): string[];
+  /** Identity of an item given by itself or by its identity: for a simple value, the first equal one. Empty if there is none. */
+  itemId(key: string, itemOrId: unknown): string;
   pushShared(key: string, item: unknown): string;
   insertShared(key: string, index: number, item: unknown): string;
   /** Moves an item so that it ends up at `index`, keeping concurrent edits of its fields. */

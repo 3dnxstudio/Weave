@@ -19,24 +19,26 @@ function pickColor(seed: string): string {
 }
 
 /** Maps an assigned array to list slots: items read from this list are kept, anything else is new. */
-function toListEntries(value: unknown, currentIds: Set<string>): ListReplaceEntry[] {
+function toListEntries(value: unknown, current: readonly { id: string; value: unknown }[]): ListReplaceEntry[] {
   if (!Array.isArray(value)) {
     throw new Error("A shared list can only be assigned another list.");
   }
+  const currentIds = new Set(current.map((item) => item.id));
+  let next = 0;
   return value.map((item: unknown) => {
-    if (item && typeof item === "object" && "$id" in item) {
-      const { $id, ...fields } = item as SharedListItem;
+    if (hasIdentity(item)) {
+      const { $id, ...fields } = item;
       return currentIds.has($id) ? { keepId: $id } : { value: fields };
     }
-    return { value: item };
+    // A simple value has no identity: takes the first equal one after those already kept
+    const at = current.findIndex((each, i) => i >= next && Object.is(each.value, item));
+    if (at === -1) return { value: item };
+    next = at + 1;
+    return { keepId: current[at]!.id };
   });
 }
 
-/** Stable ID of a list item given either as the item itself or as its ID. */
-function itemIdOf(itemOrId: unknown): string {
-  if (typeof itemOrId === "string") return itemOrId;
-  return itemOrId && typeof itemOrId === "object" && "$id" in itemOrId ? String(itemOrId.$id) : "";
-}
+const hasIdentity = (item: unknown): item is SharedListItem => typeof item === "object" && item !== null && "$id" in item;
 
 /** Creates a complete Weave application instance (CRDT + local + presence + persistence + reactivity). */
 export function createApp(options: CreateAppOptions): WeaveAppInstance {
@@ -77,6 +79,21 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     }
   };
 
+  /** What each effect that fails has reported, so that it does not say it again at each change. */
+  const failures = new WeakMap<() => void, string>();
+
+  /** One wrong expression must not freeze everything that comes after it in the view. */
+  const tryEffect = (fn: () => void): void => {
+    try {
+      runEffect(fn);
+      failures.delete(fn);
+    } catch (error) {
+      if (failures.get(fn) === String(error)) return;
+      failures.set(fn, String(error));
+      console.error(error);
+    }
+  };
+
   const notifyAll = (): void => {
     if (batchDepth > 0) {
       notifyAfterBatch = true;
@@ -87,9 +104,7 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     try {
       // Snapshot array in case an effect dynamically adds/disposes sibling effects
       for (const fn of Array.from(effects)) {
-        if (effects.has(fn)) {
-          runEffect(fn);
-        }
+        if (effects.has(fn)) tryEffect(fn);
       }
     } finally {
       notifyScheduled = false;
@@ -203,12 +218,11 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
   /** Lists as a program reads them, until the next change: each of its reads would otherwise copy every item. */
   const listCopies = new Map<string, { revision: number; items: SharedListItem[] }>();
   const copyList = (key: string): SharedListItem[] =>
-    doc.getList(key).items().map((entry) => {
-      if (entry.value && typeof entry.value === "object" && !Array.isArray(entry.value)) {
-        return { ...(entry.value as Record<string, unknown>), $id: entry.id };
-      }
-      return { $id: entry.id, value: entry.value };
-    });
+    doc.getList(key).items().map(({ id, value }) =>
+      value && typeof value === "object" && !Array.isArray(value)
+        ? { ...(value as Record<string, unknown>), $id: id }
+        : (value as SharedListItem) // A text or a number is given as it is, without identity
+    );
 
   const app: WeaveAppInstance = {
     name: options.name,
@@ -248,8 +262,7 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
           doc.mapAssign(key, value as Record<string, unknown>);
           return;
         case "or-list": {
-          const ids = new Set(doc.getList(key).items().map((item) => item.id));
-          doc.listReplace(key, toListEntries(value, ids));
+          doc.listReplace(key, toListEntries(value, doc.getList(key).items()));
           return;
         }
         default:
@@ -285,6 +298,15 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
       }
       return copy.items.slice(); // `sort` and `reverse` change the list they are called on
     },
+    getSharedIds(key: string): string[] {
+      return doc.getList(key).items().map((item) => item.id);
+    },
+    itemId(key: string, itemOrId: unknown): string {
+      if (hasIdentity(itemOrId)) return itemOrId.$id;
+      const list = doc.getList(key);
+      if (typeof itemOrId === "string" && list.has(itemOrId)) return itemOrId;
+      return list.items().find((item) => Object.is(item.value, itemOrId))?.id ?? "";
+    },
     pushShared(key: string, item: unknown): string {
       return doc.listPush(key, item);
     },
@@ -292,10 +314,10 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
       return doc.listInsert(key, index, item);
     },
     moveShared(key: string, itemOrId: unknown, index: number): void {
-      doc.listMove(key, itemIdOf(itemOrId), index);
+      doc.listMove(key, app.itemId(key, itemOrId), index);
     },
     removeShared(key: string, itemOrId: unknown): void {
-      const id = itemIdOf(itemOrId);
+      const id = app.itemId(key, itemOrId);
       if (id) {
         doc.listRemove(key, id);
       }
@@ -380,7 +402,7 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
         effects.delete(fn);
       };
       activeScope?.add(dispose);
-      runEffect(fn);
+      tryEffect(fn);
       return dispose;
     },
 
