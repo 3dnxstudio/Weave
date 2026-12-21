@@ -392,12 +392,22 @@ export class WeaveDoc {
 
   /** Forgets the items deleted long ago from every root list (see `ORList.compactTombstones`). */
   compactTombstones(olderThanMs: number): number {
-    let forgotten = 0;
+    return this.compactLists((list) => list.compactTombstones(olderThanMs, this.now()));
+  }
+
+  /** Drops the content of the items deleted long ago from every root list (see `ORList.dropDeletedContent`). */
+  dropDeletedContent(olderThanMs: number): number {
+    return this.compactLists((list) => list.dropDeletedContent(olderThanMs, this.now(), this.nodeId));
+  }
+
+  private compactLists(compact: (list: ORList) => number): number {
+    let count = 0;
     for (const field of this.root.keys()) {
       const node = this.root.get(field);
-      if (node instanceof ORList) forgotten += node.compactTombstones(olderThanMs, this.now());
+      if (node instanceof ORList) count += compact(node);
     }
-    return forgotten;
+    if (count > 0) this.changes++;
+    return count;
   }
 
   /**

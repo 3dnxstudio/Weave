@@ -1,4 +1,4 @@
-import { UndoManager, WeaveDoc, type ListReplaceEntry, type TextPath } from "@weave/crdt";
+import { KEEP_DELETED_MS, UndoManager, WeaveDoc, type ListReplaceEntry, type TextPath } from "@weave/crdt";
 import { reportError } from "./errors.js";
 import { temporaryIdentity } from "./identity.js";
 import { keysFrom } from "./game.js";
@@ -19,6 +19,10 @@ function versionOf(schema: unknown): string {
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
   return (hash >>> 0).toString(36);
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Someone who comes back after a longer absence brings back the items that the others have deleted meanwhile. */
+const REMEMBER_DELETED_MS = 90 * DAY_MS;
 
 const PALETTE = ["#6366f1", "#ec4899", "#10b981", "#f59e0b", "#06b6d4", "#8b5cf6"];
 
@@ -230,6 +234,14 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     notifyAll();
   });
 
+  /** Makes room: without it, a room that lives long would keep everything that was ever deleted. */
+  const tidy = (): void => {
+    if (doc.compactTombstones(REMEMBER_DELETED_MS) + doc.dropDeletedContent(KEEP_DELETED_MS) > 0) scheduleSave();
+  };
+  const tidying = setInterval(tidy, DAY_MS / 24);
+  (tidying as unknown as { unref?: () => void }).unref?.();
+  rootScope.add(() => clearInterval(tidying));
+
   // Async hydration from local persistence (commutative CRDT merge)
   const ready: Promise<void> = options.storage
     ? options.storage
@@ -239,6 +251,7 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
           if (destroyed) return;
           if (saved) doc.mergeState(saved);
           canSave = true;
+          tidy();
           if (pendingSave) scheduleSave();
           if (saved && network.online) doc.requestSync();
         })

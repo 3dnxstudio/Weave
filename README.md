@@ -94,7 +94,7 @@ The compiler inspects every write site for each `shared` variable (including lis
 | `push` / `insert` / `move` / `remove` | **OR-List** (fractional base-62 order keys) | Concurrent inserts, moves & removes converge, and moving an item keeps concurrent edits |
 | Text with `@text`, also in the items of a list | **RGA text** | Merges what several people write, letter by letter |
 | Nested object `{ ... }` | **CRDT-Map** | Field-by-field merge (edit text + upvote concurrently) |
-| Invalid distributed ops (`peers` write, mixed `=` & `+=`), misspelled fields and methods | **Diagnostics `E001`–`E011`, `W001`–`W006`** | Caught **at compile time** with Rust/Elm-style hints |
+| Invalid distributed ops (`peers` write, mixed `=` & `+=`), misspelled fields and methods | **Diagnostics `E001`–`E012`, `W001`–`W006`** | Caught **at compile time** with Rust/Elm-style hints |
 
 ---
 
@@ -127,7 +127,7 @@ flowchart TB
     RELAY <--> OTHERS
 ```
 
-Every layer between `WeaveDoc` and the network implements the same `SyncTransport` interface, so each one can be added, removed or replaced: the Playground uses a simulated network instead, and separate tabs a `BroadcastChannel`. Details are in [docs/03](docs/03-crdt-and-sync-model.md#5-pluggable-transport-layer).
+Every layer between `WeaveDoc` and the network implements the same `SyncTransport` interface, so each one can be added, removed or replaced: the Playground uses a simulated network instead, and separate tabs a `BroadcastChannel`, also when the relay cannot be reached. Details are in [docs/03](docs/03-crdt-and-sync-model.md#5-pluggable-transport-layer).
 
 ### Monorepo Layout
 
@@ -213,8 +213,8 @@ code --install-extension packages/vscode/build/weave.vsix
 | [docs/README.md](docs/README.md) | Documentation index and reading order |
 | [docs/00-overview.md](docs/00-overview.md) | Executive summary: thesis, core design, current status |
 | [docs/01-motivation-and-prior-art.md](docs/01-motivation-and-prior-art.md) | The 5-layer tax of collaborative web apps & comparison with existing tools |
-| [docs/02-language-spec.md](docs/02-language-spec.md) | Complete syntax, EBNF grammar, static rules `E000`–`E011` and `W001`–`W006`, and annotated examples |
-| [docs/03-crdt-and-sync-model.md](docs/03-crdt-and-sync-model.md) | CRDT math, HLC, base-62 order keys, 1-RTT sync protocol, transports & honest limits |
+| [docs/02-language-spec.md](docs/02-language-spec.md) | Complete syntax, EBNF grammar, static rules `E000`–`E012` and `W001`–`W006`, and annotated examples |
+| [docs/03-crdt-and-sync-model.md](docs/03-crdt-and-sync-model.md) | CRDT math, HLC, base-62 order keys, sync protocol by differences, transports & honest limits |
 | [docs/04-compiler-and-runtime.md](docs/04-compiler-and-runtime.md) | Compiler pipeline, real generated JS output, diagnostics, and reactive DOM runtime |
 | [docs/05-playground-and-demo.md](docs/05-playground-and-demo.md) | Split-screen Playground architecture and scripted 3-minute live demo |
 | [docs/06-roadmap-and-scope.md](docs/06-roadmap-and-scope.md) | Scope triage (Core / V1 / V1+ / Out of Scope), milestones M0–M5, and risks |

@@ -27,13 +27,15 @@ Inside `@weave/runtime`:
 | `app.ts` | One running app: state, effects, batches, storage, network status |
 | `dom.ts`, `text.ts`, `dnd.ts`, `overlay.ts` | Components, collaborative text fields, drag and drop, modals and drawers |
 | `presence.ts` | Own presence and list of `peers` |
+| `identity.ts` | Who uses the app: `me.user` and `me.name`, kept in the browser |
+| `errors.ts` | Line of the program that an error comes from |
 | `keyboard.ts` | Shortcuts of `on key`: which keys a press stands for, and who needs them first |
 | `game.ts`, `sound.ts` | Loop, keys, stage and sprites, functions of the language, and sounds |
 | `board.ts` | Viewport of a board: camera, gestures and lasso |
 | `shapes.ts` | Shapes, attached lines, and frames with their handles |
 | `press.ts` | Follows a press, and tells a drag from a click |
 | `storage.ts` | Offline copy of the room (IndexedDB), one for each open page |
-| `transports.ts` | Tabs of the same browser (`BroadcastChannel`) and relay (WebSocket) |
+| `transports.ts` | Tabs of the same browser (`BroadcastChannel`), alone or while the relay cannot be reached, and relay (WebSocket) |
 | `crypto-transport.ts` | Encryption, over any other transport |
 | `webrtc-transport.ts` | Direct connections, over the relay or the encrypted transport |
 

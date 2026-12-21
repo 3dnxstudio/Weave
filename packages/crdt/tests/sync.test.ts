@@ -14,6 +14,7 @@ import {
   type WireMessage
 } from "../src/index.js";
 
+const NOW = 1e12;
 const schema: Record<string, CRDTFieldSchema> = {
   title: { kind: "lww", initial: "" },
   votes: { kind: "pn-counter", initial: 0 },
@@ -253,27 +254,27 @@ describe("a digest", () => {
     c.mergeState(a.state());
     a.mergeState(b.state());
     b.mergeState(JSON.parse(JSON.stringify(a.state())) as CRDTMapState);
-    const [first, ...rest] = [a, b, c].map((each) => hashOfDigest(digestOf(each.state())));
+    const [first, ...rest] = [a, b, c].map((each) => hashOfDigest(digestOf(each.state(), NOW)));
     expect(rest).toEqual([first, first]);
     c.listPush("shapes", { x: 0, label: "" });
-    expect(hashOfDigest(digestOf(c.state()))).not.toBe(first);
+    expect(hashOfDigest(digestOf(c.state(), NOW))).not.toBe(first);
   });
 
   it("does not depend on initial values, which differ between two versions of a program", () => {
     const other = new WeaveDoc({ nodeId: "b", room: "r", schema: { title: { kind: "lww", initial: "Hello" }, extra: { kind: "pn-counter", initial: 3 } } });
-    expect(digestOf(other.state())).toEqual({});
-    expect(compareWith(doc().state(), digestOf(other.state()))).toEqual({ state: { kind: "crdt-map", fields: {} }, want: {} });
+    expect(digestOf(other.state(), NOW)).toEqual({});
+    expect(compareWith(doc().state(), digestOf(other.state(), NOW), NOW)).toEqual({ state: { kind: "crdt-map", fields: {} }, want: {} });
   });
 
   it("stays small, and finds any difference", () => {
     const [a, b] = [doc(), doc()];
     fill(a, 3000);
     b.mergeState(a.state());
-    expect(JSON.stringify(digestOf(a.state())).length).toBeLessThan(0.02 * JSON.stringify(a.state()).length);
+    expect(JSON.stringify(digestOf(a.state(), NOW)).length).toBeLessThan(0.02 * JSON.stringify(a.state()).length);
     b.listSetItemField("shapes", b.getList("shapes").items()[1234]!.id, "x", -1);
-    const { state, want } = compareWith(a.state(), digestOf(b.state()));
+    const { state, want } = compareWith(a.state(), digestOf(b.state(), NOW), NOW);
     expect(Object.keys(state.fields)).toEqual(["shapes"]);
-    const back = pickWanted(b.state(), want, state);
+    const back = pickWanted(b.state(), want, state, NOW);
     expect(Object.keys((back.fields.shapes as { entries: object }).entries)).toHaveLength(1);
     a.mergeState(back);
     expect(a.state()).toEqual(b.state());

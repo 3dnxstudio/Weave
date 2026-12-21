@@ -8,9 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - Mistakes found before the app runs: a misspelled field or method (`E004`, with the closest name), an operation with a list or an object (`E011`), and a wrong number of arguments for an action (`E008`). Two warnings: `n = n + 1` on a shared number, which loses concurrent changes (`W005`), and a write to a field that the items do not have (`W006`).
+- `image("cat.png")` and `sprite(image: ...)` show the files that are next to the program. `weave build` puts them in the page, and `weave dev` reloads when they change (`E012` when one is missing).
+- `me.user` and `p.user`: the same person each time the app is opened. `me.name` is kept from one page to the next, and can be changed: `input(bind: me.name)`.
+- `network.otherVersion`, also shown by `status_bar()`: someone has another version of the program open.
+- An error of the view or of an event says from which line of the program it comes.
+- Tabs of the same browser go on together while the relay cannot be reached.
 - Options of the relay: size and rate of messages, number of clients, allowed pages, and `authorize`.
 
 ### Changed
+- **Synchronization by differences:** someone who joins receives the document once instead of once per peer, and someone who comes back only exchanges what has changed. With 2 000 shapes and 10 peers, joining takes 0.8 MB instead of 7.3 MB. Peers still running 0.15 are answered as before.
+- What was deleted no longer stays forever: the content of an item is dropped after a day, and its mark after 90 days. Someone who comes back after a longer absence brings back what the others have deleted meanwhile.
 - A program with one of the mistakes above no longer compiles.
 - The items of a list of texts or numbers are the values themselves. They were objects with a `value` until now: `tag.value` is an error that says what to write.
 - `weave dev` only accepts connections from the pages that it gives.

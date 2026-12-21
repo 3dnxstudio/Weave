@@ -58,7 +58,7 @@ export class Synchronizer {
   private readonly waiting = new Map<NodeId, Waiting>();
   /** Peers asked directly: what they lack is for them only. */
   private readonly asked = new Set<NodeId>();
-  private cache: { revision: number; digest: StateDigest } | null = null;
+  private cache: { revision: number; digest: StateDigest; at: number } | null = null;
 
   constructor(host: SyncHost, turns?: SyncTurns) {
     this.host = host;
@@ -107,7 +107,9 @@ export class Synchronizer {
 
   private digest(): StateDigest {
     const { revision } = this.host;
-    if (this.cache?.revision !== revision) this.cache = { revision, digest: digestOf(this.host.state()) };
+    const now = this.host.now();
+    // Even without any change, what was deleted gets old
+    if (this.cache?.revision !== revision || now - this.cache.at > 60_000) this.cache = { revision, digest: digestOf(this.host.state(), now), at: now };
     return this.cache.digest;
   }
 
@@ -146,7 +148,7 @@ export class Synchronizer {
   }
 
   private answer(to: NodeId, digest: StateDigest): void {
-    const { state, want } = compareWith(this.host.state(), digest);
+    const { state, want } = compareWith(this.host.state(), digest, this.host.now());
     if (isEmpty(state.fields) && isEmpty(want)) return; // Both have the same thing
     this.host.send({ type: "SYNC_RES", to, state, want });
   }
@@ -154,7 +156,7 @@ export class Synchronizer {
   /** After an answer: gives what the other one lacks, and lets those who wait know where this peer is. */
   private goOn(from: NodeId, want: Wanted, shown: CRDTMapState): void {
     const wasAsked = this.asked.delete(from);
-    const parts = pickWanted(this.host.state(), want, shown);
+    const parts = pickWanted(this.host.state(), want, shown, this.host.now());
     if (!isEmpty(parts.fields)) {
       if (wasAsked) this.host.send({ type: "SYNC_RES", to: from, state: parts, want: {} });
       else this.host.share(parts);
@@ -164,7 +166,7 @@ export class Synchronizer {
 
   /** It has sent all it has, and knows nothing of what is here. */
   private updateFormerVersion(shown: CRDTMapState): void {
-    const { state } = compareWith(this.host.state(), digestOf(shown));
+    const { state } = compareWith(this.host.state(), digestOf(shown, this.host.now()), this.host.now());
     if (!isEmpty(state.fields)) this.host.share(state);
   }
 }

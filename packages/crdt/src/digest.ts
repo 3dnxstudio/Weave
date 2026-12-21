@@ -1,4 +1,5 @@
 import type { CRDTMapState, CRDTState, ORListEntryState, ORListState } from "./types.js";
+import { isDeleted } from "./join.js";
 import { isUntouched } from "./versions.js";
 
 /**
@@ -38,15 +39,15 @@ function stable(value: unknown): string {
 }
 
 /** Leaves out what nobody has changed: it is not the same in two versions of a program. */
-function textOf(state: CRDTState): string {
-  const others = state.others?.length ? state.others.map(textOf).join("|") : "";
+function textOf(state: CRDTState, now: number): string {
+  const others = state.others?.length ? state.others.map((other) => textOf(other, now)).join("|") : "";
   switch (state.kind) {
     case "crdt-map": {
       const fields = Object.keys(state.fields).filter((key) => !isBlank(state.fields[key]!)).sort();
-      return `map{${fields.map((key) => `${JSON.stringify(key)}:${textOf(state.fields[key]!)}`).join()}}${others}`;
+      return `map{${fields.map((key) => `${JSON.stringify(key)}:${textOf(state.fields[key]!, now)}`).join()}}${others}`;
     }
     case "or-list":
-      return `list{${Object.keys(state.entries).sort().map((id) => textOfEntry(state.entries[id]!)).join()}}${others}`;
+      return `list{${Object.keys(state.entries).sort().map((id) => textOfEntry(state.entries[id]!, now)).join()}}${others}`;
     case "pn-counter":
       return `count${stable([state.pos, state.neg])}${others}`;
     case "lww":
@@ -56,8 +57,17 @@ function textOf(state: CRDTState): string {
   }
 }
 
-function textOfEntry({ id, orderKey, orderClock, item, deletedAt, restored }: ORListEntryState): string {
-  return `${stable([id, orderKey, orderClock, deletedAt, restored])}${textOf(item)}`;
+/**
+ * Time during which the content of a deleted item is kept, for someone who undoes it or was away. After that, each
+ * peer drops it when it wants to: it does not count as a difference any more.
+ */
+export const KEEP_DELETED_MS = 24 * 60 * 60 * 1000;
+
+/** `now` tells which deleted items are old. */
+function textOfEntry({ id, orderKey, orderClock, item, deletedAt, restored }: ORListEntryState, now: number): string {
+  const isOld = isDeleted({ deletedAt, restored }) && deletedAt!.ts < now - KEEP_DELETED_MS;
+  const content = isOld ? "" : textOf(item, now);
+  return `${stable([id, orderKey, orderClock, deletedAt, restored])}${content}`;
 }
 
 const isBlank = (state: CRDTState): boolean =>
@@ -82,13 +92,14 @@ function spread(list: ORListState, count: number): ORListEntryState[][] {
 }
 
 /** Empty for an empty group. */
-const hashOfGroup = (entries: ORListEntryState[]): string => (entries.length === 0 ? "" : hash(entries.map(textOfEntry).sort().join()));
+const hashOfGroup = (entries: ORListEntryState[], now: number): string =>
+  entries.length === 0 ? "" : hash(entries.map((entry) => textOfEntry(entry, now)).sort().join());
 
-export function digestOf(state: CRDTMapState): StateDigest {
+export function digestOf(state: CRDTMapState, now: number): StateDigest {
   const digest: StateDigest = {};
   for (const [field, value] of Object.entries(state.fields)) {
-    if (isPlainList(value)) digest[field] = spread(value, groupsFor(Object.keys(value.entries).length)).map(hashOfGroup);
-    else if (!isBlank(value)) digest[field] = hash(textOf(value));
+    if (isPlainList(value)) digest[field] = spread(value, groupsFor(Object.keys(value.entries).length)).map((group) => hashOfGroup(group, now));
+    else if (!isBlank(value)) digest[field] = hash(textOf(value, now));
   }
   return digest;
 }
@@ -103,7 +114,7 @@ const listOf = (entries: ORListEntryState[]): ORListState => ({
 });
 
 /** What this document has where another one differs, and what it wants to see of the other one. */
-export function compareWith(state: CRDTMapState, digest: StateDigest): { state: CRDTMapState; want: Wanted } {
+export function compareWith(state: CRDTMapState, digest: StateDigest, now: number): { state: CRDTMapState; want: Wanted } {
   const fields: Record<string, CRDTState> = {};
   const want: Wanted = {};
   for (const field of new Set([...Object.keys(state.fields), ...Object.keys(digest)])) {
@@ -112,7 +123,7 @@ export function compareWith(state: CRDTMapState, digest: StateDigest): { state: 
     if (isPlainList(own) && typeof theirs !== "string") {
       const hashes = theirs ?? [""];
       const groups = spread(own, hashes.length);
-      const different = hashes.flatMap((each, i) => (each === hashOfGroup(groups[i]!) ? [] : [i]));
+      const different = hashes.flatMap((each, i) => (each === hashOfGroup(groups[i]!, now) ? [] : [i]));
       const entries = different.flatMap((i) => groups[i]!);
       const wanted = different.filter((i) => hashes[i] !== "");
       if (entries.length > 0) fields[field] = listOf(entries);
@@ -120,7 +131,7 @@ export function compareWith(state: CRDTMapState, digest: StateDigest): { state: 
       continue;
     }
     const isKnown = own !== undefined && !isBlank(own);
-    if (isKnown && theirs === hash(textOf(own))) continue;
+    if (isKnown && theirs === hash(textOf(own, now))) continue;
     if (isKnown) fields[field] = own;
     if (theirs !== undefined && !(Array.isArray(theirs) && theirs.every((each) => each === ""))) want[field] = true;
   }
@@ -128,20 +139,20 @@ export function compareWith(state: CRDTMapState, digest: StateDigest): { state: 
 }
 
 /** The parts of this document that another one wants, without those that it has just shown to have already. */
-export function pickWanted(state: CRDTMapState, want: Wanted, shown: CRDTMapState): CRDTMapState {
+export function pickWanted(state: CRDTMapState, want: Wanted, shown: CRDTMapState, now: number): CRDTMapState {
   const fields: Record<string, CRDTState> = {};
   for (const [field, wanted] of Object.entries(want)) {
     const own = state.fields[field];
     const theirs = Object.hasOwn(shown.fields, field) ? shown.fields[field] : undefined;
     if (!own) continue;
     if (wanted === true || !isPlainList(own)) {
-      if (!isBlank(own) && !(theirs && textOf(theirs) === textOf(own))) fields[field] = own;
+      if (!isBlank(own) && !(theirs && textOf(theirs, now) === textOf(own, now))) fields[field] = own;
       continue;
     }
     const groups = new Set(wanted.groups);
     const known = isPlainList(theirs) ? theirs.entries : {};
     const entries = Object.values(own.entries).filter(
-      (entry) => groups.has(groupOf(entry.id, wanted.of)) && !(Object.hasOwn(known, entry.id) && textOfEntry(known[entry.id]!) === textOfEntry(entry))
+      (entry) => groups.has(groupOf(entry.id, wanted.of)) && !(Object.hasOwn(known, entry.id) && textOfEntry(known[entry.id]!, now) === textOfEntry(entry, now))
     );
     if (entries.length > 0) fields[field] = listOf(entries);
   }

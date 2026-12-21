@@ -22,6 +22,8 @@ interface InternalEntry {
   item: CRDTNode;
   /** What the item held when the items of this list were of another kind. */
   others?: OtherKinds;
+  /** Deleted long ago: only the mark of its deletion is left. */
+  isEmptied?: boolean;
   deletedAt: HLC | null;
   restored?: HLC;
 }
@@ -116,7 +118,8 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
     return { kind: "or-list", entries };
   }
 
-  private entryState(entry: InternalEntry, item: CRDTState): ORListEntryState {
+  private entryState(entry: InternalEntry, content: CRDTState): ORListEntryState {
+    const item: CRDTState = entry.isEmptied && content.kind === "crdt-map" ? { kind: "crdt-map", fields: {} } : content;
     return {
       id: entry.id,
       orderKey: entry.orderKey,
@@ -245,6 +248,22 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
     return forgotten;
   }
 
+  /**
+   * Drops the content of the items deleted more than `olderThanMs` ago, and returns their number. The mark of the
+   * deletion stays. Those deleted by `keep` are left alone: it can still undo it, and would bring them back empty.
+   */
+  dropDeletedContent(olderThanMs: number, now: number, keep: NodeId): number {
+    let dropped = 0;
+    for (const entry of this.entries.values()) {
+      if (entry.isEmptied || !isDeleted(entry) || entry.deletedAt!.ts >= now - olderThanMs || entry.deletedAt!.node === keep) continue;
+      entry.item = this.buildNode(this.itemSchema);
+      delete entry.others;
+      entry.isEmptied = true;
+      dropped++;
+    }
+    return dropped;
+  }
+
   /** Wraps a child item delta into a valid ORList delta (e.g. upvoting a single note). */
   wrapItemDelta(id: string, childDelta: CRDTState): ORListState | null {
     const entry = this.entries.get(id);
@@ -276,7 +295,10 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
 
       const merged = mergeKinds(local.item, local.others ?? NO_OTHERS, remoteEntry.item);
       if (merged.others.length > 0) local.others = merged.others;
-      if (merged.changed) changed = true;
+      if (merged.changed) {
+        changed = true;
+        delete local.isEmptied;
+      }
 
       if (remoteEntry.orderClock && isLaterPosition(remoteEntry, local)) {
         local.orderKey = remoteEntry.orderKey;

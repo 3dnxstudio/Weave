@@ -100,6 +100,29 @@ describe("StateStorage (MemoryStorage & IndexedDBStorage) + effect scopes", () =
     after.destroy();
   });
 
+  it("makes room for what was deleted, in what it saves too", async () => {
+    const storage = new MemoryStorage();
+    let now = 1_700_000_000_000;
+    const listSchema: AppSchema = { ...schema, shared: { notes: { kind: "or-list", item: { kind: "crdt-map", fields: { text: { kind: "lww", initial: "" } } } } } };
+    const open = (nodeId: string) => createApp({ name: "Tidy", room: "r", nodeId, schema: listSchema, storage, storageIntervalMs: 0, now: () => now });
+    const saved = async (): Promise<number> => JSON.stringify(await storage.load("weave:Tidy:r")).length;
+
+    const first = open("a");
+    await first.ready;
+    for (let i = 0; i < 50; i++) first.removeShared("notes", first.pushShared("notes", { text: "A long text ".repeat(20) }));
+    first.pushShared("notes", { text: "Kept" });
+    first.destroy();
+    const full = await saved();
+    for (const [days, share] of [[2, 0.5], [100, 0.05]] as const) {
+      now += days * 86_400_000;
+      const next = open(`after-${days}`);
+      await next.ready;
+      expect(next.getSharedList("notes").map(({ text }) => text)).toEqual(["Kept"]);
+      next.destroy();
+      expect(await saved()).toBeLessThan(share * full);
+    }
+  });
+
   it("IndexedDBStorage degrades gracefully to a no-op outside browser environments", async () => {
     const idb = new IndexedDBStorage();
     expect(await idb.load("weave:test:room")).toBeNull();
