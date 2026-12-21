@@ -11,7 +11,7 @@ import type { CRDTNode, CRDTState, LWWRegisterState, RGATextState } from "./type
  */
 
 /** An initial value, that nobody has changed: the one of the current program replaces it. */
-function isUntouched(state: CRDTState): boolean {
+export function isUntouched(state: CRDTState): boolean {
   switch (state.kind) {
     case "lww":
       return state.clock.ts === 0;

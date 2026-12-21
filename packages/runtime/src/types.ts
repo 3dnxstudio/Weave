@@ -22,6 +22,8 @@ export interface CreateAppOptions {
   presenceThrottleMs?: number;
   /** Injectable physical clock for deterministic tests. */
   now?: () => number;
+  /** Time left to each peer to answer a newcomer, before the next one does (default: 300 ms). */
+  syncTurnMs?: number;
   /** Time left to find out who is already there before being the host (default: 1 s). */
   hostDelayMs?: number;
 }

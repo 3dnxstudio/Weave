@@ -39,8 +39,9 @@ function summarizeMessage(msg: WireMessage): string {
     const keys = Object.keys(msg.patch.fields);
     return `DELTA [${keys.join(", ")}]`;
   }
-  if (msg.type === "SYNC_REQ") return "SYNC_REQ (1-RTT bidirectional anti-entropy)";
-  if (msg.type === "SYNC_RES") return `SYNC_RES → ${msg.to}`;
+  if (msg.type === "SYNC_REQ") return "SYNC_REQ (digest of what it has)";
+  if (msg.type === "SYNC_RES") return `SYNC_RES → ${msg.to} [${Object.keys(msg.state.fields).join(", ") || "nothing new"}]`;
+  if (msg.type === "SYNC_HAVE") return "SYNC_HAVE (up to date)";
   if (msg.type === "PRESENCE") {
     const keys = Object.keys(msg.data).filter((k) => !k.startsWith("__"));
     return `PRESENCE [${keys.join(", ")}]`;
@@ -153,7 +154,7 @@ export class PlaygroundNetwork {
 
     for (const [to, target] of this.peers.entries()) {
       if (to === from || room !== message.room || target.room !== room) continue;
-      if (message.type === "SYNC_RES" && message.to !== to) continue;
+      if ("to" in message && message.to !== undefined && message.to !== to) continue;
 
       const cloned = JSON.parse(json) as WireMessage;
       const baseDelay = this.latencyMs;

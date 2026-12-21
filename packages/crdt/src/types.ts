@@ -1,3 +1,5 @@
+import type { StateDigest, Wanted } from "./digest.js";
+
 /** Unique identifier of a peer (browser tab or device). */
 export type NodeId = string;
 
@@ -119,8 +121,11 @@ export interface PeerState {
 /** Messages exchanged over the Weave sync wire protocol. */
 export type WireMessage =
   | { type: "DELTA"; room: string; from: NodeId; hlc: HLC; patch: CRDTMapState }
-  | { type: "SYNC_REQ"; room: string; from: NodeId; hlc: HLC; state: CRDTMapState }
-  | { type: "SYNC_RES"; room: string; from: NodeId; to: NodeId; hlc: HLC; state: CRDTMapState }
+  /** Asks for what differs from `digest` (see `sync.ts`). Without it, `state` is everything the peer has. */
+  | { type: "SYNC_REQ"; room: string; from: NodeId; to?: NodeId; hlc: HLC; state: CRDTMapState; digest?: StateDigest }
+  | { type: "SYNC_RES"; room: string; from: NodeId; to: NodeId; hlc: HLC; state: CRDTMapState; want?: Wanted }
+  /** Hash of what a peer has after an answer, for those who were about to give another one. */
+  | { type: "SYNC_HAVE"; room: string; from: NodeId; hlc: HLC; hash: string }
   | { type: "PRESENCE"; room: string; from: NodeId; data: Record<string, unknown>; ttlMs: number }
   | { type: "PRESENCE_BYE"; room: string; from: NodeId }
   /** Puts two peers in touch for a direct connection (WebRTC). */

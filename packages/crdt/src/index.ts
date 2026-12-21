@@ -9,6 +9,8 @@ export * from "./or-list.js";
 export * from "./factory.js";
 export * from "./join.js";
 export * from "./validate.js";
+export type { SyncTurns } from "./sync.js";
+export { compareWith, digestOf, hashOfDigest, isDigest, isWanted, pickWanted, type StateDigest, type Wanted } from "./digest.js";
 export * from "./doc.js";
 export * from "./undo.js";
 export * from "./virtual-network.js";

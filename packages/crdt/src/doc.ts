@@ -16,6 +16,7 @@ import type {
   SyncTransport,
   WireMessage
 } from "./types.js";
+import { Synchronizer, type SyncTurns } from "./sync.js";
 import type { ChangeRecorder, FieldPath, Version } from "./undo.js";
 import { cleanState, isHLC } from "./validate.js";
 
@@ -26,6 +27,11 @@ export interface WeaveDocOptions {
   transport?: SyncTransport;
   /** Injectable physical clock (useful for simulating clock skew in tests). */
   now?: () => number;
+  /**
+   * Makes peers answer someone who joins one after the other, and only if something is still missing. Otherwise they
+   * all answer at once, which does no harm, but each answer can be as large as the document.
+   */
+  syncTurns?: SyncTurns;
 }
 
 /** One slot of the target content passed to `WeaveDoc.listReplace()`. */
@@ -59,6 +65,7 @@ export class WeaveDoc {
   private batchDepth = 0;
   private batchedPatches: CRDTMapState[] = [];
   private recorder: ChangeRecorder | undefined;
+  private readonly sync: Synchronizer;
 
   constructor(options: WeaveDocOptions) {
     this.nodeId = options.nodeId;
@@ -67,6 +74,21 @@ export class WeaveDoc {
     this.clock = createHLC(this.nodeId, this.now());
     this.textSite = `${this.nodeId}.${this.clock.ts.toString(36)}`;
     this.root = new CRDTMap(options.schema, createNodeFromSchema);
+    const doc = this;
+    this.sync = new Synchronizer(
+      {
+        nodeId: this.nodeId,
+        get revision() {
+          return doc.changes;
+        },
+        state: () => this.state(),
+        merge: (state) => void this.mergeState(state),
+        share: (patch) => this.transport?.send({ type: "DELTA", room: this.room, from: this.nodeId, hlc: this.tick(), patch }),
+        send: (message) => this.transport?.send({ ...message, room: this.room, from: this.nodeId, hlc: this.tick() }),
+        now: this.now
+      },
+      options.syncTurns
+    );
 
     if (options.transport) {
       this.attachTransport(options.transport);
@@ -83,6 +105,7 @@ export class WeaveDoc {
   }
 
   detachTransport(): void {
+    this.sync.stop();
     this.unsubscribeTransport?.();
     this.unsubscribeTransport = undefined;
     this.transport?.disconnect();
@@ -118,17 +141,9 @@ export class WeaveDoc {
     return this.root.state();
   }
 
-  /** Triggers 1-RTT bidirectional anti-entropy sync (e.g. when coming back online). */
+  /** Compares this document with the ones of the others, and exchanges what differs (e.g. when coming back online). */
   requestSync(): void {
-    if (!this.transport) return;
-    const hlc = this.tick();
-    this.transport.send({
-      type: "SYNC_REQ",
-      room: this.room,
-      from: this.nodeId,
-      hlc,
-      state: this.state()
-    });
+    if (this.transport) this.sync.request();
   }
 
   /**
@@ -526,34 +541,12 @@ export class WeaveDoc {
 
   private handleMessage(message: WireMessage): void {
     if (message.room !== this.room || message.from === this.nodeId) return;
-    if ((message.type === "DELTA" || message.type === "SYNC_REQ" || message.type === "SYNC_RES") && !isHLC(message.hlc)) return;
+    this.sync.see(message);
+    if (!("hlc" in message) || !isHLC(message.hlc)) return;
 
-    if (message.type === "DELTA") {
-      this.clock = receiveHLC(this.clock, message.hlc, this.now());
-      this.mergeState(message.patch);
-      return;
-    }
-
-    if (message.type === "SYNC_REQ") {
-      this.clock = receiveHLC(this.clock, message.hlc, this.now());
-      this.mergeState(message.state);
-      const replyClock = this.tick();
-      this.transport?.send({
-        type: "SYNC_RES",
-        room: this.room,
-        from: this.nodeId,
-        to: message.from,
-        hlc: replyClock,
-        state: this.state()
-      });
-      return;
-    }
-
-    if (message.type === "SYNC_RES") {
-      if (message.to !== this.nodeId) return;
-      this.clock = receiveHLC(this.clock, message.hlc, this.now());
-      this.mergeState(message.state);
-    }
+    this.clock = receiveHLC(this.clock, message.hlc, this.now());
+    if (message.type === "DELTA") this.mergeState(message.patch);
+    else this.sync.receive(message);
   }
 
   private notify(source: "local" | "remote"): void {

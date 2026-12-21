@@ -127,7 +127,15 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     room: options.room,
     schema: options.schema.shared,
     transport: options.transport,
-    now: options.now
+    now: options.now,
+    syncTurns: {
+      ms: options.syncTurnMs ?? 300,
+      later: (run, ms) => {
+        const timer = setTimeout(run, ms);
+        (timer as unknown as { unref?: () => void }).unref?.();
+        return () => clearTimeout(timer);
+      }
+    }
   });
   const history = new UndoManager(doc, { now: options.now });
 

@@ -191,7 +191,8 @@ describe("undoing in a list", () => {
     alice.doc.listMove("notes", alice.id(2), 0);
     bob.doc.listPush("notes", note("d"));
     alice.history.undo();
-    expect(texts(both("notes"))).toBe("a b c d");
+    // Where `c` was: right after `b`, like `d`, whose order with it is only the same for everyone
+    expect(["a b c d", "a b d c"]).toContain(texts(both("notes")));
     alice.history.redo();
     expect(texts(both("notes"))).toBe("c a b d");
     bob.doc.listMove("notes", bob.id(0), 3);
