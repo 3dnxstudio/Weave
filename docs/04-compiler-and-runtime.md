@@ -32,7 +32,7 @@ Inside `@weave/runtime`:
 | `board.ts` | Viewport of a board: camera, gestures and lasso |
 | `shapes.ts` | Shapes, attached lines, and frames with their handles |
 | `press.ts` | Follows a press, and tells a drag from a click |
-| `storage.ts` | Offline copy of the room (IndexedDB) |
+| `storage.ts` | Offline copy of the room (IndexedDB), one for each open page |
 | `transports.ts` | Tabs of the same browser (`BroadcastChannel`) and relay (WebSocket) |
 | `crypto-transport.ts` | Encryption, over any other transport |
 | `webrtc-transport.ts` | Direct connections, over the relay or the encrypted transport |
@@ -52,7 +52,10 @@ Source (.wv)
 3. analyzer.ts    → Symbol table (local / shared / presence / computed / action / component)
    │                List provenance tracking (e.g., filteredNotes -> notes)
    │                Static checks (E001–E010, W001–W004), E009 being for styles (style.ts)
-   │                CRDT schema inference (AppSchema)
+   │                CRDT schema inference (AppSchema), in infer-schema.ts
+   ▼
+   check-types.ts → What each value is, when it is sure: fields, methods, operations,
+   │                arguments of actions (E004, E008, E011, W005, W006)
    ▼
 4. codegen.ts     → Clean ES Module exporting { appMeta, schema, createProgram, mount }
    │

@@ -1,7 +1,7 @@
 # Weave (`.wv`)
 
 > **A multiplayer-first, offline-first web programming language.**  
-> Write your web app as if it were 100% local: the compiler infers the CRDTs, wires real-time presence, handles offline merges without conflict, and emits fine-grained reactive DOM code.
+> Write your web app as if it were 100% local: the compiler infers the CRDTs, wires real-time presence, handles offline merges without conflict, and emits reactive DOM code, without a virtual DOM.
 
 [![CI](https://github.com/3dnxstudio/Weave/actions/workflows/ci.yml/badge.svg)](https://github.com/3dnxstudio/Weave/actions/workflows/ci.yml)
 [![Live Playground](https://img.shields.io/badge/Live%20Playground-Try%20in%20Browser-6366f1?logo=googlechrome&logoColor=white)](https://3dnxstudio.github.io/Weave/)
@@ -94,7 +94,7 @@ The compiler inspects every write site for each `shared` variable (including lis
 | `push` / `insert` / `move` / `remove` | **OR-List** (fractional base-62 order keys) | Concurrent inserts, moves & removes converge, and moving an item keeps concurrent edits |
 | Text with `@text`, also in the items of a list | **RGA text** | Merges what several people write, letter by letter |
 | Nested object `{ ... }` | **CRDT-Map** | Field-by-field merge (edit text + upvote concurrently) |
-| Invalid distributed ops (`peers` write, mixed `=` & `+=`) | **Diagnostics `E001`–`E010`, `W001`–`W004`** | Caught **at compile time** with Rust/Elm-style hints |
+| Invalid distributed ops (`peers` write, mixed `=` & `+=`), misspelled fields and methods | **Diagnostics `E001`–`E011`, `W001`–`W006`** | Caught **at compile time** with Rust/Elm-style hints |
 
 ---
 
@@ -104,7 +104,7 @@ The compiler inspects every write site for each `shared` variable (including lis
 flowchart TB
     subgraph BUILD["Build: weave check, build, dev, or live in the Playground"]
         direction LR
-        WV["app.wv"] --> COMPILER["@weave/compiler<br/>Lexer → Parser<br/>→ Analyzer → Codegen"]
+        WV["app.wv"] --> COMPILER["@weave/compiler<br/>Lexer → Parser<br/>→ Analyzer → Type checks<br/>→ Codegen"]
         COMPILER --> MODULE["ES module<br/>+ CRDT schema"]
         COMPILER --> EDITOR["VS Code extension<br/>errors, tooltips"]
     end
@@ -188,7 +188,7 @@ code --install-extension packages/vscode/build/weave.vsix
 ## Roadmap
 
 - [x] **M0 — CRDT Core & Convergence Proof**: HLC, `LWWRegister`, `PNCounter`, `CRDTMap`, `ORList` (base-62 order keys), `WeaveDoc` (1-RTT bidirectional anti-entropy), `VirtualNetwork`, and 1,000-scenario chaotic fuzzing (100% convergence)
-- [x] **M1 — Compiler & Runtime v0**: Lexer (with `"${...}"` interpolation), Parser, CRDT inference through `computed` provenance, diagnostics `E001`–`E005` / `W001`–`W002`, ES module codegen, fine-grained DOM runtime with keyed `$id` Proxy reconciliation, `PresenceManager`, `BroadcastChannelTransport`, and `weave check`
+- [x] **M1 — Compiler & Runtime v0**: Lexer (with `"${...}"` interpolation), Parser, CRDT inference through `computed` provenance, diagnostics `E001`–`E005` / `W001`–`W002`, ES module codegen, reactive DOM runtime with keyed `$id` Proxy reconciliation, `PresenceManager`, `BroadcastChannelTransport`, and `weave check`
 - [x] **M2 — Interactive Split-Screen Playground**: Live `.wv` editor (< 2 ms compile), 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, live delta/schema/JS inspector, live state preservation across edits, `#code=` shareable URLs, and standalone real-tab mode (`BroadcastChannel`) — static bundle of about **80 kB gzipped**
 - [x] **M3 — Full CLI, Offline Persistence & Cross-Device Relay**: Schema-blind `@weave/relay` WebSocket server, `WebSocketRelayTransport` with exponential reconnect, `IndexedDBStorage` offline persistence, `slider`/`select` components, scoped effect disposal, and `weave check` / `weave build` (single-file HTML) / `weave dev` (LAN-ready PC ↔ phone sync)
 - [x] **v0.3.0 — Movable lists**: `move` and `batch` keep concurrent edits when items are reordered, *Team Board* Kanban example, Playground with scope colors, live packets and a guided offline scenario
@@ -213,12 +213,12 @@ code --install-extension packages/vscode/build/weave.vsix
 | [docs/README.md](docs/README.md) | Documentation index and reading order |
 | [docs/00-overview.md](docs/00-overview.md) | Executive summary: thesis, core design, current status |
 | [docs/01-motivation-and-prior-art.md](docs/01-motivation-and-prior-art.md) | The 5-layer tax of collaborative web apps & comparison with existing tools |
-| [docs/02-language-spec.md](docs/02-language-spec.md) | Complete syntax, EBNF grammar, static rules `E000`–`E010` and `W001`–`W004`, and annotated examples |
+| [docs/02-language-spec.md](docs/02-language-spec.md) | Complete syntax, EBNF grammar, static rules `E000`–`E011` and `W001`–`W006`, and annotated examples |
 | [docs/03-crdt-and-sync-model.md](docs/03-crdt-and-sync-model.md) | CRDT math, HLC, base-62 order keys, 1-RTT sync protocol, transports & honest limits |
 | [docs/04-compiler-and-runtime.md](docs/04-compiler-and-runtime.md) | Compiler pipeline, real generated JS output, diagnostics, and reactive DOM runtime |
 | [docs/05-playground-and-demo.md](docs/05-playground-and-demo.md) | Split-screen Playground architecture and scripted 3-minute live demo |
 | [docs/06-roadmap-and-scope.md](docs/06-roadmap-and-scope.md) | Scope triage (Core / V1 / V1+ / Out of Scope), milestones M0–M5, and risks |
-| [docs/07-dev-plan-m3.md](docs/07-dev-plan-m3.md) | **Contributor execution plan**: package readiness matrix + parallel tickets (`M3-A1`–`M3-B3`) |
+| [docs/07-dev-plan-m3.md](docs/07-dev-plan-m3.md) | History: the plan of M3, completed in `v0.2.0` |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Two-developer parallel workflow (Track A / Track B) and coding conventions |
 | [CHANGELOG.md](CHANGELOG.md) | Version history and release notes |
 

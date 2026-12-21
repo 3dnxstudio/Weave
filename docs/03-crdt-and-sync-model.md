@@ -120,6 +120,14 @@ export type WireMessage =
 - **Batches:** `WeaveDoc.batch(fn)` joins the patches of every write made by `fn` (`joinStates` in `join.ts`) and sends a single `DELTA`. Merging it gives the same result as merging the patches one by one.
 - **Reconnect / Join (1-RTT bidirectional sync):** calling `requestSync()` sends `SYNC_REQ` carrying the peer's current state. Every online peer immediately merges that state (pulling the reconnecting peer's offline changes in 0 extra hops) and replies with `SYNC_RES` carrying its own state. Both sides converge in **one round-trip**.
 
+- **What is received is checked** (`validate.ts`): the parts of a state that are not valid are left out, and the rest is merged. The same goes for what the browser has saved.
+- **Other versions of the program** (`versions.ts`): a field that the program does not declare, or declares as another kind, is kept next to the others (`others`), saved and sent with them. A counter that becomes a register, or the opposite, goes on from its value.
+- **Wrong clocks:** a clock more than an hour ahead is not followed, as it would spread to the whole room. A write that replaces what such a clock has written is dated just after it, so that nothing stays locked.
+
+### Local Copy (`IndexedDBStorage`)
+- **When:** at once for a first change, then every 150 ms while others keep coming, less often in a large room, and when the page is hidden or closed.
+- **One copy for each open page**, so that two tabs that cannot reach each other do not erase what the other has saved. The next page to load joins them, in a single transaction. Two tabs without network therefore see each other's changes after a reload.
+
 ### Ephemeral Presence Protocol (`PresenceManager`)
 - **Throttled broadcast:** max ~30 Hz (`33 ms` default) to prevent flooding on mouse moves. The last update of a burst is always sent when the window ends.
 - **Heartbeat & TTL:** periodic heartbeat every `2 s`; peers silent for `6 s` are automatically pruned.
@@ -136,6 +144,8 @@ A room whose link ends with `#key=...` is encrypted end to end. Browsers never s
 - **Name of the room:** the relay gets a name derived from the key. Two keys therefore make two rooms, even under the same name.
 - **Saved data:** what a browser saves is kept apart for each key. It is not encrypted there.
 - **Never in clear by accident:** altered messages, other keys and messages in clear are ignored. With a damaged key, or on a page without HTTPS, where browsers have no encryption, the app shows an error and does not connect.
+
+**Exposing a relay on the Internet:** see its [options](../packages/relay/README.md#on-the-internet), which limit the size and the rate of messages, the pages that can connect, and who can enter. The one of `weave dev` only accepts the pages that it gives.
 
 What the relay still sees: random peer identifiers, their IP address, when they are connected, and the number, size and time of the messages. What encryption does not do: anyone with the link can read and write, and a key cannot be withdrawn. To exclude someone, open a room with a new link.
 

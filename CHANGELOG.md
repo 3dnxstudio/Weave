@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Mistakes found before the app runs: a misspelled field or method (`E004`, with the closest name), an operation with a list or an object (`E011`), and a wrong number of arguments for an action (`E008`). Two warnings: `n = n + 1` on a shared number, which loses concurrent changes (`W005`), and a write to a field that the items do not have (`W006`).
+- Options of the relay: size and rate of messages, number of clients, allowed pages, and `authorize`.
+
+### Changed
+- A program with one of the mistakes above no longer compiles.
+- The items of a list of texts or numbers are the values themselves. They were objects with a `value` until now: `tag.value` is an error that says what to write.
+- `weave dev` only accepts connections from the pages that it gives.
+- `storageDebounceMs` is now `storageIntervalMs`, as it no longer waits for changes to stop.
+
+### Fixed
+- **Lost changes:** nothing was saved in the browser while changes kept coming, nor for a page closed or reloaded right after one.
+- **Lost changes:** two tabs that could not reach each other erased what the other had saved.
+- **Lost data:** renaming a shared variable or a field, or replacing `n += 1` with `n = n + 1`, erased what rooms held.
+- An invalid message, or a too large one, stopped the relay and `weave dev`. So did a request for the address `//`.
+- A client of the relay could take the identifier of another one, or make it look gone.
+- A peer whose clock was years ahead carried away the ones of the whole room, and invalid data could stop a merge halfway.
+- Lists of texts or numbers showed `[object Object]`, or did not follow their changes.
+- An error in one expression of the view froze everything after it.
+
 ## [0.15.0] - 2026-12-21
 
 ### Added

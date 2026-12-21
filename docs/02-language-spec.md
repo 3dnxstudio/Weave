@@ -48,6 +48,24 @@ When the compiler's automatic inference needs an explicit override, annotate a `
 | `shared items = []` | `items = []` | Removes the items seen locally. Items pushed concurrently by other peers survive |
 | | `items = items.filter(i -> !i.done)` | Removes the items filtered out. Reordering this way is not supported, use `move` |
 
+### Changing a Program that Already Has Rooms
+
+A room keeps what it holds when the program changes, even if the new version does not use it any more:
+
+- **Renaming or removing** a variable, or a field, hides what it held. It is still saved and sent with the rest, and comes back with its name. A new name starts from its initial value.
+- **Counter or register:** the value goes on when `n += 1` becomes `n = n + 1`, or the opposite. The same is true when `@text` is added or removed.
+- **Anything else**, such as a list that becomes a number, starts from its new initial value, and what it held is kept aside.
+- **Two versions at the same time:** those who still have the former one open keep working on what both understand. After a change of kind, each side may miss what the other writes until everyone has the new version. Nothing of it is lost.
+
+### Lists of Simple Values
+
+```weave
+shared tags = ["red", "blue"]
+view { for tag in tags { text(tag) button("✕", on click: tags.remove(tag)) } }
+```
+
+A text or a number in a list has no identity: use it as it is, and `tags.contains("red")` or `tags.filter(t -> t != "red")` work as expected. `remove` and `move` take the first item with this value. For items that can be the same, or that have to be changed, use objects.
+
 ### Writing to a `shared` List
 
 | Call | Effect |
@@ -141,9 +159,9 @@ action collect() {
 
 Actions can mutate the fields of a parameter when every call passes an item of the same shared list: `action upvote(note) { note.votes += 1 }`. Until the view uses the action, its list is unknown: the program still compiles, with a `W003` warning.
 
-## 3. Compile-Time Diagnostics (`E000`–`E010`, `W001`–`W004`)
+## 3. Compile-Time Diagnostics (`E000`–`E011`, `W001`–`W006`)
 
-All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `parser.ts`, `security.ts` and `style.ts`, formatted with source excerpts and hints by `packages/compiler/src/diagnostics.ts`:
+All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `infer-schema.ts`, `check-types.ts`, `parser.ts`, `security.ts` and `style.ts`, formatted with source excerpts and hints by `packages/compiler/src/diagnostics.ts`:
 
 | Code | Severity | Rule | Forbidden Example | Compiler Message Summary |
 |---|---|---|---|---|
@@ -151,17 +169,22 @@ All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `p
 | `E001` | Error | `peers`, `me`, and `network` are strictly read-only | `p.cursor.x = 0` inside `for p in peers` | Cannot mutate read-only peer/built-in state |
 | `E002` | Error | Mixed CRDT mutation operators without annotation | `shared n = 0` mutated with both `n += 1` and `n = 0` | Conflicting CRDT inference (`@counter` vs `@lww`) |
 | `E003` | Error | Direct state mutation inside `view` | `view { count += 1 }`, `text(undo())`, `text(sound("end"))` | Mutations are only allowed inside `action`, `on`, or `bind:` |
-| `E004` | Error | Unknown identifier or component, or duplicate declaration | `text(missingVar)`, `buton("Add")` | Symbol not found in current scope. A misspelled component comes with the closest name |
+| `E004` | Error | Unknown identifier, component, field or method, or duplicate declaration | `text(missingVar)`, `buton("Add")`, `note.titel`, `notes.fliter(...)` | Not found, with the closest name if it looks like a typing mistake. Fields are those that the program gives to the items or to the object |
 | `E005` | Error | Non-deterministic call in `computed` | `computed r = random()` | `computed` expressions must be pure (`random`, `now`, `uid` forbidden) |
 | `E006` | Error | Assignment that cannot be synced | `settings.pos.x = 1`, `notes = notes.sort()` | Nested fields, sorted lists, list writes on a filtered copy, a parameter that is not always an item of one shared list, or a misplaced `@text` |
 | `E007` | Error | Name giving access to JavaScript internals | `"".constructor`, `{ __proto__: x }` | `constructor`, `prototype` and names starting with `__` are reserved |
-| `E008` | Error | Argument or event a component does not support | `text("x", onclick: "...")`, `modal` without `on close:`, `TaskCard()` without its task | Only the arguments and events listed in section 5, or declared by the component, are accepted |
+| `E008` | Error | Argument or event a component does not support | `text("x", onclick: "...")`, `modal` without `on close:`, `TaskCard()` without its task, `add(1)` for `action add(a, b)` | Only the arguments and events listed in section 5, or declared by the component or the action, are accepted |
 | `E009` | Error | Style that could leave its app or load something | `style { card { background: url(...) } }`, `body { ... }` | Only components, `.classes`, states, `@media`, `@keyframes` and a list of functions are available |
 | `E010` | Error | Initial value that is only known once the app runs | `shared x = random(0, 1)`, `local name = me.name` | Operations between fixed values are fine: `60 * 1000`. For the rest, set the variable in an action or an event |
+| `E011` | Error | Operation with a list or an object | `total = notes + 1` | Use `.count`, or one of its fields |
 | `W001` | Warning | Unused `shared` variable | `shared ghost = 0` never read | Variable is synced over the network but never read |
 | `W002` | Warning | High-frequency `shared` mutation in `on move` | `view on move(e) -> sharedPos = ...` | `on move` fires at 60 Hz; use `presence` instead of `shared` |
 | `W003` | Warning | Component, or action that mutates a parameter, not used in the view | `action up(note) { note.votes += 1 }` without `up(note)` in the view | The shared list behind a parameter is unknown until it is called |
 | `W004` | Warning | `draggable:` without any `on drop`, or the opposite | `card(draggable: task)` alone | Items could be dragged but not dropped, or nothing could be dropped |
+| `W005` | Warning | Shared count written with `=` | `n = n + 1` | Two concurrent changes only count for one: use `n += 1`, or `@lww` if the last one must win |
+| `W006` | Warning | Write to a field that the items are not given | `note.titel = "x"` | Probably a typing mistake. Otherwise, give it to the items with its initial value |
+
+The compiler only speaks about types when it is sure. What it cannot follow, such as an item that comes from a variable, is accepted as it is.
 
 ## 4. Grammar (EBNF — Implemented V0)
 

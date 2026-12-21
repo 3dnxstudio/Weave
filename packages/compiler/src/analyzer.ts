@@ -1,4 +1,4 @@
-import { initialItemId, type AppSchema, type CRDTFieldSchema } from "@weave/crdt";
+import { initialItemId, type AppSchema } from "@weave/crdt";
 import { INSTRUCTIONS, instructionOf } from "./ast.js";
 import type {
   AssignOp,
@@ -16,8 +16,10 @@ import type {
   ViewNode
 } from "./ast.js";
 import { closestName, isComponentName, matchComponentCall } from "./components.js";
+import { emptyMutationRecord, inferSchema, recordMutation, type FieldInfo, type MutationRecord } from "./infer-schema.js";
 import { readShortcut } from "./keys.js";
 import { checkSecurity } from "./security.js";
+import { evalStaticLiteral, isTextExpr, mayBeText } from "./static-values.js";
 import { COMPONENTS } from "./style.js";
 import type { Diagnostic, ScopeKind, SourceSpan } from "./types.js";
 
@@ -59,24 +61,6 @@ export interface AnalysisResult {
   diagnostics: Diagnostic[];
 }
 
-interface MutationRecord {
-  hasAssign: boolean;
-  hasAddSub: boolean;
-  assignSpan?: SourceSpan;
-  addSubSpan?: SourceSpan;
-}
-
-interface FieldInfo {
-  initial: unknown;
-  /** True once `initial` comes from a declaration or pushed item rather than from a mutation site. */
-  seeded: boolean;
-  /** Known to hold a string, so `+=` concatenates instead of counting. */
-  isText: boolean;
-  /** Declared with `@text`, in at least one place. */
-  isSharedText?: boolean;
-  mutations: MutationRecord;
-}
-
 const BUILTINS = new Set(["me", "peers", "network"]);
 const NON_DETERMINISTIC = new Set(["random", "now", "uid"]);
 /** Functions of the language, with the number of arguments they need. A program may declare its own instead. */
@@ -91,92 +75,6 @@ const OVERLAYS = new Set(["modal", "drawer"]);
 const DRAWN = new Set(["sprite", "rect", "ellipse", "line", "arrow", "frame"]);
 /** Events that a single component gives. */
 const OWN_EVENTS = new Map([["lasso", "viewport"], ["resize", "frame"]]);
-
-/** Result of an operation between two known values, as the generated code would give it. */
-function evalOperation(op: string, left: unknown, right: unknown): unknown {
-  const [a, b] = [left as number, right as number];
-  switch (op) {
-    case "+":
-      return a + b;
-    case "-":
-      return a - b;
-    case "*":
-      return a * b;
-    case "/":
-      return a / b;
-    case "==":
-      return left === right;
-    case "!=":
-      return left !== right;
-    case "<":
-      return a < b;
-    case "<=":
-      return a <= b;
-    case ">":
-      return a > b;
-    case ">=":
-      return a >= b;
-    case "&&":
-      return left && right;
-    case "||":
-      return left || right;
-    default:
-      return null;
-  }
-}
-
-/** Value known before the app starts. `refer` gives the one of an expression about another variable. */
-function evalStaticLiteral(expr: ExprNode, refer: (expr: ExprNode) => unknown): unknown {
-  switch (expr.kind) {
-    case "Literal":
-      return expr.value;
-    case "Array":
-      return expr.elements.map((element) => evalStaticLiteral(element, refer));
-    case "Object": {
-      const obj: Record<string, unknown> = {};
-      for (const prop of expr.properties) {
-        obj[prop.key] = evalStaticLiteral(prop.value, refer);
-      }
-      return obj;
-    }
-    case "Unary": {
-      const v = evalStaticLiteral(expr.operand, refer);
-      if (expr.op === "-" && typeof v === "number") return -v;
-      if (expr.op === "!") return !v;
-      return null;
-    }
-    case "Binary":
-      return evalOperation(expr.op, evalStaticLiteral(expr.left, refer), evalStaticLiteral(expr.right, refer));
-    case "Template":
-      return expr.parts.map((part) => (part.kind === "expr" ? String(evalStaticLiteral(part.expr, refer) ?? "") : part.value)).join("");
-    default:
-      return refer(expr) ?? null;
-  }
-}
-
-function isTextExpr(expr: ExprNode): boolean {
-  return expr.kind === "Template" || (expr.kind === "Literal" && typeof expr.value === "string");
-}
-
-/** False for what is certainly not a text. The value of a variable is only known when the app runs. */
-function mayBeText(expr: ExprNode): boolean {
-  if (expr.kind === "Literal") return typeof expr.value === "string";
-  return !["Array", "Object", "Lambda", "Unary"].includes(expr.kind);
-}
-
-function emptyMutationRecord(): MutationRecord {
-  return { hasAssign: false, hasAddSub: false };
-}
-
-function recordMutation(rec: MutationRecord, op: AssignOp, span: SourceSpan): void {
-  if (op === "=") {
-    rec.hasAssign = true;
-    rec.assignSpan ??= span;
-  } else {
-    rec.hasAddSub = true;
-    rec.addSubSpan ??= span;
-  }
-}
 
 /** After a syntax error, what follows may be read as components: their names are then not worth an error each. */
 export function analyze(program: ProgramNode, hasSyntaxErrors = false): AnalysisResult {
@@ -412,7 +310,6 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
     if (expr.kind === "Ident") return expr;
     return expr.kind === "Member" || expr.kind === "Index" ? rootOf(expr.object) : undefined;
   };
-  const rootIdentOf = (expr: ExprNode): string | undefined => rootOf(expr)?.name;
 
   /** True when the value of `expr` depends on a parameter that is not resolved yet. */
   const isPending = (expr: ExprNode, scopes: Map<string, ScopeEntry>[]): boolean => {
@@ -1319,161 +1216,17 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
     });
   }
 
-  // 3. Infer CRDT schema and emit E002 & W001 diagnostics
-  const sharedSchema: Record<string, CRDTFieldSchema> = {};
-  const localSchema: Record<string, unknown> = {};
-  const presenceSchema: Record<string, unknown> = {};
-
-  const inferFieldSchema = (label: string, info: FieldInfo, declSpan: SourceSpan): CRDTFieldSchema => {
-    const { hasAssign, hasAddSub, assignSpan } = info.mutations;
-    if (info.isSharedText) {
-      return { kind: "rga-text", initial: typeof info.initial === "string" ? info.initial : "" };
-    }
-    if (info.isText || !hasAddSub) {
-      return { kind: "lww", initial: info.initial };
-    }
-    if (hasAssign) {
-      diagnostics.push({
-        code: "E002",
-        severity: "error",
-        message: `Conflicting CRDT inference on '${label}': '=' and '+='/'-=' are mixed.`,
-        hint: "Use only '+='/'-=' for a distributed counter, or '=' for an LWW register.",
-        span: assignSpan ?? declSpan
-      });
-      return { kind: "lww", initial: info.initial };
-    }
-    return { kind: "pn-counter", initial: typeof info.initial === "number" ? info.initial : 0 };
-  };
-
-  for (const st of program.states) {
-    const initVal = evalStaticLiteral(st.init, (expr) => {
-      const identity = initialIdentity(expr);
-      const isUnknown = diagnostics.some(({ code, span }) => code === "E004" && span.offset === expr.span.offset);
-      if (identity === undefined && !isUnknown) {
-        diagnostics.push({
-          code: "E010",
-          severity: "error",
-          message: `The initial value of '${st.name}' must be known before the app starts.`,
-          hint: "Write a fixed value, such as 0 or \"\", then change the variable in an action or an event.",
-          span: expr.span
-        });
-      }
-      return identity;
-    });
-
-    if (st.scope === "local") {
-      localSchema[st.name] = initVal;
-      continue;
-    }
-
-    if (st.scope === "presence") {
-      presenceSchema[st.name] = initVal;
-      continue;
-    }
-
-    // W001: unused shared variable
-    if (!readShared.has(st.name)) {
-      const usedViaComputed = program.computeds.some(
-        (c) => symbols.get(c.name)?.sourceSharedList === st.name
-      );
-      if (!usedViaComputed) {
-        diagnostics.push({
-          code: "W001",
-          severity: "warning",
-          message: `Shared variable '${st.name}' is synced over the network but never read.`,
-          hint: "Display it in 'view' or remove it if unused.",
-          span: st.span
-        });
-      }
-    }
-
-    // Shared text edited character by character -> RGA text
-    if (st.annotation === "text") {
-      if (!isTextExpr(st.init)) {
-        diagnostics.push({
-          code: "E006",
-          severity: "error",
-          message: `'@text' is for text, but '${st.name}' does not start with one.`,
-          hint: `Give it a text as initial value (e.g. shared ${st.name} @text = "").`,
-          span: st.init.span
-        });
-      }
-      sharedSchema[st.name] = { kind: "rga-text", initial: typeof initVal === "string" ? initVal : "" };
-      continue;
-    }
-
-    // Shared array -> ORList
-    if (st.init.kind === "Array") {
-      const content = st.init.elements.length > 0 ? { initial: initVal as unknown[] } : {};
-      const fieldsMap = listItemFields.get(st.name);
-      if (fieldsMap && fieldsMap.size > 0) {
-        const fields: Record<string, CRDTFieldSchema> = {};
-        for (const [fName, fInfo] of fieldsMap.entries()) {
-          // An item starts with the text it is given, or with none
-          const info = fInfo.isSharedText ? { ...fInfo, initial: "" } : fInfo;
-          fields[fName] = inferFieldSchema(`${st.name}[].${fName}`, info, st.span);
-        }
-        sharedSchema[st.name] = {
-          kind: "or-list",
-          item: { kind: "crdt-map", fields },
-          ...content
-        };
-      } else {
-        sharedSchema[st.name] = {
-          kind: "or-list",
-          item: { kind: "lww", initial: null },
-          ...content
-        };
-      }
-      continue;
-    }
-
-    // Shared object -> CRDTMap
-    if (st.init.kind === "Object") {
-      const fields: Record<string, CRDTFieldSchema> = {};
-      const dynamicAssign = dynamicObjectAssigns.get(st.name);
-      for (const [fName, fInfo] of objectFields.get(st.name) ?? []) {
-        if (dynamicAssign) recordMutation(fInfo.mutations, "=", dynamicAssign);
-        fields[fName] = inferFieldSchema(`${st.name}.${fName}`, fInfo, st.span);
-      }
-      sharedSchema[st.name] = { kind: "crdt-map", fields };
-      continue;
-    }
-
-    // Shared scalar -> PN-Counter or LWW-Register
-    const mut = getRootMut(st.name);
-    const isText = isTextExpr(st.init);
-    if (mut.hasAssign && mut.hasAddSub && !st.annotation && !isText) {
-      diagnostics.push({
-        code: "E002",
-        severity: "error",
-        message: `Conflicting CRDT inference on shared variable '${st.name}': '=' and '+='/'-=' are mixed.`,
-        hint: "Add '@lww' for Last-Write-Wins overwrites or '@counter' for a commutative counter.",
-        span: mut.assignSpan ?? st.span
-      });
-    }
-
-    if (st.annotation === "counter" || (mut.hasAddSub && st.annotation !== "lww" && !isText)) {
-      sharedSchema[st.name] = {
-        kind: "pn-counter",
-        initial: typeof initVal === "number" ? initVal : 0
-      };
-    } else {
-      sharedSchema[st.name] = {
-        kind: "lww",
-        initial: initVal
-      };
-    }
-  }
+  // 3. Infer the CRDT schema
+  const schema = inferSchema(
+    program,
+    { symbols, readShared, rootMutations, listItemFields, objectFields, dynamicObjectAssigns, initialIdentity },
+    diagnostics
+  );
 
   diagnostics.push(...checkSecurity(program));
 
   return {
-    schema: {
-      shared: sharedSchema,
-      local: localSchema,
-      presence: presenceSchema
-    },
+    schema,
     symbols,
     forProvenance,
     mutationTargets,
