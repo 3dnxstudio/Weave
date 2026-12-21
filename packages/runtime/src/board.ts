@@ -121,7 +121,9 @@ export function mountViewport(
     el.style.setProperty("--wv-grid-x", `${(-x * zoom) % step}px`);
     el.style.setProperty("--wv-grid-y", `${(-y * zoom) % step}px`);
   };
-  app.effect(() => show(cameraFrom(read?.())));
+  // Without a variable to follow, nothing else than the user moves it: an effect would put it back at each change
+  if (read) app.effect(() => show(cameraFrom(read())));
+  else show(camera);
   const move = (next: Camera): void => {
     show(next);
     write?.(next);

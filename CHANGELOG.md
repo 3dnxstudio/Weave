@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A peer whose clock was years ahead carried away the ones of the whole room, and invalid data could stop a merge halfway.
 - Lists of texts or numbers showed `[object Object]`, or did not follow their changes.
 - An error in one expression of the view froze everything after it.
+- A `viewport` without `bind:` went back to its start as soon as anything changed in the app.
 
 ## [0.15.0] - 2026-12-21
 
