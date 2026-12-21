@@ -12,6 +12,8 @@ export interface CreateAppOptions {
   userColor?: string;
   schema: AppSchema;
   transport?: SyncTransport;
+  /** Images that the program can show: their name, then their content (`data:image/...`). */
+  images?: Readonly<Record<string, string>>;
   /** Optional local state persistence adapter (e.g. IndexedDBStorage or MemoryStorage). */
   storage?: StateStorage;
   /** Time in ms between two snapshots written to storage while changes keep coming (default: 150 ms). */
@@ -70,6 +72,8 @@ export interface WeaveAppInstance {
   readonly nodeId: NodeId;
   readonly me: LocalIdentity;
   readonly doc: WeaveDoc;
+  /** Address of an image of the program, `undefined` if it has none of this name. */
+  imageOf(name: unknown): string | undefined;
   readonly peers: PeersList;
   readonly network: NetworkStatus;
   /** Resolves once initial storage hydration (if configured) completes. */

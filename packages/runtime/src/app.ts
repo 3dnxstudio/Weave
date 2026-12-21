@@ -283,6 +283,11 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
       return makePeersList();
     },
 
+    imageOf(name: unknown): string | undefined {
+      // Never the name itself: it can come from another peer, and would make the browser call the address it gives
+      const { images = {} } = options;
+      return typeof name === "string" && Object.hasOwn(images, name) ? images[name] : undefined;
+    },
     getShared(key: string): unknown {
       return doc.root.get(key).value();
     },

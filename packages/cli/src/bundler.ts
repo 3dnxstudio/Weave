@@ -4,9 +4,12 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile, formatDiagnostics, type CompileResult } from "@weave/compiler";
 import { build as esbuild } from "esbuild";
+import { loadImages } from "./images.js";
 
 export interface BundleHtmlOptions {
   fileName?: string;
+  /** Folder of the program, where its images are. Without it, they are missing. */
+  folder?: string;
   /** Optional WebSocket relay URL (or `"auto"` in dev mode to connect to `ws://<host>/__weave_ws`). */
   relayUrl?: string | "auto";
   /** Give a key to the rooms opened without one, so that they are always encrypted. Needs a relay. */
@@ -76,9 +79,10 @@ export async function bundleWeaveToHtml(
 ): Promise<BundleHtmlResult> {
   const fileName = options.fileName ?? "app.wv";
   const compileResult = compile(source);
-  const diagnosticsText = formatDiagnostics(source, compileResult.diagnostics, fileName);
+  const { images, diagnostics } = options.folder ? loadImages(compileResult, options.folder) : { images: {}, diagnostics: [] };
+  const diagnosticsText = formatDiagnostics(source, [...compileResult.diagnostics, ...diagnostics], fileName);
 
-  if (!compileResult.ok) {
+  if (!compileResult.ok || diagnostics.length > 0) {
     return {
       ok: false,
       html: "",
@@ -151,7 +155,8 @@ ${encryption}${direct}${tabs}
     nodeId: "peer-" + Math.random().toString(36).slice(2, 12),
     identity: rt.browserIdentity(params.get("name")),
     transport,
-    storage: ${storageExpr}
+    storage: ${storageExpr},
+    images: ${JSON.stringify(images)}
   }));
 }
 

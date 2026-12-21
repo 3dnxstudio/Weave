@@ -199,7 +199,7 @@
         },
         {
           "name": "entity.name.tag.weave",
-          "match": "\\b(?:(?:header|main|section|row|col|grid|card|canvas|viewport|rect|ellipse|line|arrow|frame|empty|title|text|badge|tag|avatar|modal|drawer|button|input|textarea|checkbox|slider|select|cursor|stage|sprite|status_bar)(?=\\s*[({])|(?:divider|spacer)\\b)"
+          "match": "\\b(?:(?:header|main|section|row|col|grid|card|canvas|viewport|rect|ellipse|line|arrow|frame|empty|title|text|image|badge|tag|avatar|modal|drawer|button|input|textarea|checkbox|slider|select|cursor|stage|sprite|status_bar)(?=\\s*[({])|(?:divider|spacer)\\b)"
         },
         {
           "name": "entity.name.tag.weave",

@@ -1,11 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync, watch } from "node:fs";
+import { existsSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { createServer, type Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { networkInterfaces } from "node:os";
 import { basename, dirname, resolve } from "node:path";
+import { compile } from "@weave/compiler";
 import { attachRelayToHttpServer } from "@weave/relay";
 import { bundleWeaveToHtml, reloadScript } from "../bundler.js";
+import { loadImages } from "../images.js";
 
 export interface DevServerOptions {
   port?: number;
@@ -57,10 +59,28 @@ export async function startDevServer(
   const fileName = basename(absPath);
   const host = options.host ?? "0.0.0.0";
   const requestedPort = options.port ?? 3000;
-  /** Changes with the program, and with the options of the server. */
+  const folder = dirname(absPath);
+  /** Changes with the program, its images, and the options of the server. */
   const versionOf = (source: string): string => {
     const { e2e, p2p, iceServers } = options;
-    return createHash("sha256").update(JSON.stringify([source, e2e, p2p, iceServers])).digest("base64url");
+    const images = loadImages(compile(source), folder);
+    follow([folder, ...images.folders]);
+    return createHash("sha256").update(JSON.stringify([source, images.stamp, e2e, p2p, iceServers])).digest("base64url");
+  };
+
+  // Folders, since many editors save by replacing the file. A save gives several events
+  const watchers = new Map<string, FSWatcher>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const follow = (folders: string[]): void => {
+    for (const each of folders) {
+      if (watchers.has(each) || !existsSync(each)) continue;
+      const watcher = watch(each, () => {
+        clearTimeout(timer);
+        timer = setTimeout(checkFile, 50);
+      });
+      watcher.on("error", () => {}); // The folder was deleted: there is nothing to follow any more
+      watchers.set(each, watcher);
+    }
   };
 
   const httpServer: HttpServer = createServer((req, res) => {
@@ -78,6 +98,7 @@ export async function startDevServer(
 
       void bundleWeaveToHtml(source, {
         fileName,
+        folder,
         relayUrl: "auto",
         e2e: options.e2e,
         p2p: options.p2p,
@@ -133,15 +154,6 @@ export async function startDevServer(
     page.send(version);
   });
 
-  // The folder, since many editors save by replacing the file. A save gives several events
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const watcher = watch(dirname(absPath), (_, name) => {
-    if (name !== null && name !== fileName) return;
-    clearTimeout(timer);
-    timer = setTimeout(checkFile, 50);
-  });
-  watcher.on("error", () => {}); // The folder was deleted: there is nothing to follow any more
-
   await new Promise<void>((resolveReady, reject) => {
     httpServer.once("error", reject);
     httpServer.listen(requestedPort, host, () => {
@@ -162,7 +174,7 @@ export async function startDevServer(
     relayUrl,
     encryptedUrl: options.e2e ? `${localUrl}/#key=${randomBytes(32).toString("base64url")}` : undefined,
     async close(): Promise<void> {
-      watcher.close();
+      for (const watcher of watchers.values()) watcher.close();
       clearTimeout(timer);
       await relay.close();
       await new Promise<void>((resolveClose, reject) => {

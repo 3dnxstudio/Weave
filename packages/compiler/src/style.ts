@@ -28,6 +28,7 @@ export const COMPONENTS: ReadonlySet<string> = new Set([
   "frame",
   "title",
   "text",
+  "image",
   "badge",
   "tag",
   "avatar",

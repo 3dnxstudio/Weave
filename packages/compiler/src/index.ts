@@ -1,6 +1,7 @@
 import { analyze } from "./analyzer.js";
 import { checkTypes } from "./check-types.js";
 import { generateJS } from "./codegen.js";
+import { findImages } from "./images.js";
 import { lex } from "./lexer.js";
 import { parse } from "./parser.js";
 import { compileStyle } from "./style.js";
@@ -15,6 +16,7 @@ export * from "./codegen.js";
 export * from "./security.js";
 export * from "./style.js";
 export * from "./keys.js";
+export { IMAGE_TYPES, isImageName, type ImageUse } from "./images.js";
 export * from "./diagnostics.js";
 
 /**
@@ -29,6 +31,8 @@ export function compile(source: string): CompileResult {
   // After a syntax error, a part of the program is missing: its names would all look unknown
   const typeDiagnostics = parsed.diagnostics.length > 0 ? [] : checkTypes(parsed.program, analysis);
 
+  const { images, diagnostics: imageDiagnostics } = findImages(parsed.program);
+
   const styles = parsed.program.styles.map((style) => compileStyle(style.text, style.span));
 
   const diagnostics = [
@@ -36,6 +40,7 @@ export function compile(source: string): CompileResult {
     ...parsed.diagnostics,
     ...analysis.diagnostics,
     ...typeDiagnostics,
+    ...imageDiagnostics,
     ...styles.flatMap((style) => style.diagnostics)
   ];
   const hasErrors = diagnostics.some((d) => d.severity === "error");
@@ -47,6 +52,7 @@ export function compile(source: string): CompileResult {
     schema: analysis.schema,
     ast: parsed.program,
     analysis,
+    images,
     diagnostics
   };
 }

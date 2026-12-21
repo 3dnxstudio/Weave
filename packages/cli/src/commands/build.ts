@@ -34,6 +34,7 @@ export async function buildFile(
 
   const bundled = await bundleWeaveToHtml(source, {
     fileName,
+    folder: dirname(absIn),
     relayUrl: options.relayUrl,
     e2e: options.e2e,
     p2p: options.p2p,

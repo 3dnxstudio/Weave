@@ -434,7 +434,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
     }
 
     if (node.tag === "sprite") {
-      const fields = ["x", "y", "size", "color", "shape", "label"].map((name) => {
+      const fields = ["x", "y", "size", "color", "shape", "image", "label"].map((name) => {
         const arg = named.get(name);
         return `${name}: ${arg ? emitExpr(arg.expr, scope) : "undefined"}`;
       });
@@ -499,6 +499,8 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
     const avatarName = node.tag === "avatar" ? (positional[0] ?? named.get("label")) : undefined;
     if (avatarName) {
       lines.push(`${indent}rt.bindAvatar(app, ${elVar}, () => ${emitExpr(avatarName.expr, scope)});`);
+    } else if (node.tag === "image") {
+      lines.push(`${indent}rt.bindImage(app, ${elVar}, () => ${emitExpr(positional[0]!.expr, scope)});`);
     } else if (positional[0]) {
       lines.push(
         `${indent}rt.bindText(app, ${elVar}, () => ${emitExpr(positional[0].expr, scope)});`
@@ -513,7 +515,7 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
     }
 
     // A card with a size is placed as a whole: its size may be negative, like the one of a shape
-    if (node.tag === "card" && (named.has("w") || named.has("h"))) {
+    if ((node.tag === "card" || node.tag === "image") && (named.has("w") || named.has("h"))) {
       const sides = ["x", "y", "w", "h"].filter((name) => named.has(name));
       const fields = sides.map((name) => `${name}: ${emitExpr(named.get(name)!.expr, scope)}`);
       lines.push(`${indent}rt.bindBox(app, ${elVar}, () => ({ ${fields.join(", ")} }));`);
@@ -673,7 +675,8 @@ ${css ? `  rt.injectAppStyles(${JSON.stringify(css)});\n` : ""}  const app = rt.
     userColor: options.userColor,
     schema,
     transport: options.transport,
-    storage: options.storage
+    storage: options.storage,
+    images: options.images
   });
 
   const { actions, computeds } = createProgram(app);

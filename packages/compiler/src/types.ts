@@ -1,3 +1,4 @@
+import type { ImageUse } from "./images.js";
 import type { AppSchema } from "@weave/crdt";
 import type { AnalysisResult } from "./analyzer.js";
 import type { ProgramNode } from "./ast.js";
@@ -28,5 +29,7 @@ export interface CompileResult {
   ast: ProgramNode;
   /** What the compiler knows about each name and field, for editors. */
   analysis: AnalysisResult;
+  /** Files that the program names, to put in the page. */
+  images: ImageUse[];
   diagnostics: Diagnostic[];
 }

@@ -97,6 +97,8 @@ export interface Sprite {
   size: unknown;
   color: unknown;
   shape: unknown;
+  /** Shown instead of the shape, if the program has an image of this name. */
+  image?: unknown;
   label: unknown;
 }
 
@@ -140,9 +142,11 @@ export function mountSprite(app: WeaveAppInstance, parent: Node, read: () => Spr
       el.style.setProperty("--wv-y", String(y));
     });
     el.style.setProperty("--wv-size", String(Number(next.size) || 24));
-    shape.className = `is-${SHAPES.has(String(next.shape)) ? String(next.shape) : "circle"}`;
+    const image = app.imageOf(next.image);
+    shape.className = image ? "is-image" : `is-${SHAPES.has(String(next.shape)) ? String(next.shape) : "circle"}`;
+    shape.style.backgroundImage = image ? `url("${image}")` : "";
     // backgroundColor, not background: a `url(...)` color would send data to another site
-    shape.style.backgroundColor = String(next.color ?? "") || "#6366f1";
+    shape.style.backgroundColor = String(next.color ?? "") || (image ? "transparent" : "#6366f1");
     const text = String(next.label ?? "");
     if (label.textContent !== text) label.textContent = text;
   });
