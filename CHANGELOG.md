@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-21
+
+### Added
+- `@text` on a field of a shared list or object: `notes.push({ body @text: "" })`. Several people can write in the same note, even offline, while others move it. Undo, encrypted rooms and saved rooms work as for the other texts.
+- WeaveBoard, Team Board and Live Stickies use it for their notes.
+
+### Changed
+- Adding `@text` to a variable or a field keeps the text that rooms already hold. It started again from the initial value until now.
+
 ## [0.14.0] - 2026-12-20
 
 ### Added
@@ -213,7 +222,8 @@ First public baseline completing milestones **M0 (CRDT Core)**, **M1 (Compiler &
 - **`@weave/playground` (M2):** Live split-screen browser Playground with sub-2 ms in-browser compilation, 2–3 synced clients (Alice/Bob/Charlie), per-client Airplane Mode, latency & packet reordering controls, 3-tab inspector (Deltas, Inferred CRDT Schema, Generated JS), standalone multi-tab mode (`BroadcastChannel`), and 4 interactive templates.
 - **Examples & Documentation:** Runnable reference apps (`examples/ideas.wv`, `examples/groceries.wv`, `examples/stickies.wv`), full English specification & architecture docs (`docs/00-overview.md`–`docs/06-roadmap-and-scope.md`), two-developer M3 execution plan (`docs/07-dev-plan-m3.md`), CI workflow, and automated GitHub Pages deployment.
 
-[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/3dnxstudio/Weave/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/3dnxstudio/Weave/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/3dnxstudio/Weave/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/3dnxstudio/Weave/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/3dnxstudio/Weave/compare/v0.11.0...v0.12.0

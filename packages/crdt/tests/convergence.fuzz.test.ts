@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { UndoManager, VirtualNetwork, WeaveDoc, type CRDTFieldSchema } from "../src/index.js";
+import { UndoManager, VirtualNetwork, WeaveDoc, type CRDTFieldSchema, type FieldPath } from "../src/index.js";
 
 /** Deterministic PRNG (Mulberry32) so any fuzz failure is 100% reproducible from its seed. */
 function mulberry32(seed: number): () => number {
@@ -23,10 +23,11 @@ const fuzzSchema: Record<string, CRDTFieldSchema> = {
       fields: {
         text: { kind: "lww", initial: "" },
         votes: { kind: "pn-counter", initial: 0 },
-        done: { kind: "lww", initial: false }
+        done: { kind: "lww", initial: false },
+        body: { kind: "rga-text", initial: "" }
       }
     },
-    initial: [{ text: "First", votes: 1, done: false }, { text: "Second" }]
+    initial: [{ text: "First", votes: 1, done: false, body: "Once upon a time" }, { text: "Second" }]
   }
 };
 
@@ -79,7 +80,8 @@ describe("CRDT Convergence Fuzzer (M0 exit criterion)", () => {
           const item = {
             text: `Note-${step}-${doc.nodeId}`,
             votes: Math.floor(rng() * 2),
-            done: rng() < 0.3
+            done: rng() < 0.3,
+            ...(rng() < 0.5 && { body: `Body ${step}` })
           };
           if (rng() < 0.5) {
             doc.listPush("notes", item);
@@ -93,7 +95,14 @@ describe("CRDT Convergence Fuzzer (M0 exit criterion)", () => {
           if (items.length > 0) {
             const target = items[Math.floor(rng() * items.length)]!;
             const fieldRoll = rng();
-            if (fieldRoll < 0.4) {
+            if (fieldRoll < 0.3) {
+              // Types, deletes or replaces in the text of the item
+              const at: FieldPath = ["notes", target.id, "body"];
+              const length = doc.getText(at)!.ids().length;
+              const removed = Math.floor(rng() * 3);
+              if (rng() < 0.2) doc.listSetItemField("notes", target.id, "body", `New body ${step}`);
+              else doc.textSplice(at, Math.floor(rng() * (length + 1)), removed, `<${step}>`);
+            } else if (fieldRoll < 0.5) {
               doc.listSetItemField("notes", target.id, "text", `Edit-${step}-${doc.nodeId}`);
             } else if (fieldRoll < 0.75) {
               const delta = rng() < 0.75 ? 1 : -1;
@@ -113,6 +122,7 @@ describe("CRDT Convergence Fuzzer (M0 exit criterion)", () => {
             } else {
               doc.batch(() => {
                 doc.listSetItemField("notes", target.id, "text", `Moved-${step}-${doc.nodeId}`);
+                doc.textSplice(["notes", target.id, "body"], 0, 1, "#");
                 doc.listMove("notes", target.id, index);
                 doc.listAddItemField("notes", target.id, "votes", 1);
               });

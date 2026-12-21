@@ -38,14 +38,15 @@ export function client(page: Page, name: "Alice" | "Bob" | "Charlie"): Client {
 
 /**
  * Waits until every client reacts to the mouse. For a moment after a frame appears, the browser does not
- * send it any event yet: a click would be lost without an error. Clients below the screen are skipped.
+ * send it any event yet: a click would be lost without an error. Clients out of the screen are skipped.
  */
 export async function waitForClients(page: Page): Promise<void> {
   for (const frame of await page.locator(".pg-sandbox").all()) {
     const { x, y } = await pointIn(frame, 0.5, 0.05);
-    if (y >= page.viewportSize()!.height) continue;
+    if (y < 0 || y >= page.viewportSize()!.height) continue;
     const html = frame.contentFrame().locator("html");
     await html.evaluate((el) => {
+      el.removeAttribute("data-reached"); // Left by a previous call
       addEventListener("pointermove", () => el.setAttribute("data-reached", ""), { once: true });
     });
     await expect(async () => {
@@ -78,6 +79,12 @@ export interface Point {
 }
 
 /** Point of an element, given as fractions of its size. */
+/** Scrolls to the first client, then waits: until the browser knows where the frames are, a touch on them is lost. */
+export async function scrollToClients(page: Page): Promise<void> {
+  await page.locator(".pg-sandbox").first().evaluate((frame) => frame.scrollIntoView({ block: "start" }));
+  await waitForClients(page);
+}
+
 export async function pointIn(target: Locator, fx = 0.5, fy = 0.5): Promise<Point> {
   const box = await target.boundingBox();
   if (!box) throw new Error(`Not visible: ${target}`);

@@ -176,7 +176,11 @@ describe("an encrypted room through a real relay", () => {
   });
 
   const schema: AppSchema = {
-    shared: { title: { kind: "lww", initial: "" }, votes: { kind: "pn-counter", initial: 0 } },
+    shared: {
+      title: { kind: "lww", initial: "" },
+      votes: { kind: "pn-counter", initial: 0 },
+      notes: { kind: "or-list", item: { kind: "crdt-map", fields: { body: { kind: "rga-text", initial: "" } } } }
+    },
     local: {},
     presence: { cursor: null }
   };
@@ -196,18 +200,24 @@ describe("an encrypted room through a real relay", () => {
     await vi.waitFor(() => expect([alice.app.peers.count, bob.app.peers.count]).toEqual([1, 1]), 3000);
 
     alice.app.setShared("title", "Secret");
-    await vi.waitFor(() => expect(bob.app.getShared("title")).toBe("Secret"));
+    const id = alice.app.pushShared("notes", { body: "one two" });
+    await vi.waitFor(() => expect(bob.app.getShared("notes")).toEqual([{ body: "one two" }]));
+    expect(bob.app.getShared("title")).toBe("Secret");
 
     alice.transport.disconnect();
     await vi.waitFor(() => expect(bob.app.peers.count).toBe(0)); // told by the relay
     alice.app.addShared("votes", 1);
     bob.app.addShared("votes", 1);
+    alice.app.setItemField("notes", id, "body", "ONE two");
+    bob.app.setItemField("notes", id, "body", "one two three");
     alice.transport.connect("r", "alice");
     await vi.waitFor(() => expect([alice, bob].map(({ app }) => app.getShared("votes"))).toEqual([2, 2]), 3000);
+    expect(alice.app.getShared("notes")).toEqual([{ body: "ONE two three" }]);
     expect(alice.app.doc.state()).toEqual(bob.app.doc.state());
 
     expect(eve.app.peers.count).toBe(0);
     expect(eve.app.getShared("title")).toBe("");
+    expect(eve.app.getShared("notes")).toEqual([]);
     for (const { app } of [alice, bob, eve]) app.destroy();
   });
 });

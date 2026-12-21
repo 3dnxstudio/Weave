@@ -1,4 +1,5 @@
-import type { CRDTNode, RGAId, RGARun, RGATextState } from "./types.js";
+import { formatHLC } from "./hlc.js";
+import type { CRDTNode, LWWRegisterState, RGAId, RGARun, RGATextState } from "./types.js";
 
 /** One UTF-16 unit, as counted by text fields. Deleted ones stay as marks, without their content. */
 interface Char {
@@ -12,6 +13,12 @@ interface Char {
 }
 
 const keyOf = (seq: number, site: string): string => `${seq}@${site}`;
+
+/**
+ * Characters that nobody typed here: the initial text has no author, and what a register held has the time
+ * of its last write. In this order, the latest replaces the others.
+ */
+const isInherited = (site: string): boolean => site === "" || site.startsWith("=");
 
 export interface TextEdit {
   delta: RGATextState;
@@ -37,6 +44,8 @@ export class RGAText implements CRDTNode<string, RGATextState> {
   /** Runs received before the character they follow. */
   private waiting: RGARun[] = [];
   private lastSeq = 0;
+  /** Latest author of inherited characters. */
+  private origin = "";
   private cache: { value: string; ids: string[] } | null = null;
 
   constructor(initial = "") {
@@ -144,6 +153,18 @@ export class RGAText implements CRDTNode<string, RGATextState> {
     return this.edit(start > 0 ? ids[start - 1]! : null, ids.slice(start, start + deleteCount), insert, site);
   }
 
+  /**
+   * Takes over the value of a register, for a field that was not a text when it was saved. Every peer gives its
+   * characters the same identities, so they are there once. What was typed here since is kept.
+   */
+  inherit({ value, clock }: LWWRegisterState): boolean {
+    if (clock.ts === 0) return false; // Its initial value, that nobody wrote
+    const text = String(value ?? "");
+    // An empty one still has to replace the earlier ones: it is sent as a deleted character
+    const run: RGARun = { seq: 1, site: `=${formatHLC(clock)}`, left: null, ...(text ? { text } : { deleted: 1 }) };
+    return this.merge({ kind: "rga-text", runs: [run] });
+  }
+
   merge(remote: RGATextState): boolean {
     const waitingBefore = this.waiting.length;
     let changed = false;
@@ -168,6 +189,8 @@ export class RGAText implements CRDTNode<string, RGATextState> {
   /** Adds or deletes the characters of a run. What cannot be placed yet goes to `orphans`. */
   private integrate(run: RGARun, orphans: RGARun[]): boolean {
     const length = run.text?.length ?? run.deleted ?? 0;
+    if (isInherited(run.site) && run.site > this.origin) this.replaceInherited(run.site);
+    const isGone = run.text === undefined || this.isOutdated(run.site);
     let left = run.left === null ? null : this.chars.get(keyOf(...run.left));
     let changed = false;
     for (let i = 0; i < length; i++) {
@@ -179,12 +202,12 @@ export class RGAText implements CRDTNode<string, RGATextState> {
           orphans.push(run); // Only possible for its first character: the others follow it
           return changed;
         }
-        char = { seq, site: run.site, left, value: run.text?.[i] ?? "", deleted: run.text === undefined, next: null };
+        char = { seq, site: run.site, left, value: isGone ? "" : run.text![i]!, deleted: isGone, next: null };
         this.insertAfter(left, char);
         this.chars.set(key, char);
         this.lastSeq = Math.max(this.lastSeq, seq);
         changed = true;
-      } else if (run.text === undefined && !char.deleted) {
+      } else if (isGone && !char.deleted) {
         char.deleted = true;
         char.value = "";
         changed = true;
@@ -192,6 +215,20 @@ export class RGAText implements CRDTNode<string, RGATextState> {
       left = char;
     }
     return changed;
+  }
+
+  private isOutdated(site: string): boolean {
+    return isInherited(site) && site < this.origin;
+  }
+
+  private replaceInherited(origin: string): void {
+    this.origin = origin;
+    this.cache = null;
+    for (const char of this.chars.values()) {
+      if (!this.isOutdated(char.site)) continue;
+      char.deleted = true;
+      char.value = "";
+    }
   }
 
   private insertAfter(left: Char | null, char: Char): void {

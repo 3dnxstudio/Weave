@@ -70,7 +70,7 @@ describe("tooltips", () => {
   const APP = `shared title = "Ideas"
 shared likes = 0
 shared body @text = ""
-shared settings = { theme: "dark", opened: 0 }
+shared settings = { theme: "dark", opened: 0, about @text: "" }
 shared notes = []
 presence cursor = { x: 0, y: 0 }
 local draft = ""
@@ -106,7 +106,7 @@ view {
     expect(at("{ no")).toBe(
       `shared notes\nInferred CRDT: or-list, concurrent additions and moves are kept, and a removal wins\n\n- text: ${LWW}\n- votes: ${COUNTER}`
     );
-    expect(at("${sett")).toBe(`shared settings\nInferred CRDT: crdt-map, merged field by field\n\n- theme: ${LWW}\n- opened: ${COUNTER}`);
+    expect(at("${sett")).toBe(`shared settings\nInferred CRDT: crdt-map, merged field by field\n\n- theme: ${LWW}\n- opened: ${COUNTER}\n- about: rga-text, merged letter by letter`);
   });
 
   it("give the CRDT of a field, through loops, parameters and computed lists", () => {

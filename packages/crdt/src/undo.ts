@@ -2,7 +2,7 @@ import type { WeaveDoc } from "./doc.js";
 import { formatHLC } from "./hlc.js";
 import type { HLC } from "./types.js";
 
-/** A register or a counter: a field of the document, of a root object, or of an item of a root list. */
+/** A register, a counter or a text: a field of the document, of a root object, or of an item of a root list. */
 export type FieldPath = [field: string] | [object: string, field: string] | [list: string, itemId: string, field: string];
 
 /** What a register held, and since when. The time tells whether someone has written it since. */
@@ -18,7 +18,7 @@ export type LocalChange =
   | { kind: "insert"; list: string; id: string }
   | { kind: "remove"; list: string; id: string; at: HLC }
   | { kind: "move"; list: string; id: string; before: Version<string>; after: Version<string> }
-  | { kind: "text"; field: string; inserted: readonly string[]; removed: { ids: readonly string[]; text: string } };
+  | { kind: "text"; path: FieldPath; inserted: readonly string[]; removed: { ids: readonly string[]; text: string } };
 
 /** Receives every write made here. What happens between `begin` and `end` belongs together. */
 export interface ChangeRecorder {
@@ -204,10 +204,10 @@ export class UndoManager implements ChangeRecorder {
         doc.listRestore(change.list, change.id, change.at);
         return;
       case "text": {
-        const { field, inserted, removed } = change;
+        const { path, inserted, removed } = change;
         const prefix = `${targetOf(change)} `;
-        doc.textEdit(field, null, inserted.map((id) => this.latest(prefix + id).slice(prefix.length)), "");
-        doc.textRetype(field, removed.ids, removed.text).forEach((id, i) => {
+        doc.textEdit(path, null, inserted.map((id) => this.latest(prefix + id).slice(prefix.length)), "");
+        doc.textRetype(path, removed.ids, removed.text).forEach((id, i) => {
           this.renamed.set(prefix + removed.ids[i]!, prefix + id);
         });
       }
@@ -243,9 +243,8 @@ function targetOf(change: LocalChange): string {
   switch (change.kind) {
     case "set":
     case "add":
-      return JSON.stringify(change.path);
     case "text":
-      return JSON.stringify([change.field]);
+      return JSON.stringify(change.path);
     default:
       return JSON.stringify({ position: [change.list, change.id] });
   }

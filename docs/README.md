@@ -22,5 +22,5 @@ Technical documentation for **Weave (`.wv`)**, a multiplayer-first, offline-firs
 - **Completed in `v0.4.0`:** drag and drop, `modal`, `drawer`, `tag`, `avatar` and `item.$id`.
 - **Completed for M4:** collaborative `@text` (`v0.5.0`), encrypted rooms (`v0.6.0`), direct connections between browsers (`v0.7.0`), a VS Code extension (`v0.8.0`), undo/redo, and live reload in `weave dev`.
 - **Since M4:** reusable components, styles and themes (`v0.10.0`), and what games need.
-- **In progress, M5:** WeaveBoard, a collaborative whiteboard, and what the language needs for it. Its canvas is done (`viewport`, shapes and arrows), and so are the selection (lasso, handles, frames of the others) and the keyboard shortcuts.
+- **In progress, M5:** WeaveBoard, a collaborative whiteboard, and what the language needs for it. Its canvas is done (`viewport`, shapes and arrows), and so are the selection (lasso, handles, frames of the others), the keyboard shortcuts, and the texts that several people write in the same note.
 - **Later:** publishing the packages on npm.

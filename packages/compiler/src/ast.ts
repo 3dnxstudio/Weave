@@ -207,6 +207,8 @@ export interface ArrayExprNode {
 
 export interface ObjectPropNode {
   key: string;
+  /** `{ body @text: "" }`: a text that several people can edit at the same time. */
+  isSharedText?: boolean;
   value: ExprNode;
   span: SourceSpan;
 }

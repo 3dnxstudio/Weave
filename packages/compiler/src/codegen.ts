@@ -1,3 +1,4 @@
+import type { CRDTFieldSchema } from "@weave/crdt";
 import { instructionOf } from "./ast.js";
 import type {
   ComponentDeclNode,
@@ -37,6 +38,12 @@ interface CodegenScope {
  * never collide with generated variables (`app`, `rt`, `card_3`) or with JavaScript reserved words.
  */
 const bindingName = (name: string): string => `$${name}`;
+
+/** Schema of a field of a shared object, or of the items of a shared list. */
+function fieldSchema(owner: CRDTFieldSchema | undefined, field: string): CRDTFieldSchema | undefined {
+  const object = owner?.kind === "or-list" ? owner.item : owner;
+  return object?.kind === "crdt-map" ? object.fields[field] : undefined;
+}
 
 /** Generates a readable ES module targeting `@weave/runtime`. */
 export function generateJS(program: ProgramNode, analysis: AnalysisResult, css = ""): string {
@@ -208,23 +215,16 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
 
       // settings.theme = ...
       case "shared-field": {
-        const objSchema = schema.shared[dest.name];
-        const fieldSchema = objSchema?.kind === "crdt-map" ? objSchema.fields[dest.field] : undefined;
         const args = `${JSON.stringify(dest.name)}, ${JSON.stringify(dest.field)}`;
-        return fieldSchema?.kind === "pn-counter"
+        return fieldSchema(schema.shared[dest.name], dest.field)?.kind === "pn-counter"
           ? `app.addSharedField(${args}, ${signedAmount});`
           : `app.setSharedField(${args}, ${nextValue});`;
       }
 
       // note.votes += 1, note.text = ...
       case "list-item-field": {
-        const listSchema = schema.shared[dest.listName];
-        const fieldSchema =
-          listSchema?.kind === "or-list" && listSchema.item.kind === "crdt-map"
-            ? listSchema.item.fields[dest.field]
-            : undefined;
         const args = `${JSON.stringify(dest.listName)}, ${emitExpr(dest.item, scope)}.$id, ${JSON.stringify(dest.field)}`;
-        return fieldSchema?.kind === "pn-counter"
+        return fieldSchema(schema.shared[dest.listName], dest.field)?.kind === "pn-counter"
           ? `app.addItemField(${args}, ${signedAmount});`
           : `app.setItemField(${args}, ${nextValue});`;
       }
@@ -235,6 +235,20 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
         return `throw new Error(${JSON.stringify(message)});`;
       }
     }
+  };
+
+  /** Place of the text that `bind:` edits letter by letter, or `undefined` for any other value. */
+  const emitTextPath = (target: ExprNode, scope: CodegenScope): string | undefined => {
+    const dest = mutationTargets.get(target);
+    const path = (...parts: string[]): string => `[${parts.join(", ")}]`;
+    if (dest?.kind === "shared" && schema.shared[dest.name]?.kind === "rga-text") return path(JSON.stringify(dest.name));
+    if (dest?.kind === "shared-field" && fieldSchema(schema.shared[dest.name], dest.field)?.kind === "rga-text") {
+      return path(JSON.stringify(dest.name), JSON.stringify(dest.field));
+    }
+    if (dest?.kind === "list-item-field" && fieldSchema(schema.shared[dest.listName], dest.field)?.kind === "rga-text") {
+      return path(JSON.stringify(dest.listName), `${emitExpr(dest.item, scope)}.$id`, JSON.stringify(dest.field));
+    }
+    return undefined;
   };
 
   const emitStmts = (stmts: StmtNode[], outerScope: CodegenScope, indent: string): string => {
@@ -535,10 +549,9 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
       }
     }
 
-    const bound = bindArg && mutationTargets.get(bindArg.expr);
-    const isSharedText = bound?.kind === "shared" && schema.shared[bound.name]?.kind === "rga-text";
-    if (isSharedText && (node.tag === "input" || node.tag === "textarea")) {
-      lines.push(`${indent}rt.bindSharedText(app, ${elVar}, ${JSON.stringify(bound.name)});`);
+    const textPath = bindArg && (node.tag === "input" || node.tag === "textarea") && emitTextPath(bindArg.expr, scope);
+    if (textPath) {
+      lines.push(`${indent}rt.bindSharedText(app, ${elVar}, () => ${textPath});`);
     } else if (bindArg) {
       const setter = emitAssignment(bindArg.expr, "=", "val", scope);
       if (node.tag === "checkbox") {

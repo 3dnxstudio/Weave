@@ -8,6 +8,7 @@ import type {
   ExprNode,
   IdentExprNode,
   MemberExprNode,
+  ObjectPropNode,
   ProgramNode,
   StateDeclNode,
   StmtNode,
@@ -69,6 +70,8 @@ interface FieldInfo {
   seeded: boolean;
   /** Known to hold a string, so `+=` concatenates instead of counting. */
   isText: boolean;
+  /** Declared with `@text`, in at least one place. */
+  isSharedText?: boolean;
   mutations: MutationRecord;
 }
 
@@ -151,6 +154,12 @@ function evalStaticLiteral(expr: ExprNode, refer: (expr: ExprNode) => unknown): 
 
 function isTextExpr(expr: ExprNode): boolean {
   return expr.kind === "Template" || (expr.kind === "Literal" && typeof expr.value === "string");
+}
+
+/** False for what is certainly not a text. The value of a variable is only known when the app runs. */
+function mayBeText(expr: ExprNode): boolean {
+  if (expr.kind === "Literal") return typeof expr.value === "string";
+  return !["Array", "Object", "Lambda", "Unary"].includes(expr.kind);
 }
 
 function emptyMutationRecord(): MutationRecord {
@@ -312,10 +321,29 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
     return typeof index.value === "number" && index.value < init.init.elements.length ? initialItemId(index.value) : undefined;
   };
 
+  /** Every `@text` put on a property, then those that declare a field of a shared list or object. */
+  const textProps = new Set<ObjectPropNode>();
+  const textFields = new Set<ObjectPropNode>();
+
+  const declareField = (info: FieldInfo, prop: ObjectPropNode, owner: string): void => {
+    if (!prop.isSharedText) return;
+    textFields.add(prop);
+    info.isSharedText = true;
+    if (mayBeText(prop.value)) return;
+    diagnostics.push({
+      code: "E006",
+      severity: "error",
+      message: `'@text' is for text, but '${owner}.${prop.key}' does not start with one.`,
+      hint: `Give it a text as initial value (e.g. { ${prop.key} @text: "" }).`,
+      span: prop.value.span
+    });
+  };
+
   const seedItemFields = (listName: string, item: ExprNode): void => {
     if (item.kind !== "Object") return;
     for (const prop of item.properties) {
       const info = getListFieldInfo(listName, prop.key);
+      declareField(info, prop, `${listName}[]`);
       if (info.seeded) continue;
       info.seeded = true;
       info.initial = evalStaticLiteral(prop.value, initialIdentity) ?? "";
@@ -564,7 +592,10 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
         return;
 
       case "Object":
-        for (const prop of expr.properties) checkExpr(prop.value, scopes, inComputed);
+        for (const prop of expr.properties) {
+          if (prop.isSharedText) textProps.add(prop);
+          checkExpr(prop.value, scopes, inComputed);
+        }
         return;
 
       case "Member":
@@ -1188,22 +1219,37 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
     pendingWrites.length = 0;
     pendingDrags.length = 0;
     draggedItems.clear();
+    textProps.clear();
+    textFields.clear();
     for (const st of stateDecls.values()) {
       if (st.scope !== "shared" || st.init.kind !== "Object") continue;
       const fields = new Map<string, FieldInfo>();
       for (const prop of st.init.properties) {
-        fields.set(prop.key, {
+        const info: FieldInfo = {
           initial: evalStaticLiteral(prop.value, initialIdentity),
           seeded: true,
           isText: isTextExpr(prop.value),
           mutations: emptyMutationRecord()
-        });
+        };
+        declareField(info, prop, st.name);
+        fields.set(prop.key, info);
       }
       objectFields.set(st.name, fields);
     }
     checkDeclarations();
     checkView();
   } while (originsChanged);
+
+  for (const prop of textProps) {
+    if (textFields.has(prop)) continue;
+    diagnostics.push({
+      code: "E006",
+      severity: "error",
+      message: `'@text' has no effect on '${prop.key}': it is not a field of a shared list or object.`,
+      hint: "Put it in an item given to 'push' or 'insert', or in the initial value of a 'shared' variable.",
+      span: prop.span
+    });
+  }
 
   // An action is often written before the button that calls it. Until the view uses it, its parameters
   // are only unknown (W003). Once it is used, an unresolved parameter means a call without argument.
@@ -1278,6 +1324,9 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
 
   const inferFieldSchema = (label: string, info: FieldInfo, declSpan: SourceSpan): CRDTFieldSchema => {
     const { hasAssign, hasAddSub, assignSpan } = info.mutations;
+    if (info.isSharedText) {
+      return { kind: "rga-text", initial: typeof info.initial === "string" ? info.initial : "" };
+    }
     if (info.isText || !hasAddSub) {
       return { kind: "lww", initial: info.initial };
     }
@@ -1358,7 +1407,9 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
       if (fieldsMap && fieldsMap.size > 0) {
         const fields: Record<string, CRDTFieldSchema> = {};
         for (const [fName, fInfo] of fieldsMap.entries()) {
-          fields[fName] = inferFieldSchema(`${st.name}[].${fName}`, fInfo, st.span);
+          // An item starts with the text it is given, or with none
+          const info = fInfo.isSharedText ? { ...fInfo, initial: "" } : fInfo;
+          fields[fName] = inferFieldSchema(`${st.name}[].${fName}`, info, st.span);
         }
         sharedSchema[st.name] = {
           kind: "or-list",

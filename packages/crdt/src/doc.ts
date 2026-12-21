@@ -30,6 +30,9 @@ export interface WeaveDocOptions {
 /** One slot of the target content passed to `WeaveDoc.listReplace()`. */
 export type ListReplaceEntry = { keepId: string } | { value: unknown };
 
+/** Where a text is. A variable can be given by its name alone. */
+export type TextPath = string | FieldPath;
+
 export type DocListener = (source: "local" | "remote") => void;
 
 /**
@@ -155,8 +158,12 @@ export class WeaveDoc {
     return this.addToField([field], amount);
   }
 
-  /** Writes an LWW field, wherever it is. Returns false if its item does not exist. */
+  /**
+   * Writes an LWW field, or changes the part of a text that differs, wherever it is. Returns false if its item
+   * does not exist.
+   */
   setField(path: FieldPath, value: unknown): boolean {
+    if (this.mapOf(path)?.get(path.at(-1)!) instanceof RGAText) return this.textReplace(path, String(value ?? ""));
     return this.changeField(path, (map, key, hlc) => map.setField(key, value, hlc));
   }
 
@@ -197,10 +204,15 @@ export class WeaveDoc {
       this.recorder?.record({ kind: "set", path, before: before as Version, after: after as Version });
     }
 
+    this.emitFieldDelta(path, delta, hlc);
+    return true;
+  }
+
+  /** Sends the delta of the object that holds a field. */
+  private emitFieldDelta(path: FieldPath, delta: CRDTMapState, hlc: HLC): void {
     const [field] = path;
     const inner = path.length === 3 ? this.getList(field).wrapItemDelta(path[1], delta)! : delta;
     this.emitLocalDelta(path.length === 1 ? delta : { kind: "crdt-map", fields: { [field]: inner } }, hlc);
-    return true;
   }
 
   /**
@@ -242,42 +254,48 @@ export class WeaveDoc {
           const delta = target.applyInitialObject({ [key]: value }, hlc, this.nodeId);
           return Object.hasOwn(delta.fields, key) ? delta : null;
         };
-        if (this.changeField([field, key], assign)) changed = true;
+        const isText = map.get(key) instanceof RGAText;
+        if (isText ? this.setField([field, key], value) : this.changeField([field, key], assign)) changed = true;
       }
       return changed;
     });
   }
 
   /**
-   * Edits a root text: removes the characters `remove`, then types `insert` after the character `after`
-   * (`null` for the start). Identities come from `getText(field).ids()`. Returns those of the new characters.
+   * Edits a text: removes the characters `remove`, then types `insert` after the character `after` (`null` for
+   * the start). Identities come from `getText(at).ids()`. Returns those of the new characters.
    */
-  textEdit(field: string, after: string | null, remove: readonly string[], insert: string): string[] {
-    return this.emitTextEdit(field, this.getText(field).edit(after, remove, insert, this.textSite));
+  textEdit(at: TextPath, after: string | null, remove: readonly string[], insert: string): string[] {
+    return this.changeText(at, (text) => text.edit(after, remove, insert, this.textSite));
   }
 
-  /** Removes `deleteCount` characters of a root text at `index`, then types `insert` there. */
-  textSplice(field: string, index: number, deleteCount: number, insert: string): string[] {
-    return this.emitTextEdit(field, this.getText(field).splice(index, deleteCount, insert, this.textSite));
+  /** Removes `deleteCount` characters of a text at `index`, then types `insert` there. */
+  textSplice(at: TextPath, index: number, deleteCount: number, insert: string): string[] {
+    return this.changeText(at, (text) => text.splice(index, deleteCount, insert, this.textSite));
   }
 
-  /** Turns a root text into `value`, changing only the part that differs. Returns false if nothing does. */
-  textReplace(field: string, value: string): boolean {
-    const { index, removed, inserted } = diffText(this.getText(field).value(), value);
+  /** Turns a text into `value`, changing only the part that differs. Returns false if nothing does. */
+  textReplace(at: TextPath, value: string): boolean {
+    const text = this.getText(at);
+    if (!text) return false;
+    const { index, removed, inserted } = diffText(text.value(), value);
     if (removed === 0 && inserted === "") return false;
-    this.textSplice(field, index, removed, inserted);
+    this.textSplice(at, index, removed, inserted);
     return true;
   }
 
   /** Types deleted characters again where they were (see `RGAText.retype`). Returns the new identities. */
-  textRetype(field: string, deleted: readonly string[], text: string): string[] {
-    return this.emitTextEdit(field, this.getText(field).retype(deleted, text, this.textSite));
+  textRetype(at: TextPath, deleted: readonly string[], text: string): string[] {
+    return this.changeText(at, (node) => node.retype(deleted, text, this.textSite));
   }
 
-  private emitTextEdit(field: string, edit: TextEdit | null): string[] {
+  private changeText(at: TextPath, change: (text: RGAText) => TextEdit | null): string[] {
+    const path = pathOf(at);
+    const text = this.getText(path);
+    const edit = text && change(text);
     if (!edit) return [];
-    this.recorder?.record({ kind: "text", field, inserted: edit.ids, removed: edit.removed });
-    this.emitLocalDelta({ kind: "crdt-map", fields: { [field]: edit.delta } }, this.tick());
+    this.recorder?.record({ kind: "text", path, inserted: edit.ids, removed: edit.removed });
+    this.emitFieldDelta(path, { kind: "crdt-map", fields: { [path.at(-1)!]: edit.delta } }, this.tick());
     return edit.ids;
   }
 
@@ -450,12 +468,16 @@ export class WeaveDoc {
     return node as ORList<T>;
   }
 
-  getText(field: string): RGAText {
-    const node = this.root.get(field);
-    if (!(node instanceof RGAText)) {
-      throw new Error(`Field '${field}' is not a text (kind='${node.kind}')`);
+  /** Text of a variable, or of a field: `null` if its item does not exist. */
+  getText(field: string): RGAText;
+  getText(at: TextPath): RGAText | null;
+  getText(at: TextPath): RGAText | null {
+    const path = pathOf(at);
+    const node = this.mapOf(path)?.get(path.at(-1)!);
+    if (node && !(node instanceof RGAText)) {
+      throw new Error(`Field '${path.join(".")}' is not a text (kind='${node.kind}')`);
     }
-    return node;
+    return node ?? null;
   }
 
   private getMap(field: string): CRDTMap {
@@ -537,6 +559,8 @@ function joinAll(patches: CRDTMapState[]): CRDTMapState {
   }
   return patches[0]!;
 }
+
+const pathOf = (at: TextPath): FieldPath => (typeof at === "string" ? [at] : at);
 
 /** Amount of a counter, or version of a register. */
 function read(node: CRDTNode): number | Version | null {

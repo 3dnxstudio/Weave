@@ -8,6 +8,7 @@ import type {
 } from "./types.js";
 import { LWWRegister } from "./lww.js";
 import { PNCounter } from "./pn-counter.js";
+import { RGAText } from "./rga-text.js";
 
 export type NodeBuilder = (schema: CRDTFieldSchema) => CRDTNode;
 
@@ -99,6 +100,10 @@ export class CRDTMap implements CRDTNode<Record<string, unknown>, CRDTMapState> 
         } else {
           deltaFields[key] = child.state();
         }
+      } else if (child instanceof RGAText) {
+        // Without author: nobody else can have typed in an object that is being created
+        const edit = child.edit(null, child.ids(), String(val ?? ""), "");
+        if (edit) deltaFields[key] = edit.delta;
       } else if (child instanceof CRDTMap && val && typeof val === "object" && !Array.isArray(val)) {
         deltaFields[key] = child.applyInitialObject(val as Record<string, unknown>, clock, nodeId);
       }
@@ -116,6 +121,10 @@ export class CRDTMap implements CRDTNode<Record<string, unknown>, CRDTMapState> 
         if (!fieldSchema) continue;
         child = this.buildNode(fieldSchema);
         this.fields.set(key, child);
+      }
+      if (child instanceof RGAText && remoteFieldState.kind === "lww") {
+        if (child.inherit(remoteFieldState)) changed = true;
+        continue;
       }
       if (child.kind !== remoteFieldState.kind) {
         continue;

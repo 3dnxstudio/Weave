@@ -5,7 +5,7 @@ presence cursor = { x: 0, y: 0 }
 local selection = null
 
 action createSticky(e) {
-  stickies.push({ x: e.x, y: e.y, text: "New note", color: me.color })
+  stickies.push({ x: e.x, y: e.y, text @text: "New note", color: me.color })
 }
 
 view {

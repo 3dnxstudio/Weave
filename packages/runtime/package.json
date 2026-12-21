@@ -1,6 +1,6 @@
 {
   "name": "@weave/runtime",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "What runs inside every Weave (.wv) app: interface, storage and transports",
   "keywords": [
     "weave",
@@ -28,7 +28,7 @@
     }
   },
   "dependencies": {
-    "@weave/crdt": "0.14.0"
+    "@weave/crdt": "0.15.0"
   },
   "files": [
     "dist"
