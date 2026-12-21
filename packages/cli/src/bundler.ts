@@ -4,9 +4,12 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile, formatDiagnostics, type CompileResult } from "@weave/compiler";
 import { build as esbuild } from "esbuild";
+import { loadImages } from "./images.js";
 
 export interface BundleHtmlOptions {
   fileName?: string;
+  /** Folder of the program, where its images are. Without it, they are missing. */
+  folder?: string;
   /** Optional WebSocket relay URL (or `"auto"` in dev mode to connect to `ws://<host>/__weave_ws`). */
   relayUrl?: string | "auto";
   /** Give a key to the rooms opened without one, so that they are always encrypted. Needs a relay. */
@@ -76,9 +79,10 @@ export async function bundleWeaveToHtml(
 ): Promise<BundleHtmlResult> {
   const fileName = options.fileName ?? "app.wv";
   const compileResult = compile(source);
-  const diagnosticsText = formatDiagnostics(source, compileResult.diagnostics, fileName);
+  const { images, diagnostics } = options.folder ? loadImages(compileResult, options.folder) : { images: {}, diagnostics: [] };
+  const diagnosticsText = formatDiagnostics(source, [...compileResult.diagnostics, ...diagnostics], fileName);
 
-  if (!compileResult.ok) {
+  if (!compileResult.ok || diagnostics.length > 0) {
     return {
       ok: false,
       html: "",
@@ -127,25 +131,32 @@ export async function bundleWeaveToHtml(
 `
       : "";
 
+  // Outside of the encryption: what the tabs of a browser tell each other does not leave it
+  const tabs = relayUrl
+    ? `
+  transport = new rt.OfflineTabsTransport(transport);
+`
+    : "";
+
   const entrySource = `
 import * as rt from "@weave/runtime";
 ${compileResult.code.replace(/^import \* as rt from "@weave\/runtime";/m, "")}
 
 const root = document.getElementById("weave-root");
-const peerTag = Math.random().toString(36).slice(2, 6).toUpperCase();
 const params = new URLSearchParams(location.search);
 
 let app;
 async function start() {
   let room = params.get("room") || appMeta.room;
   let transport = ${transportExpr};
-${encryption}${direct}
+${encryption}${direct}${tabs}
   ({ app } = mount(root, {
     room,
-    nodeId: "peer-" + peerTag.toLowerCase(),
-    userName: params.get("name") || ("Peer " + peerTag),
+    nodeId: "peer-" + Math.random().toString(36).slice(2, 12),
+    identity: rt.browserIdentity(params.get("name")),
     transport,
-    storage: ${storageExpr}
+    storage: ${storageExpr},
+    images: ${JSON.stringify(images)}
   }));
 }
 

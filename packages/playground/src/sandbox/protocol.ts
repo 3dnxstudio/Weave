@@ -1,4 +1,4 @@
-import type { NodeId, WireMessage } from "@weave/crdt";
+import { isDigest, isWanted, type NodeId, type WireMessage } from "@weave/crdt";
 
 /**
  * Messages between the Playground page and the sandboxed frame that runs a client.
@@ -63,9 +63,22 @@ export function parseWireMessage(json: string, from: NodeId, room: string): Wire
       case "DELTA":
         return isRecord(msg.hlc) && isRecord(msg.patch) && isRecord(msg.patch.fields);
       case "SYNC_REQ":
-        return isRecord(msg.hlc) && isRecord(msg.state);
+        return (
+          isRecord(msg.hlc) &&
+          isRecord(msg.state) &&
+          (msg.to === undefined || typeof msg.to === "string") &&
+          (msg.digest === undefined || isDigest(msg.digest))
+        );
       case "SYNC_RES":
-        return isRecord(msg.hlc) && isRecord(msg.state) && typeof msg.to === "string";
+        return (
+          isRecord(msg.hlc) &&
+          isRecord(msg.state) &&
+          isRecord(msg.state.fields) &&
+          typeof msg.to === "string" &&
+          (msg.want === undefined || isWanted(msg.want))
+        );
+      case "SYNC_HAVE":
+        return isRecord(msg.hlc) && typeof msg.hash === "string";
       case "PRESENCE":
         return isRecord(msg.data) && typeof msg.ttlMs === "number";
       case "PRESENCE_BYE":

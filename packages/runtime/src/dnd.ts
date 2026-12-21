@@ -1,3 +1,4 @@
+import { reporting } from "./errors.js";
 import type { SharedListItem, WeaveAppInstance } from "./types.js";
 
 /**
@@ -67,7 +68,7 @@ export function dropIndex(
 /** Lets the user drag `el`, which shows an item of the shared list `list`. */
 export function bindDraggable(app: WeaveAppInstance, el: HTMLElement, list: string, item: () => unknown): void {
   el.classList.add("wv-draggable");
-  draggables.set(el, { app, list, id: () => String((item() as SharedListItem).$id) });
+  draggables.set(el, { app, list, id: () => app.itemId(list, item()) });
 
   el.addEventListener("pointerdown", (event) => {
     const target = event.target as Element;
@@ -92,7 +93,7 @@ export function onDrop(
   drop: (item: SharedListItem, index: number) => void
 ): void {
   el.classList.add("wv-dropzone");
-  zones.set(el, { app, drop: (item, index) => app.asOneStep(() => drop(item, index)) });
+  zones.set(el, { app, drop: reporting(app, (item, index) => app.asOneStep(() => drop(item, index))) });
 }
 
 /** Follows a press on `el`, which becomes a drag if it moves (mouse) or lasts (touch). */
@@ -227,13 +228,13 @@ class Drag {
     if (!this.placement || this.placement.unchanged) return;
     const { zone, previous, next } = this.placement;
     const draggedId = id();
-    const item = app.getSharedList(list).find((candidate) => candidate.$id === draggedId);
-    if (!item) return; // Removed by another peer in the meantime
+    const item = app.getSharedList(list)[app.getSharedIds(list).indexOf(draggedId)];
+    if (item === undefined) return; // Removed by another peer in the meantime
 
     const neighbor = draggables.get(next ?? previous ?? this.el)!;
     const idOf = (el: HTMLElement | null): string | null => (el ? draggables.get(el)!.id() : null);
     const index = dropIndex(
-      app.getSharedList(neighbor.list).map((candidate) => candidate.$id),
+      app.getSharedIds(neighbor.list),
       neighbor.list === list ? draggedId : null,
       idOf(previous),
       idOf(next)

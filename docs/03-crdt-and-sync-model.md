@@ -43,7 +43,7 @@ export interface HLC {
 - Deterministic, identical ordering even when two offline peers insert at the exact same index. If two keys collide entirely, the item ID decides, and a later insert between the tied items lands right after them.
 - Out-of-order delta resilience: if a vote delta arrives *before* the item's creation delta, `ORList.merge` instantiates the entry from the item schema (`ZERO_HLC` defaults) and converges cleanly once the creation delta arrives.
 
-**Key length.** Keys travel in every `SYNC_REQ`/`SYNC_RES`, so sequential inserts count instead of halving the remaining space. The leading digits of a key form a counter: a run of `r` extreme digits (`z` when appending, `0` when prepending) gives the magnitude, followed by `1 + min(r, 4)` digits that move by one per insert:
+**Key length.** Keys travel with their items, so sequential inserts count instead of halving the remaining space. The leading digits of a key form a counter: a run of `r` extreme digits (`z` when appending, `0` when prepending) gives the magnitude, followed by `1 + min(r, 4)` digits that move by one per insert:
 
 | Appends | Key shape (before the 3-character suffix) | Total length |
 |---|---|---|
@@ -101,15 +101,16 @@ Each character has an identity `[seq, site]` and remembers the one it was typed 
 - **Compatibility:** a field saved as a register, before it was declared with `@text`, becomes a text when it is read (`RGAText.inherit`). Its characters get the time of the last write as `site`, so several peers that convert the same value create them once. If they had different values, the latest one replaces the others, as the register would have done. What has been typed since is kept. Peers still running the former program ignore the text, and keep showing what they had.
 - **Limits:** marks of deleted characters are never removed, and two people correcting the same word at the same time get both corrections.
 
-## 4. Wire Protocol (`WeaveDoc` — 1-RTT Bidirectional Anti-Entropy)
+## 4. Wire Protocol (`WeaveDoc` — Synchronization by Differences)
 
 Defined in `packages/crdt/src/types.ts` and implemented in `packages/crdt/src/doc.ts`:
 
 ```ts
 export type WireMessage =
   | { type: "DELTA"; room: string; from: NodeId; hlc: HLC; patch: CRDTMapState }
-  | { type: "SYNC_REQ"; room: string; from: NodeId; hlc: HLC; state: CRDTMapState }
-  | { type: "SYNC_RES"; room: string; from: NodeId; to: NodeId; hlc: HLC; state: CRDTMapState }
+  | { type: "SYNC_REQ"; room: string; from: NodeId; to?: NodeId; hlc: HLC; state: CRDTMapState; digest?: StateDigest }
+  | { type: "SYNC_RES"; room: string; from: NodeId; to: NodeId; hlc: HLC; state: CRDTMapState; want?: Wanted }
+  | { type: "SYNC_HAVE"; room: string; from: NodeId; hlc: HLC; hash: string }
   | { type: "PRESENCE"; room: string; from: NodeId; data: Record<string, unknown>; ttlMs: number }
   | { type: "PRESENCE_BYE"; room: string; from: NodeId }
   | { type: "SIGNAL"; room: string; from: NodeId; to: NodeId; session: string; description?: object; candidate?: object }
@@ -118,7 +119,21 @@ export type WireMessage =
 
 - **Normal online operation:** every local mutation emits a minimal `DELTA` patch containing only the modified path.
 - **Batches:** `WeaveDoc.batch(fn)` joins the patches of every write made by `fn` (`joinStates` in `join.ts`) and sends a single `DELTA`. Merging it gives the same result as merging the patches one by one.
-- **Reconnect / Join (1-RTT bidirectional sync):** calling `requestSync()` sends `SYNC_REQ` carrying the peer's current state. Every online peer immediately merges that state (pulling the reconnecting peer's offline changes in 0 extra hops) and replies with `SYNC_RES` carrying its own state. Both sides converge in **one round-trip**.
+- **Joining and coming back** (`sync.ts`, `digest.ts`), without sending whole documents:
+  1. `requestSync()` sends the **digest** of what the peer has: a hash for each field, and one for every 8 items of a list or so. It weighs less than 2% of a large document.
+  2. The first of the others, by identifier, answers at once with the parts that differ, and says which ones it wants to see (`SYNC_RES`). If nothing differs, nobody answers.
+  3. The peer sends to everyone the items they lack (`DELTA`), then the hash of what it has now (`SYNC_HAVE`).
+  4. The others take their turn, 300 ms one after the other, unless this hash is also theirs. So someone who knows more than the first one still gives it, and nothing is lost if the first one is gone.
+- **Peers with a version up to 0.15** send whole documents and expect them (`SYNC_REQ` without `digest`): they get them, and everyone converges.
+- **Making room:** the content of an item deleted for more than a day is dropped, except in the page that deleted it, which can still undo it. Its mark goes after 90 days. A peer that comes back after a longer absence, with this item, brings it back for everyone.
+
+- **What is received is checked** (`validate.ts`): the parts of a state that are not valid are left out, and the rest is merged. The same goes for what the browser has saved.
+- **Other versions of the program** (`versions.ts`): a field that the program does not declare, or declares as another kind, is kept next to the others (`others`), saved and sent with them. A counter that becomes a register, or the opposite, goes on from its value.
+- **Wrong clocks:** a clock more than an hour ahead is not followed, as it would spread to the whole room. A write that replaces what such a clock has written is dated just after it, so that nothing stays locked.
+
+### Local Copy (`IndexedDBStorage`)
+- **When:** at once for a first change, then every 150 ms while others keep coming, less often in a large room, and when the page is hidden or closed.
+- **One copy for each open page**, so that two tabs that cannot reach each other do not erase what the other has saved. The next page to load joins them, in a single transaction. While the relay cannot be reached, tabs also talk to each other directly (`OfflineTabsTransport`).
 
 ### Ephemeral Presence Protocol (`PresenceManager`)
 - **Throttled broadcast:** max ~30 Hz (`33 ms` default) to prevent flooding on mouse moves. The last update of a burst is always sent when the window ends.
@@ -136,6 +151,8 @@ A room whose link ends with `#key=...` is encrypted end to end. Browsers never s
 - **Name of the room:** the relay gets a name derived from the key. Two keys therefore make two rooms, even under the same name.
 - **Saved data:** what a browser saves is kept apart for each key. It is not encrypted there.
 - **Never in clear by accident:** altered messages, other keys and messages in clear are ignored. With a damaged key, or on a page without HTTPS, where browsers have no encryption, the app shows an error and does not connect.
+
+**Exposing a relay on the Internet:** see its [options](../packages/relay/README.md#on-the-internet), which limit the size and the rate of messages, the pages that can connect, and who can enter. The one of `weave dev` only accepts the pages that it gives.
 
 What the relay still sees: random peer identifiers, their IP address, when they are connected, and the number, size and time of the messages. What encryption does not do: anyone with the link can read and write, and a key cannot be withdrawn. To exclude someone, open a room with a new link.
 
@@ -157,6 +174,7 @@ export interface SyncTransport {
 | `VirtualNetwork` (`@weave/crdt`) | **Implemented (M0)** | Deterministic unit tests & 1,000-scenario chaos fuzzing |
 | `PlaygroundNetwork` (`@weave/playground`) | **Implemented (M2)** | Live browser split-screen with latency slider, jitter, Airplane Mode & byte logs |
 | `BroadcastChannelTransport` (`@weave/runtime`) | **Implemented (M1)** | Zero-server synchronization across real browser tabs on the same origin |
+| `OfflineTabsTransport` (`@weave/runtime`) | **Implemented** | Around the others, in apps built with a relay: links the tabs of a browser while the relay cannot be reached |
 | `WebSocketRelayTransport` (`@weave/runtime`) | **Implemented (M3)** | Cross-device collaboration (PC ↔ phone) via schema-blind `@weave/relay` with auto-reconnect |
 | `EncryptedTransport` (`@weave/runtime`) | **Implemented (M4)** | Encrypts what goes through another transport, with the key of the link |
 | `WebRTCTransport` (`@weave/runtime`) | **Implemented (M4)** | Direct connections between browsers, over another transport that puts them in touch |

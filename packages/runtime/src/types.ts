@@ -1,4 +1,5 @@
 import type { AppSchema, NodeId, PeerState, SyncTransport, TextPath, WeaveDoc } from "@weave/crdt";
+import type { UserIdentity } from "./identity.js";
 import type { StateStorage } from "./storage.js";
 
 export interface CreateAppOptions {
@@ -6,17 +7,23 @@ export interface CreateAppOptions {
   room: string;
   nodeId?: NodeId;
   userName?: string;
+  /** Who uses the app, if it must be the same the next time (see `browserIdentity`). Replaces `userName`. */
+  identity?: UserIdentity;
   userColor?: string;
   schema: AppSchema;
   transport?: SyncTransport;
+  /** Images that the program can show: their name, then their content (`data:image/...`). */
+  images?: Readonly<Record<string, string>>;
   /** Optional local state persistence adapter (e.g. IndexedDBStorage or MemoryStorage). */
   storage?: StateStorage;
-  /** Debounce delay in ms before writing snapshots to storage (default: 150 ms). */
-  storageDebounceMs?: number;
+  /** Time in ms between two snapshots written to storage while changes keep coming (default: 150 ms). */
+  storageIntervalMs?: number;
   /** Throttle interval for the presence channel (default 33 ms ≈ 30 Hz). */
   presenceThrottleMs?: number;
   /** Injectable physical clock for deterministic tests. */
   now?: () => number;
+  /** Time left to each peer to answer a newcomer, before the next one does (default: 300 ms). */
+  syncTurnMs?: number;
   /** Time left to find out who is already there before being the host (default: 1 s). */
   hostDelayMs?: number;
 }
@@ -25,10 +32,15 @@ export interface NetworkStatus {
   online: boolean;
   latencyMs: number;
   pendingOps: number;
+  /** Someone in the room has another version of the program open, with other shared variables or fields. */
+  otherVersion: boolean;
 }
 
 export interface LocalIdentity {
+  /** Identity of this page, different each time it is loaded. */
   readonly id: NodeId;
+  /** Identity of the person, the same from one page to the next. It cannot be proved. */
+  readonly user: string;
   readonly name: string;
   readonly color: string;
   readonly online: boolean;
@@ -62,10 +74,14 @@ export interface WeaveAppInstance {
   readonly nodeId: NodeId;
   readonly me: LocalIdentity;
   readonly doc: WeaveDoc;
+  /** Address of an image of the program, `undefined` if it has none of this name. */
+  imageOf(name: unknown): string | undefined;
   readonly peers: PeersList;
   readonly network: NetworkStatus;
   /** Resolves once initial storage hydration (if configured) completes. */
   readonly ready: Promise<void>;
+  /** Line of the program that is creating a part of the view: its errors will say it. */
+  line?: number;
   /** Number of currently active reactive effects (useful for leak verification). */
   readonly effectCount: number;
 
@@ -89,7 +105,12 @@ export interface WeaveAppInstance {
   ): void;
   setSharedField(key: string, field: string, value: unknown): void;
   addSharedField(key: string, field: string, amount: number): void;
+  /** Items of a shared list. Those that are not objects, such as texts, are given as they are, without `$id`. */
   getSharedList(key: string): SharedListItem[];
+  /** Identities of the items of a shared list, in the same order. */
+  getSharedIds(key: string): string[];
+  /** Identity of an item given by itself or by its identity: for a simple value, the first equal one. Empty if there is none. */
+  itemId(key: string, itemOrId: unknown): string;
   pushShared(key: string, item: unknown): string;
   insertShared(key: string, index: number, item: unknown): string;
   /** Moves an item so that it ends up at `index`, keeping concurrent edits of its fields. */
@@ -100,6 +121,9 @@ export interface WeaveAppInstance {
 
   getLocal(key: string): unknown;
   setLocal(key: string, value: unknown): void;
+
+  /** Changes `me.name`, here and for the others. */
+  setName(name: string): void;
 
   getPresence(key: string): unknown;
   setPresence(key: string, value: unknown): void;

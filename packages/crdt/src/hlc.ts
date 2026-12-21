@@ -16,8 +16,15 @@ export function tickHLC(local: HLC, now: number = Date.now()): HLC {
   return { ts: local.ts, count: local.count + 1, node: local.node };
 }
 
-/** Advances the local clock upon receiving a remote clock value. */
+/** Above this difference, a remote clock is wrong rather than a little early. */
+export const MAX_CLOCK_DRIFT_MS = 60 * 60 * 1000;
+
+/**
+ * Advances the local clock upon receiving a remote clock value. One that is far ahead is not followed: it would
+ * be passed on to the whole room. What it wrote can still be changed (see `WeaveDoc.tickAfter`).
+ */
 export function receiveHLC(local: HLC, remote: HLC, now: number = Date.now()): HLC {
+  if (remote.ts > now + MAX_CLOCK_DRIFT_MS) return tickHLC(local, now);
   const maxTs = Math.max(local.ts, remote.ts, now);
   if (maxTs === local.ts && maxTs === remote.ts) {
     return { ts: maxTs, count: Math.max(local.count, remote.count) + 1, node: local.node };
@@ -49,6 +56,11 @@ export function maxHLC(a: HLC, b: HLC): HLC {
 
 /** Returns the greatest HLC recorded anywhere inside a CRDT state or delta (`ZERO_HLC` if none). */
 export function maxStateHLC(state: CRDTState): HLC {
+  const own = maxOwnHLC(state);
+  return state.others ? state.others.map(maxStateHLC).reduce(maxHLC, own) : own;
+}
+
+function maxOwnHLC(state: CRDTState): HLC {
   switch (state.kind) {
     case "lww":
       return state.clock;

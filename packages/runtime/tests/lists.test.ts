@@ -18,6 +18,41 @@ const join = (on: VirtualNetwork, nodeId: string, storage?: StorageAdapter) =>
   createApp({ name: "x", room: "r", nodeId, schema, transport: on.createTransport(nodeId), storage });
 const texts = (app: ReturnType<typeof join>) => app.getSharedList("notes").map(({ text }) => text).join(" ");
 
+describe("a shared list of simple values", () => {
+  const tagSchema: AppSchema = { shared: { tags: { kind: "or-list", item: { kind: "lww", initial: null } } }, local: {}, presence: {} };
+  const open = (on: VirtualNetwork, nodeId: string) =>
+    createApp({ name: "x", room: "r", nodeId, schema: tagSchema, transport: on.createTransport(nodeId) });
+  const read = (app: ReturnType<typeof open>): unknown[] => app.getSharedList("tags");
+
+  it("gives them as they are, and finds them by their value", () => {
+    const app = open(net(), "alice");
+    for (const tag of ["red", "blue", 3, "red"]) app.pushShared("tags", tag);
+    expect(read(app)).toEqual(["red", "blue", 3, "red"]);
+    app.moveShared("tags", 3, 0);
+    expect(read(app)).toEqual([3, "red", "blue", "red"]);
+    app.removeShared("tags", "red");
+    expect(read(app)).toEqual([3, "blue", "red"]);
+    app.removeShared("tags", "unknown");
+    app.removeShared("tags", app.getSharedIds("tags")[1]);
+    expect(read(app)).toEqual([3, "red"]);
+  });
+
+  it("keeps the others, and what someone adds meanwhile, when it is filtered", () => {
+    const room = new VirtualNetwork();
+    const [alice, bob] = [open(room, "alice"), open(room, "bob")];
+    for (const tag of ["a", "b", "a", "c"]) alice.pushShared("tags", tag);
+    room.deliverAll();
+    const ids = alice.getSharedIds("tags");
+    alice.setShared("tags", read(alice).filter((tag) => tag !== "b"));
+    expect(alice.getSharedIds("tags")).toEqual([ids[0], ids[2], ids[3]]);
+    bob.pushShared("tags", "d");
+    room.deliverAll();
+    expect([read(alice), read(bob)]).toEqual([["a", "a", "c", "d"], ["a", "a", "c", "d"]]);
+    alice.setShared("tags", ["c", "a", "new"]);
+    expect(read(alice)).toEqual(["c", "a", "new"]);
+  });
+});
+
 describe("a shared list read by a program", () => {
   it("is up to date after each write, even in the middle of a batch", () => {
     const app = join(net(), "alice");

@@ -1,6 +1,7 @@
 export * from "./types.js";
 export * from "./helpers.js";
 export * from "./storage.js";
+export { browserIdentity, type UserIdentity } from "./identity.js";
 export * from "./transports.js";
 export { WebRTCTransport, type WebRTCTransportOptions } from "./webrtc-transport.js";
 export * from "./presence.js";

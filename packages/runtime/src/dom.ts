@@ -1,4 +1,5 @@
 import { boardPoint } from "./board.js";
+import { reporting } from "./errors.js";
 import { onTick, unitsPerPixel } from "./game.js";
 import { followPresses } from "./press.js";
 import type { WeaveAppInstance } from "./types.js";
@@ -41,6 +42,9 @@ const DEFAULT_CSS = `
 .wv-title { margin: 0; font-size: 1.2rem; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
 .wv-text { margin: 0; font-size: 0.95rem; line-height: 1.45; overflow-wrap: anywhere; }
 .wv-row > .wv-text { flex: 1 1 auto; }
+.wv-image { max-width: 100%; object-fit: contain; }
+.wv-image:not([src]) { min-width: 32px; min-height: 32px; box-sizing: border-box; border: 1px dashed var(--edge); border-radius: 6px; }
+.wv-image:not(.is-missing, [src]) { visibility: hidden; }
 .wv-badge { display: inline-flex; align-items: center; align-self: var(--wv-badge-self); padding: 2px 9px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; font-variant-numeric: tabular-nums; background: var(--soft); color: var(--dim); }
 .wv-button { padding: 6px 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; font-weight: 600; font-size: 0.88rem; font-variant-numeric: tabular-nums; cursor: pointer; transition: background 120ms, border-color 120ms; }
 .wv-button:hover { background: var(--hover); border-color: color-mix(in srgb, var(--ink) 32%, var(--surface)); }
@@ -64,11 +68,13 @@ const DEFAULT_CSS = `
 .wv-viewport.is-panning, .wv-viewport.is-panning * { cursor: grabbing; }
 /* A point without any size at the center: what it holds is placed from there, then moved and zoomed all at once */
 .wv-world { position: absolute; top: 50%; left: 50%; width: 0; height: 0; transform-origin: 0 0; }
-.wv-world :is(.wv-card, .wv-text):not(.wv-world [class] *) { position: absolute; width: max-content; }
+.wv-world :is(.wv-card, .wv-text, .wv-image):not(.wv-world [class] *) { position: absolute; width: max-content; }
+.wv-world .wv-image { max-width: none; }
+.wv-canvas .wv-image:not(.wv-canvas [class] .wv-image) { position: absolute; touch-action: none; }
 .wv-world .wv-card:not(.wv-world [class] *) { width: 190px; box-sizing: border-box; }
 .wv-world .wv-cursor { scale: calc(1 / var(--wv-zoom)); transform-origin: 0 0; }
 .wv-shape { position: absolute; top: 0; left: 0; box-sizing: border-box; transition: translate 0ms linear; }
-.wv-shape.is-movable, .wv-world .wv-card.is-movable { cursor: move; }
+.wv-shape.is-movable, .wv-world :is(.wv-card, .wv-image).is-movable { cursor: move; }
 .wv-rect, .wv-ellipse { display: flex; align-items: center; justify-content: center; border: 0 solid transparent; background-color: color-mix(in srgb, var(--accent) 26%, var(--surface)); }
 .wv-rect { border-radius: 6px; }
 .wv-ellipse { border-radius: 50%; }
@@ -104,6 +110,7 @@ const DEFAULT_CSS = `
 .wv-stage { position: relative; container-type: inline-size; width: 100%; max-width: calc((100dvh - 170px) * var(--wv-w) / var(--wv-h)); aspect-ratio: var(--wv-w) / var(--wv-h); margin: 0 auto; border-radius: 12px; background: radial-gradient(var(--edge) 1px, transparent 1px) 0 0 / 22px 22px var(--surface); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
 .wv-sprite { --wv-unit: calc(100cqw / var(--wv-w)); position: absolute; top: 0; left: 0; width: calc(var(--wv-size) * var(--wv-unit)); aspect-ratio: 1; pointer-events: none; transform: translate(calc(var(--wv-x) * var(--wv-unit) - 50%), calc(var(--wv-y) * var(--wv-unit) - 50%)); transition: transform 0ms linear; will-change: transform; }
 .wv-sprite > :first-child { position: absolute; inset: 0; }
+.wv-sprite > .is-image { background: center / contain no-repeat; }
 .wv-sprite > .is-circle { border-radius: 50%; }
 .wv-sprite > .is-square { border-radius: 14%; }
 .wv-sprite > .is-star { clip-path: polygon(50% 0, 62% 34%, 98% 35%, 69% 57%, 79% 91%, 50% 71%, 21% 91%, 31% 57%, 2% 35%, 38% 34%); }
@@ -168,6 +175,7 @@ const TAG_MAP: Record<string, string> = {
   badge: "span",
   tag: "span",
   avatar: "span",
+  image: "img",
   button: "button",
   input: "input",
   textarea: "textarea",
@@ -205,6 +213,22 @@ export function bindText(app: WeaveAppInstance, el: HTMLElement, getter: () => u
     if (el.textContent !== next) {
       el.textContent = next;
     }
+  });
+}
+
+/** Shows an image of the program. Another name shows an empty frame, with this name when it is pointed at. */
+export function bindImage(app: WeaveAppInstance, el: HTMLElement, getter: () => unknown): void {
+  const image = el as HTMLImageElement;
+  image.draggable = false; // The browser would drag it away, instead of the card that holds it
+  image.alt = "";
+  app.effect(() => {
+    const name = getter();
+    const source = app.imageOf(name);
+    if (source === undefined) image.removeAttribute("src");
+    else if (image.getAttribute("src") !== source) image.src = source;
+    const isMissing = source === undefined && Boolean(name);
+    image.classList.toggle("is-missing", isMissing);
+    image.title = isMissing ? `There is no image '${String(name)}'` : "";
   });
 }
 
@@ -350,6 +374,8 @@ export function bindProp(
     } else if (prop === "color" && typeof val === "string") {
       if (/\bwv-(tag|avatar)\b/.test(el.className)) el.style.setProperty("--wv-color", val);
       else el.style.borderTop = `4px solid ${val}`;
+    } else if (prop === "label" && /\bwv-image\b/.test(el.className)) {
+      el.setAttribute("alt", String(val ?? ""));
     } else if (val !== undefined && val !== null) {
       el.setAttribute(prop, String(val));
     }
@@ -392,10 +418,10 @@ export function onEvent(
   event: string,
   run: (payload: EventPayload) => void
 ): void {
-  const handler = (payload: EventPayload, gesture?: object): void => app.asOneStep(() => run(payload), gesture);
+  const handler = reporting(app, (payload: EventPayload, gesture?: object) => app.asOneStep(() => run(payload), gesture));
   if (el.classList?.contains("wv-shape")) el.classList.add("has-events");
   if (event === "tick") {
-    onTick(app, run as unknown as (dt: number) => void);
+    onTick(app, reporting(app, run as unknown as (dt: number) => void));
     return;
   }
 
@@ -469,7 +495,7 @@ export function onEvent(
 }
 
 /**
- * Keyed list reconciliation indexed by stable `$id` or `id`:
+ * Keyed list reconciliation indexed by stable `$id` or `id`, or by the value of an item that is a text or a number:
  * preserves existing DOM subtrees (and keyboard input focus) across remote updates,
  * and disposes child reactive effects automatically when an item is removed.
  */
@@ -488,6 +514,13 @@ export function mountList<T>(
     const items = getItems();
     const nextKeys = new Set<string>();
     const orderedWrappers: HTMLElement[] = [];
+    /** How many times each simple value was seen. */
+    const seen = new Map<unknown, number>();
+    const keyOfValue = (value: unknown): string => {
+      const times = seen.get(value) ?? 0;
+      seen.set(value, times + 1);
+      return `${typeof value} ${times} ${String(value)}`;
+    };
 
     for (let i = 0; i < items.length; i++) {
       const item = items[i]!;
@@ -496,7 +529,9 @@ export function mountList<T>(
           ? String((item as { $id: unknown }).$id)
           : item && typeof item === "object" && "id" in item
             ? String((item as { id: unknown }).id)
-            : String(i);
+            : item && typeof item === "object"
+              ? String(i)
+              : keyOfValue(item);
 
       nextKeys.add(key);
       let entry = mounted.get(key);
@@ -629,10 +664,12 @@ export function mountStatusBar(app: WeaveAppInstance, parent: Node): void {
 
   app.effect(() => {
     const online = app.network.online;
-    const pending = app.network.pendingOps;
+    const { pendingOps: pending, otherVersion } = app.network;
     el.className = online ? "wv-status-bar" : "wv-status-bar is-offline";
     el.textContent = online
       ? `● Online (${app.peers.count + 1})`
       : `○ Offline (${pending} op${pending === 1 ? "" : "s"} pending)`;
+    if (otherVersion) el.textContent += " · another version is open";
+    el.title = otherVersion ? "Someone here has another version of this app. Reload the page to get the latest one." : "";
   });
 }

@@ -49,8 +49,8 @@ In plain JS, local UI flags, persistent shared entities, and 60 Hz remote cursor
 - `peers` is enforced **read-only at compile time** (`E001`).
 - Mutating `shared` inside a 60 Hz `on move` handler triggers a dedicated performance warning (`W002`).
 
-### C. Fine-Grained DOM Updates Without Virtual DOM
-Because the compiler knows the exact structure of `view`, it emits direct DOM bindings (`bindText`, `bindValue`, `bindCheckbox`, and `$id`-keyed `mountList` with a live Proxy per item). Remote updates never recreate input elements or steal keyboard focus.
+### C. Direct DOM Updates Without Virtual DOM
+Because the compiler knows the exact structure of `view`, it emits direct DOM bindings (`bindText`, `bindValue`, `bindCheckbox`, and `$id`-keyed `mountList` with a live Proxy per item). Remote updates never recreate input elements or steal keyboard focus. After each change, every binding of the view computes its value again, and only writes to the DOM what differs.
 
 ### D. Total Transport Agnosticism
 A `.wv` source file never mentions HTTP, WebSockets, BroadcastChannel, or IndexedDB. The compiled module plugs into any `SyncTransport` — memory bus for testing and the Playground, `BroadcastChannel` for zero-server multi-tab, or a schema-blind WebSocket relay for cross-device sessions.

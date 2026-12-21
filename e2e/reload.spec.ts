@@ -51,6 +51,42 @@ view {
   });
 });
 
+test("a program renamed, then renamed back, finds what it had saved", async ({ page }) => {
+  const program = (title: string, list: string, vote: string): string => `app "Rename" room "r"
+shared votes = 0
+shared ${list} = []
+view {
+  title("${title}")
+  button("Vote", on click: ${vote})
+  button("Add", on click: ${list}.push({ text: "Keep me" }))
+  badge("\${votes} votes")
+  for item in ${list} { card { text(item.text) } }
+}`;
+  const [title, votes, cards] = [page.locator(".wv-title"), page.locator(".wv-badge"), page.locator(".wv-card")];
+  const press = (name: string): Promise<void> => page.getByRole("button", { name }).click();
+  await develop(page, program("Before", "notes", "votes += 1"), async (save) => {
+    await expect(title).toHaveText("Before");
+    await press("Add");
+    await press("Vote");
+    await press("Vote");
+    await expect(votes).toHaveText("2 votes");
+
+    await save(program("Renamed", "ideas", "votes = votes + 1"));
+    await expect(title).toHaveText("Renamed");
+    await expect(votes).toHaveText("2 votes");
+    await expect(cards).toHaveCount(0);
+    await press("Vote");
+    await expect(votes).toHaveText("3 votes");
+
+    await save(program("Back", "notes", "votes += 1"));
+    await expect(title).toHaveText("Back");
+    await expect(cards).toHaveText(["Keep me"]);
+    await expect(votes).toHaveText("3 votes");
+    await press("Vote");
+    await expect(votes).toHaveText("4 votes");
+  });
+});
+
 test("adding @text to a program keeps what its rooms already hold", async ({ page }) => {
   const program = (title: string, annotation = ""): string => `app "Upgrade" room "r"
 shared plan${annotation} = "Plan"

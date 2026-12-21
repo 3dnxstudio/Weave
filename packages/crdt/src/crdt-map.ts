@@ -9,6 +9,7 @@ import type {
 import { LWWRegister } from "./lww.js";
 import { PNCounter } from "./pn-counter.js";
 import { RGAText } from "./rga-text.js";
+import { keepUndeclared, mergeKinds, NO_OTHERS, stateWith, type OtherKinds } from "./versions.js";
 
 export type NodeBuilder = (schema: CRDTFieldSchema) => CRDTNode;
 
@@ -17,13 +18,13 @@ export type NodeBuilder = (schema: CRDTFieldSchema) => CRDTNode;
  */
 export class CRDTMap implements CRDTNode<Record<string, unknown>, CRDTMapState> {
   readonly kind = "crdt-map" as const;
-  private readonly schema: Record<string, CRDTFieldSchema>;
   private readonly fields = new Map<string, CRDTNode>();
-  private readonly buildNode: NodeBuilder;
+  /** What a field held when it was of another kind. */
+  private readonly others = new Map<string, OtherKinds>();
+  /** Fields that the program does not declare, or no longer. */
+  private readonly undeclared = new Map<string, CRDTState>();
 
   constructor(schema: Record<string, CRDTFieldSchema>, buildNode: NodeBuilder) {
-    this.schema = schema;
-    this.buildNode = buildNode;
     for (const [key, fieldSchema] of Object.entries(schema)) {
       this.fields.set(key, buildNode(fieldSchema));
     }
@@ -56,8 +57,9 @@ export class CRDTMap implements CRDTNode<Record<string, unknown>, CRDTMapState> 
   state(): CRDTMapState {
     const out: Record<string, CRDTState> = {};
     for (const [key, node] of this.fields.entries()) {
-      out[key] = node.state();
+      out[key] = stateWith(node, this.others.get(key) ?? NO_OTHERS);
     }
+    for (const [key, state] of this.undeclared) out[key] = state;
     return { kind: "crdt-map", fields: out };
   }
 
@@ -115,23 +117,17 @@ export class CRDTMap implements CRDTNode<Record<string, unknown>, CRDTMapState> 
   merge(remote: CRDTMapState): boolean {
     let changed = false;
     for (const [key, remoteFieldState] of Object.entries(remote.fields)) {
-      let child = this.fields.get(key);
+      const child = this.fields.get(key);
       if (!child) {
-        const fieldSchema = this.schema[key];
-        if (!fieldSchema) continue;
-        child = this.buildNode(fieldSchema);
-        this.fields.set(key, child);
-      }
-      if (child instanceof RGAText && remoteFieldState.kind === "lww") {
-        if (child.inherit(remoteFieldState)) changed = true;
-        continue;
-      }
-      if (child.kind !== remoteFieldState.kind) {
-        continue;
-      }
-      if (child.merge(remoteFieldState)) {
+        const kept = keepUndeclared(this.undeclared.get(key), remoteFieldState);
+        if (!kept) continue;
+        this.undeclared.set(key, kept);
         changed = true;
+        continue;
       }
+      const merged = mergeKinds(child, this.others.get(key) ?? NO_OTHERS, remoteFieldState);
+      if (merged.others.length > 0) this.others.set(key, merged.others);
+      if (merged.changed) changed = true;
     }
     return changed;
   }

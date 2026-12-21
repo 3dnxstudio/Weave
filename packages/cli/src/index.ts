@@ -4,6 +4,7 @@ import { startDevServer } from "./commands/dev.js";
 import { terminalQr } from "./qr.js";
 
 export * from "./bundler.js";
+export { loadImages, type LoadedImages } from "./images.js";
 export * from "./commands/check.js";
 export * from "./commands/build.js";
 export * from "./commands/dev.js";

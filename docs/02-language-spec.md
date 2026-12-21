@@ -23,10 +23,25 @@ A `.wv` file describes a complete collaborative app in up to seven kinds of top-
 | `presence` | While connected | Self (write), remote via `peers` (read-only) | Ephemeral (never persisted) | `presence cursor = { x: 0, y: 0 }` |
 
 ### Built-in Read-Only Globals
-- **`me`**: `{ id: string, name: string, color: string, online: boolean, isHost: boolean }` — current peer identity. `me.isHost` is true for one peer of the room at a time (see [Games](#8-games)).
-- **`peers`**: reactive list of **remote** peers currently active in the room. Each peer `p` exposes `p.id`, `p.name`, `p.color`, plus every declared `presence` field (e.g., `p.cursor`).
+- **`me`**: `{ id: string, user: string, name: string, color: string, online: boolean, isHost: boolean }` — current peer identity. `me.name` is the only part that a program can change (see [Who Is Who](#who-is-who)). `me.isHost` is true for one peer of the room at a time (see [Games](#8-games)).
+- **`peers`**: reactive list of **remote** peers currently active in the room. Each peer `p` exposes `p.id`, `p.user`, `p.name`, `p.color`, plus every declared `presence` field (e.g., `p.cursor`).
 - **`peers.count`**: number of connected remote peers.
-- **`network`**: `{ online: boolean, latencyMs: number, pendingOps: number }`.
+- **`network`**: `{ online: boolean, latencyMs: number, pendingOps: number, otherVersion: boolean }`. `otherVersion` is true while someone has another version of the program open, with other shared variables or fields. `status_bar()` says it too.
+
+### Who Is Who
+```weave
+shared votes = []
+computed mine = votes.filter(v -> v.user == me.user)
+
+view {
+  input(bind: me.name, placeholder: "Your name")
+  if mine.count == 0 { button("Vote", on click: votes.push({ user: me.user, name: me.name })) }
+}
+```
+
+- **`me.user`** is the same person each time the app is opened in this browser, and in all its tabs. `me.id` is only this page.
+- **`me.name`** is drawn at first (`Peer X3KD`), then kept once it is changed: `input(bind: me.name)`, or `me.name = "Ana"`. All the Weave apps of a site share it. `?name=Ana` in the address replaces it for this page only.
+- **It is not a proof:** nothing prevents a modified app from pretending to be someone else. Two browsers of the same person are two users.
 
 ### Explicit CRDT Annotations (Optional)
 When the compiler's automatic inference needs an explicit override, annotate a `shared` declaration:
@@ -47,6 +62,24 @@ When the compiler's automatic inference needs an explicit override, annotate a `
 | `shared items = [{ name: "To do" }]` | | Starts with these items, which are the same for everyone: they are never duplicated, even between peers who start offline. They can then be changed, moved and removed like any other |
 | `shared items = []` | `items = []` | Removes the items seen locally. Items pushed concurrently by other peers survive |
 | | `items = items.filter(i -> !i.done)` | Removes the items filtered out. Reordering this way is not supported, use `move` |
+
+### Changing a Program that Already Has Rooms
+
+A room keeps what it holds when the program changes, even if the new version does not use it any more:
+
+- **Renaming or removing** a variable, or a field, hides what it held. It is still saved and sent with the rest, and comes back with its name. A new name starts from its initial value.
+- **Counter or register:** the value goes on when `n += 1` becomes `n = n + 1`, or the opposite. The same is true when `@text` is added or removed.
+- **Anything else**, such as a list that becomes a number, starts from its new initial value, and what it held is kept aside.
+- **Two versions at the same time:** those who still have the former one open keep working on what both understand. After a change of kind, each side may miss what the other writes until everyone has the new version. Nothing of it is lost.
+
+### Lists of Simple Values
+
+```weave
+shared tags = ["red", "blue"]
+view { for tag in tags { text(tag) button("✕", on click: tags.remove(tag)) } }
+```
+
+A text or a number in a list has no identity: use it as it is, and `tags.contains("red")` or `tags.filter(t -> t != "red")` work as expected. `remove` and `move` take the first item with this value. For items that can be the same, or that have to be changed, use objects.
 
 ### Writing to a `shared` List
 
@@ -141,27 +174,33 @@ action collect() {
 
 Actions can mutate the fields of a parameter when every call passes an item of the same shared list: `action upvote(note) { note.votes += 1 }`. Until the view uses the action, its list is unknown: the program still compiles, with a `W003` warning.
 
-## 3. Compile-Time Diagnostics (`E000`–`E010`, `W001`–`W004`)
+## 3. Compile-Time Diagnostics (`E000`–`E012`, `W001`–`W006`)
 
-All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `parser.ts`, `security.ts` and `style.ts`, formatted with source excerpts and hints by `packages/compiler/src/diagnostics.ts`:
+All diagnostics below are implemented in `packages/compiler/src/analyzer.ts`, `infer-schema.ts`, `check-types.ts`, `parser.ts`, `security.ts` and `style.ts`, formatted with source excerpts and hints by `packages/compiler/src/diagnostics.ts`:
 
 | Code | Severity | Rule | Forbidden Example | Compiler Message Summary |
 |---|---|---|---|---|
 | `E000` | Error | Lexical or syntax error | Unterminated `"string`, unexpected token | Pinpoints exact line/column and expected token |
-| `E001` | Error | `peers`, `me`, and `network` are strictly read-only | `p.cursor.x = 0` inside `for p in peers` | Cannot mutate read-only peer/built-in state |
+| `E001` | Error | `peers`, `me` (except `me.name`), and `network` are read-only | `p.cursor.x = 0` inside `for p in peers` | Cannot mutate read-only peer/built-in state |
 | `E002` | Error | Mixed CRDT mutation operators without annotation | `shared n = 0` mutated with both `n += 1` and `n = 0` | Conflicting CRDT inference (`@counter` vs `@lww`) |
 | `E003` | Error | Direct state mutation inside `view` | `view { count += 1 }`, `text(undo())`, `text(sound("end"))` | Mutations are only allowed inside `action`, `on`, or `bind:` |
-| `E004` | Error | Unknown identifier or component, or duplicate declaration | `text(missingVar)`, `buton("Add")` | Symbol not found in current scope. A misspelled component comes with the closest name |
+| `E004` | Error | Unknown identifier, component, field or method, or duplicate declaration | `text(missingVar)`, `buton("Add")`, `note.titel`, `notes.fliter(...)` | Not found, with the closest name if it looks like a typing mistake. Fields are those that the program gives to the items or to the object |
 | `E005` | Error | Non-deterministic call in `computed` | `computed r = random()` | `computed` expressions must be pure (`random`, `now`, `uid` forbidden) |
 | `E006` | Error | Assignment that cannot be synced | `settings.pos.x = 1`, `notes = notes.sort()` | Nested fields, sorted lists, list writes on a filtered copy, a parameter that is not always an item of one shared list, or a misplaced `@text` |
 | `E007` | Error | Name giving access to JavaScript internals | `"".constructor`, `{ __proto__: x }` | `constructor`, `prototype` and names starting with `__` are reserved |
-| `E008` | Error | Argument or event a component does not support | `text("x", onclick: "...")`, `modal` without `on close:`, `TaskCard()` without its task | Only the arguments and events listed in section 5, or declared by the component, are accepted |
+| `E008` | Error | Argument or event a component does not support | `text("x", onclick: "...")`, `modal` without `on close:`, `TaskCard()` without its task, `add(1)` for `action add(a, b)` | Only the arguments and events listed in section 5, or declared by the component or the action, are accepted |
 | `E009` | Error | Style that could leave its app or load something | `style { card { background: url(...) } }`, `body { ... }` | Only components, `.classes`, states, `@media`, `@keyframes` and a list of functions are available |
 | `E010` | Error | Initial value that is only known once the app runs | `shared x = random(0, 1)`, `local name = me.name` | Operations between fixed values are fine: `60 * 1000`. For the rest, set the variable in an action or an event |
+| `E011` | Error | Operation with a list or an object | `total = notes + 1` | Use `.count`, or one of its fields |
+| `E012` | Error | Image that is not a file of the program | `image("https://...")`, `image("missing.png")` | Put the file next to the program. `weave check` looks for it, the Playground and VS Code cannot |
 | `W001` | Warning | Unused `shared` variable | `shared ghost = 0` never read | Variable is synced over the network but never read |
 | `W002` | Warning | High-frequency `shared` mutation in `on move` | `view on move(e) -> sharedPos = ...` | `on move` fires at 60 Hz; use `presence` instead of `shared` |
 | `W003` | Warning | Component, or action that mutates a parameter, not used in the view | `action up(note) { note.votes += 1 }` without `up(note)` in the view | The shared list behind a parameter is unknown until it is called |
 | `W004` | Warning | `draggable:` without any `on drop`, or the opposite | `card(draggable: task)` alone | Items could be dragged but not dropped, or nothing could be dropped |
+| `W005` | Warning | Shared count written with `=` | `n = n + 1` | Two concurrent changes only count for one: use `n += 1`, or `@lww` if the last one must win |
+| `W006` | Warning | Write to a field that the items are not given | `note.titel = "x"` | Probably a typing mistake. Otherwise, give it to the items with its initial value |
+
+The compiler only speaks about types when it is sure. What it cannot follow, such as an item that comes from a variable, is accepted as it is.
 
 ## 4. Grammar (EBNF — Implemented V0)
 
@@ -217,7 +256,7 @@ Lambda        = IDENT "->" Expr ;
 Every compiled app ships with a clean default stylesheet (`injectDefaultStyles()`):
 
 - **Layout:** `header`, `main`, `section`, `row`, `col`, `grid`, `card`, `canvas`, `viewport`, `divider`, `spacer`, `empty`
-- **Display:** `title`, `text`, `badge`, `tag("High", color: "#e5484d")` (tinted label), `avatar(p.name, color: p.color)` (initials, with the full name as a tooltip)
+- **Display:** `title`, `text`, `image("cat.png", w: 200, label: "A cat")` (see [Images](#images)), `badge`, `tag("High", color: "#e5484d")` (tinted label), `avatar(p.name, color: p.color)` (initials, with the full name as a tooltip)
 - **Overlays:** `modal` and `drawer` (slides in from the right)
 - **Inputs & Interactions:** `button`, `input` (supports `bind:`, `placeholder:`, `on enter:`), `textarea` (`bind:`), `checkbox` (`bind:`)
 - **Events:** `on click`, `on dblclick(e)`, `on enter`, `on move(e)`, `on drag(e)` (with element-relative `e.x`, `e.y`; the DOM event itself is not exposed). `on drag` also gives `e.dx` and `e.dy`, the distance since the last time, and `on click` gives `e.shift`, `on drop(item, index)`, `on close` (overlays). A click on a button or in a field of a card does not count as a click on the card
@@ -227,6 +266,21 @@ Every compiled app ships with a clean default stylesheet (`injectDefaultStyles()
   - `stage(w:, h:)` and `sprite(x:, y:, size:, color:, shape:, label:)` — see [Games](#8-games).
   - `viewport(bind:)`, `rect`, `ellipse`, `line`, `arrow` and `frame` — see [Boards](#9-boards).
   - `status_bar()` — live Online/Offline indicator with peer count and pending offline operation counter.
+
+### Images
+```weave
+shared cards = [{ picture: "cards/king.svg" }, { picture: "cards/queen.svg" }]
+view {
+  image("logo.png", w: 120, label: "Our logo")
+  for card in cards { image(card.picture, w: 80, h: 120, draggable: card) }
+}
+```
+
+- **Files of the program:** the name is the one of a file in its folder, or in a folder below. `weave build` and `weave dev` put it in the page, which stays a single file. A missing file is an error (`E012`), and so is one above 5 MB. Formats: PNG, JPEG, GIF, WebP, AVIF and SVG.
+- **Any name written in the program** can be shown, wherever it is: in a list, a variable or a condition. A name that comes from elsewhere shows an empty frame.
+- **No address:** `image("https://...")` is refused. The browsers of all the users would call this site.
+- **Arguments:** `w` and `h` in pixels, `x` and `y` in a `canvas` or a `viewport`, `label` for those who cannot see it, `class`, `draggable`, and the events of a card. In a `stage`, use `sprite(x:, y:, size:, image: "ship.png")`.
+- **In the Playground**, which has no files, images are empty frames.
 
 ### Drag and Drop
 `draggable: item` lets the user drag a component showing an item of a shared list, and `on drop(item, index)` makes another one accept it:

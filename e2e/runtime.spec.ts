@@ -18,6 +18,62 @@ view {
 }
 `;
 
+test("lists of simple values follow their changes, shared or not", async ({ page }) => {
+  await openProgram(
+    page,
+    `shared tags = ["red", "blue", "red"]
+local names = ["a", "b"]
+view {
+  for tag in tags { row { text(tag) button("Remove \${tag}", on click: tags.remove(tag)) } }
+  if tags.contains("green") { badge("has green") }
+  button("Green", on click: tags.push("green"))
+  button("No red", on click: tags = tags.filter(t -> t != "red"))
+  for name in names { tag(name) }
+  button("Rename", on click: names = ["c", "b"])
+}`
+  );
+  const [alice, bob] = [client(page, "Alice").app, client(page, "Bob").app];
+  const press = (name: string): Promise<void> => alice.getByRole("button", { name, exact: true }).first().click();
+  const expectTags = async (...tags: string[]): Promise<void> => {
+    for (const app of [alice, bob]) await expect(app.locator(".wv-text")).toHaveText(tags);
+  };
+  await expectTags("red", "blue", "red");
+  await press("Remove red");
+  await expectTags("blue", "red");
+  await press("Green");
+  await expectTags("blue", "red", "green");
+  await expect(bob.locator(".wv-badge")).toHaveText("has green");
+  await press("No red");
+  await expectTags("blue", "green");
+  await press("Rename");
+  await expect(alice.locator(".wv-tag")).toHaveText(["c", "b"]);
+});
+
+test.describe("a program with an expression that fails", () => {
+  test.use({ expectedErrors: /Cannot read properties of null/ });
+
+  test("still shows the rest, and what changes there", async ({ page }) => {
+    await openProgram(
+      page,
+      `local user = { name: "Ana" }
+local n = 0
+view {
+  text(user.name.toUpperCase())
+  badge("n=\${n}")
+  button("Break", on click: user = null)
+  button("Plus", on click: n += 1)
+}`
+    );
+    const { app } = client(page, "Alice");
+    const error = page.waitForEvent("console", (message) => message.type() === "error");
+    await app.getByRole("button", { name: "Break" }).click();
+    expect((await error).text()).toContain("Line 4 of the program:");
+    await app.getByRole("button", { name: "Plus" }).click();
+    await app.getByRole("button", { name: "Plus" }).click();
+    await expect(app.locator(".wv-badge")).toHaveText("n=2");
+  });
+});
+
 test.describe("a program starting with an open modal", () => {
   // The frames have not been used yet, so the browser refuses to give them the focus
   test.use({ expectedErrors: /focus-without-user-activation/ });

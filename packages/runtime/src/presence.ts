@@ -3,11 +3,14 @@ import type { NodeId, PeerState, SyncTransport, WireMessage } from "@weave/crdt"
 export interface PresenceManagerOptions {
   room: string;
   nodeId: NodeId;
+  user?: string;
   name: string;
   color: string;
   /** Colors to choose from when another peer already has this one. None if the color must not change. */
   palette?: readonly string[];
   initial: Record<string, unknown>;
+  /** Says which version of the program runs here (see `hasOtherVersion`). */
+  version?: string;
   transport?: SyncTransport;
   throttleMs?: number;
   ttlMs?: number;
@@ -22,11 +25,14 @@ export interface PresenceManagerOptions {
 export class PresenceManager {
   private readonly room: string;
   private readonly nodeId: NodeId;
-  private readonly name: string;
+  private readonly user: string;
+  private name: string;
   private ownColor: string;
   private readonly palette: readonly string[];
   private readonly localPresence: Record<string, unknown>;
   private readonly peersMap = new Map<NodeId, PeerState>();
+  private readonly version: string | undefined;
+  private readonly versions = new Map<NodeId, string>();
   private readonly transport: SyncTransport | undefined;
   private readonly throttleMs: number;
   private readonly ttlMs: number;
@@ -42,10 +48,12 @@ export class PresenceManager {
   constructor(options: PresenceManagerOptions) {
     this.room = options.room;
     this.nodeId = options.nodeId;
+    this.user = options.user ?? options.nodeId;
     this.name = options.name;
     this.ownColor = options.color;
     this.palette = options.palette ?? [];
     this.localPresence = { ...options.initial };
+    this.version = options.version;
     this.transport = options.transport;
     this.throttleMs = options.throttleMs ?? 33;
     this.ttlMs = options.ttlMs ?? 6000;
@@ -69,6 +77,11 @@ export class PresenceManager {
 
   get color(): string {
     return this.ownColor;
+  }
+
+  setName(name: string): void {
+    this.name = name;
+    this.broadcast(false);
   }
 
   get(key: string): unknown {
@@ -96,6 +109,11 @@ export class PresenceManager {
     return !this.isAway && this.getPeers().every((peer) => peer.isAway || this.nodeId < peer.id);
   }
 
+  /** True if someone here runs a version of the program that does not declare the same shared state. */
+  hasOtherVersion(): boolean {
+    return this.getPeers().some(({ id }) => this.versions.has(id) && this.versions.get(id) !== this.version);
+  }
+
   getPeers(): PeerState[] {
     this.pruneExpired();
     return Array.from(this.peersMap.values());
@@ -120,7 +138,9 @@ export class PresenceManager {
       ttlMs: this.ttlMs,
       data: {
         __name: this.name,
+        ...(this.user !== this.nodeId && { __user: this.user }),
         __color: this.color,
+        ...(this.version && { __version: this.version }),
         ...(this.isAway && { __away: true }),
         ...this.localPresence
       }
@@ -168,11 +188,13 @@ export class PresenceManager {
       return;
     }
 
-    if (msg.type === "PRESENCE") {
+    if (msg.type === "PRESENCE" && msg.data && typeof msg.data === "object") {
       const isNew = !this.peersMap.has(msg.from);
-      const { __name, __color, __away, ...rest } = msg.data;
+      const { __name, __user, __color, __away, __version, ...rest } = msg.data;
+      if (typeof __version === "string") this.versions.set(msg.from, __version);
       this.peersMap.set(msg.from, {
         id: msg.from,
+        user: typeof __user === "string" ? __user : msg.from,
         name: typeof __name === "string" ? __name : msg.from,
         color: typeof __color === "string" ? __color : "#6366f1",
         presence: rest,

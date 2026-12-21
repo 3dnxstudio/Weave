@@ -27,7 +27,7 @@ The split-screen Playground (`packages/playground`) is already implemented and s
 1. **Live compilation:** typing in the editor recompiles in the browser via `@weave/compiler`, in a few milliseconds, and updates every client while keeping its data.
 2. **Source colored by scope (`highlight.ts`):** names declared `shared`, `presence` or `local` keep their color wherever they are used, so the code shows what travels over the network. Code targeted by a diagnostic is underlined.
 3. **Threads between the clients (`loom.ts`):** each client has a thread of its color, woven with the others. Packets travel along it at the simulated latency, and the thread of an offline client comes loose.
-4. **Offline per client:** `Go offline` cuts a client off. `Reconnect` triggers the 1-RTT `SYNC_REQ`/`SYNC_RES` exchange.
+4. **Offline per client:** `Go offline` cuts a client off. `Reconnect` triggers the `SYNC_REQ`/`SYNC_RES` exchange, which only carries what differs.
 5. **Guide (`guide.ts`):** one line above the clients suggests the next step of the offline scenario and follows what the visitor does.
 6. **Network simulation:** latency (`0`–`2000 ms`), shuffled packets, and a third client.
 7. **Inspector:** packet stream with sizes, inferred sync type of each variable, and generated JavaScript.

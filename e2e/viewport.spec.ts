@@ -8,9 +8,12 @@ const ellipse = (app: App): Locator => app.locator(".wv-ellipse");
 const place = (shape: Locator): Promise<string> => shape.evaluate((el) => `${el.style.translate} ${el.style.width}`);
 const width = async (target: Locator): Promise<number> => (await target.boundingBox())!.width;
 
-async function near(actual: Promise<Point> | Point, expected: Point, within = 1.5): Promise<void> {
-  const { x, y } = await actual;
-  expect(Math.hypot(x - expected.x, y - expected.y), `(${x}, ${y}) instead of (${expected.x}, ${expected.y})`).toBeLessThan(within);
+/** Waits until `actual` is there: the page may still have moves of the mouse to handle. */
+async function near(actual: () => Promise<Point>, expected: Point, within = 1.5): Promise<void> {
+  await expect(async () => {
+    const { x, y } = await actual();
+    expect(Math.hypot(x - expected.x, y - expected.y), `(${x}, ${y}) instead of (${expected.x}, ${expected.y})`).toBeLessThan(within);
+  }).toPass({ timeout: 5000 });
 }
 
 /** A place of the board without any shape around it. */
@@ -45,12 +48,12 @@ test.describe("with the mouse", () => {
     await page.mouse.move(spot.x, spot.y);
     for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -120);
     await expect.poll(() => width(ellipse(alice))).toBeGreaterThan(before * 2);
-    await near(pointIn(ellipse(alice), 0.2, 0.6), spot);
+    await near(() => pointIn(ellipse(alice), 0.2, 0.6), spot);
     expect(await width(ellipse(bob))).toBeCloseTo(before, 0); // each one has their own view
 
     for (let i = 0; i < 40; i++) await page.mouse.wheel(0, 120);
     await expect(alice.getByTitle("Back to the start")).toHaveText("10%"); // no further
-    await near(pointIn(ellipse(alice), 0.2, 0.6), spot);
+    await near(() => pointIn(ellipse(alice), 0.2, 0.6), spot);
     await alice.getByTitle("Back to the start").click();
     await expect.poll(() => width(ellipse(alice))).toBeCloseTo(before, 0);
   });
@@ -66,9 +69,10 @@ view {
     const start = await pointIn(app.locator(".wv-rect"));
     const from = await emptySpot(app);
     await drag(page, from, { x: from.x - 70, y: from.y + 50 });
-    await near(pointIn(app.locator(".wv-rect")), { x: start.x - 70, y: start.y + 50 });
+    await near(() => pointIn(app.locator(".wv-rect")), { x: start.x - 70, y: start.y + 50 });
     await page.mouse.click(from.x, from.y);
     await expect(app.getByText("Clicks: 1")).toBeVisible();
+    await near(() => pointIn(app.locator(".wv-rect")), { x: start.x - 70, y: start.y + 50 }); // it stays there when something changes
   });
 
   test("the board moves with the middle button, the space bar or a trackpad", async ({ page }) => {
@@ -82,7 +86,7 @@ view {
     const moves = async (act: (from: Point) => Promise<void>, from: Point): Promise<void> => {
       const start = await pointIn(shape);
       await act(from);
-      await near(pointIn(shape), { x: start.x - 40, y: start.y + 30 });
+      await near(() => pointIn(shape), { x: start.x - 40, y: start.y + 30 });
     };
     const by = (from: Point): Point => ({ x: from.x - 40, y: from.y + 30 });
     await moves(async (from) => {
@@ -115,7 +119,7 @@ view {
     for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -120);
     const to = { x: grabbed.x + 70, y: grabbed.y - 90 };
     await drag(page, grabbed, to);
-    await near(pointIn(ellipse(alice), 0.3, 0.6), to, 2);
+    await near(() => pointIn(ellipse(alice), 0.3, 0.6), to, 2);
     await expect.poll(() => place(ellipse(bob))).toBe(await place(ellipse(alice)));
 
     // To the left of the origin, and above: a board has no edge
@@ -135,7 +139,7 @@ view {
     await expect(cursor).toBeVisible();
     const tip = cursor.locator(".wv-cursor-dot");
     const there = await pointIn(ellipse(alice), 0.75, 0.5);
-    await expect(async () => near(pointIn(tip, 0, 0), there, 3)).toPass(); // rounded to a unit of the board
+    await near(() => pointIn(tip, 0, 0), there, 3); // rounded to a unit of the board
     expect(await width(tip)).toBeCloseTo(14, 0);
   });
 
@@ -155,7 +159,7 @@ view {
     await page.mouse.dblclick(empty.x, empty.y);
     await expect(bob.locator(".wv-card")).toHaveCount(2);
     const note = await pointIn(alice.locator(".wv-card").last(), 0.5, 0);
-    await near(note, { x: empty.x, y: empty.y - 20 }, 2);
+    await near(async () => note, { x: empty.x, y: empty.y - 20 }, 2);
   });
 
   test("a thin line can be pointed at, and nothing is loaded by a color", async ({ page }) => {
@@ -180,7 +184,7 @@ view {
     await page.mouse.click(middle.x + 120, middle.y);
     await expect(app.getByText("Hits: 1")).toBeVisible();
     // Drawn towards the left, and without any camera of its own in the program
-    await near(pointIn(app.locator(".wv-rect"), 0, 0), { x: middle.x - 110, y: middle.y + 40 });
+    await near(() => pointIn(app.locator(".wv-rect"), 0, 0), { x: middle.x - 110, y: middle.y + 40 });
     expect(requests.filter((url) => url.includes("example.com"))).toEqual([]);
   });
 });
@@ -206,7 +210,7 @@ test.describe("with a finger", () => {
     await touch("touchEnd");
     // Twice as large around the middle of the fingers, which went down by 16 pixels
     await expect.poll(() => width(shape)).toBeCloseTo(before.width * 2, -0.5);
-    await near(pointIn(shape), at((before.x - center.x) * 2, (before.y - center.y) * 2 + 16), 3);
+    await near(() => pointIn(shape), at((before.x - center.x) * 2, (before.y - center.y) * 2 + 16), 3);
 
     expect(await place(shape)).toBe(placed);
 
@@ -215,14 +219,14 @@ test.describe("with a finger", () => {
     await touch("touchStart", empty);
     for (let i = 1; i <= 5; i++) await touch("touchMove", { x: empty.x + i * 6, y: empty.y + i * 4 });
     await touch("touchEnd");
-    await near(pointIn(shape), { x: start.x + 30, y: start.y + 20 }, 2);
+    await near(() => pointIn(shape), { x: start.x + 30, y: start.y + 20 }, 2);
     expect(await place(shape)).toBe(placed);
 
     const held = await pointIn(shape, 0.5, 0.3);
     await touch("touchStart", held);
     for (let i = 1; i <= 5; i++) await touch("touchMove", { x: held.x - i * 6, y: held.y + i * 4 });
     await touch("touchEnd");
-    await near(pointIn(shape, 0.5, 0.3), { x: held.x - 30, y: held.y + 20 }, 2);
+    await near(() => pointIn(shape, 0.5, 0.3), { x: held.x - 30, y: held.y + 20 }, 2);
     expect(await place(shape)).not.toBe(placed);
   });
 });
