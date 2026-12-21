@@ -1,4 +1,5 @@
 import { UndoManager, WeaveDoc, type ListReplaceEntry, type TextPath } from "@weave/crdt";
+import { reportError } from "./errors.js";
 import { keysFrom } from "./game.js";
 import { PresenceManager } from "./presence.js";
 import type {
@@ -9,6 +10,14 @@ import type {
   SharedListItem,
   WeaveAppInstance
 } from "./types.js";
+
+/** Short name of the shared state that a program declares. What it shows can change without changing it. */
+function versionOf(schema: unknown): string {
+  const text = JSON.stringify(schema, (key, value: unknown) => (key === "initial" ? undefined : value));
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  return (hash >>> 0).toString(36);
+}
 
 const PALETTE = ["#6366f1", "#ec4899", "#10b981", "#f59e0b", "#06b6d4", "#8b5cf6"];
 
@@ -50,7 +59,7 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
 
   const localState: Record<string, unknown> = { ...options.schema.local };
   const effects = new Set<() => void>();
-  const network: NetworkStatus = { online: true, latencyMs: 0, pendingOps: 0 };
+  const network: NetworkStatus = { online: true, latencyMs: 0, pendingOps: 0, otherVersion: false };
 
   /** What is created outside of any other scope, and lasts as long as the app. */
   const rootScope = new Set<() => void>();
@@ -81,6 +90,7 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
 
   /** What each effect that fails has reported, so that it does not say it again at each change. */
   const failures = new WeakMap<() => void, string>();
+  const lines = new WeakMap<() => void, number>();
 
   /** One wrong expression must not freeze everything that comes after it in the view. */
   const tryEffect = (fn: () => void): void => {
@@ -90,7 +100,7 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     } catch (error) {
       if (failures.get(fn) === String(error)) return;
       failures.set(fn, String(error));
-      console.error(error);
+      reportError(error, lines.get(fn));
     }
   };
 
@@ -164,6 +174,8 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     notifyAll();
   });
 
+  /** Replaced below: the first messages can come while the presence is being created. */
+  let presenceChanged = notifyAll;
   const presence = new PresenceManager({
     room: options.room,
     nodeId,
@@ -171,21 +183,33 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     color: userColor,
     palette: options.userColor ? undefined : PALETTE,
     initial: options.schema.presence,
+    version: versionOf(options.schema.shared),
     transport: options.transport,
     throttleMs: options.presenceThrottleMs,
     now: options.now,
-    onChange: notifyAll
+    onChange: () => presenceChanged()
   });
+  const checkVersions = (): void => {
+    const hadOtherVersion = network.otherVersion;
+    network.otherVersion = presence.hasOtherVersion();
+    if (network.otherVersion && !hadOtherVersion) {
+      console.warn("Someone in this room has another version of this app open. Reload the page to get the latest one.");
+    }
+  };
+  presenceChanged = () => {
+    checkVersions();
+    notifyAll();
+  };
+  checkVersions();
 
   // Subscribe to transport connectivity changes when supported (e.g. WebSocketRelayTransport)
   const unsubscribeStatus = options.transport?.onStatusChange?.((online) => {
     if (destroyed) return;
     network.online = online;
-    if (online) {
-      network.pendingOps = 0;
-      doc.requestSync();
-      presence.broadcast(true);
-    }
+    if (online) network.pendingOps = 0;
+    // Even offline: the other tabs of this browser can still be reached
+    doc.requestSync();
+    presence.broadcast(true);
     notifyAll();
   });
 
@@ -231,6 +255,7 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     doc,
     network,
     ready,
+    line: undefined,
     get effectCount() {
       return effects.size;
     },
@@ -402,6 +427,7 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
         effects.delete(fn);
       };
       activeScope?.add(dispose);
+      if (app.line !== undefined) lines.set(fn, app.line);
       tryEffect(fn);
       return dispose;
     },

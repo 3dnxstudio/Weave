@@ -1,4 +1,5 @@
 import { boardPoint } from "./board.js";
+import { reporting } from "./errors.js";
 import { onTick, unitsPerPixel } from "./game.js";
 import { followPresses } from "./press.js";
 import type { WeaveAppInstance } from "./types.js";
@@ -392,10 +393,10 @@ export function onEvent(
   event: string,
   run: (payload: EventPayload) => void
 ): void {
-  const handler = (payload: EventPayload, gesture?: object): void => app.asOneStep(() => run(payload), gesture);
+  const handler = reporting(app, (payload: EventPayload, gesture?: object) => app.asOneStep(() => run(payload), gesture));
   if (el.classList?.contains("wv-shape")) el.classList.add("has-events");
   if (event === "tick") {
-    onTick(app, run as unknown as (dt: number) => void);
+    onTick(app, reporting(app, run as unknown as (dt: number) => void));
     return;
   }
 
@@ -638,10 +639,12 @@ export function mountStatusBar(app: WeaveAppInstance, parent: Node): void {
 
   app.effect(() => {
     const online = app.network.online;
-    const pending = app.network.pendingOps;
+    const { pendingOps: pending, otherVersion } = app.network;
     el.className = online ? "wv-status-bar" : "wv-status-bar is-offline";
     el.textContent = online
       ? `● Online (${app.peers.count + 1})`
       : `○ Offline (${pending} op${pending === 1 ? "" : "s"} pending)`;
+    if (otherVersion) el.textContent += " · another version is open";
+    el.title = otherVersion ? "Someone here has another version of this app. Reload the page to get the latest one." : "";
   });
 }

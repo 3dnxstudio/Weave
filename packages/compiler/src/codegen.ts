@@ -302,7 +302,11 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
     return lines.join("\n");
   };
 
-  const emitViewNode = (node: ViewNode, parentVar: string, scope: CodegenScope, indent: string): string => {
+  /** Each part of the view says from which line it comes: its errors would otherwise only name generated code. */
+  const emitViewNode = (node: ViewNode, parentVar: string, scope: CodegenScope, indent: string): string =>
+    `${indent}app.line = ${node.span.line};\n${emitNode(node, parentVar, scope, indent)}`;
+
+  const emitNode = (node: ViewNode, parentVar: string, scope: CodegenScope, indent: string): string => {
     if (node.kind === "For") {
       const nextLocals = new Map(scope.locals);
       nextLocals.set(node.iterator, { kind: "loop" });
@@ -601,13 +605,14 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
     .map((hook) => {
       const hookLocals = new Map<string, { kind: "param" }>();
       for (const param of hook.params) hookLocals.set(param, { kind: "param" });
+      const line = `    app.line = ${hook.span.line};\n`;
       const paramName = hook.params.map(bindingName).join(", ") || "_ev";
       const body = emitStmts(hook.body, { locals: hookLocals }, "      ");
       if (hook.event === "key") {
         const names = hook.keys.map(({ text }) => readShortcut(text)).flatMap((shortcut) => ("name" in shortcut ? [shortcut.name] : []));
-        return `    rt.onKey(app, ${JSON.stringify(names)}, () => {\n${body}\n    });`;
+        return `${line}    rt.onKey(app, ${JSON.stringify(names)}, () => {\n${body}\n    });`;
       }
-      return `    rt.onEvent(app, shell, ${JSON.stringify(hook.event)}, (${paramName}) => {\n${body}\n    });`;
+      return `${line}    rt.onEvent(app, shell, ${JSON.stringify(hook.event)}, (${paramName}) => {\n${body}\n    });`;
     })
     .join("\n");
 

@@ -65,7 +65,9 @@ view {
 }`
     );
     const { app } = client(page, "Alice");
+    const error = page.waitForEvent("console", (message) => message.type() === "error");
     await app.getByRole("button", { name: "Break" }).click();
+    expect((await error).text()).toContain("Line 4 of the program:");
     await app.getByRole("button", { name: "Plus" }).click();
     await app.getByRole("button", { name: "Plus" }).click();
     await expect(app.locator(".wv-badge")).toHaveText("n=2");

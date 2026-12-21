@@ -127,6 +127,13 @@ export async function bundleWeaveToHtml(
 `
       : "";
 
+  // Outside of the encryption: what the tabs of a browser tell each other does not leave it
+  const tabs = relayUrl
+    ? `
+  transport = new rt.OfflineTabsTransport(transport);
+`
+    : "";
+
   const entrySource = `
 import * as rt from "@weave/runtime";
 ${compileResult.code.replace(/^import \* as rt from "@weave\/runtime";/m, "")}
@@ -139,7 +146,7 @@ let app;
 async function start() {
   let room = params.get("room") || appMeta.room;
   let transport = ${transportExpr};
-${encryption}${direct}
+${encryption}${direct}${tabs}
   ({ app } = mount(root, {
     room,
     nodeId: "peer-" + Math.random().toString(36).slice(2, 12),

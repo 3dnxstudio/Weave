@@ -8,6 +8,8 @@ export interface PresenceManagerOptions {
   /** Colors to choose from when another peer already has this one. None if the color must not change. */
   palette?: readonly string[];
   initial: Record<string, unknown>;
+  /** Says which version of the program runs here (see `hasOtherVersion`). */
+  version?: string;
   transport?: SyncTransport;
   throttleMs?: number;
   ttlMs?: number;
@@ -27,6 +29,8 @@ export class PresenceManager {
   private readonly palette: readonly string[];
   private readonly localPresence: Record<string, unknown>;
   private readonly peersMap = new Map<NodeId, PeerState>();
+  private readonly version: string | undefined;
+  private readonly versions = new Map<NodeId, string>();
   private readonly transport: SyncTransport | undefined;
   private readonly throttleMs: number;
   private readonly ttlMs: number;
@@ -46,6 +50,7 @@ export class PresenceManager {
     this.ownColor = options.color;
     this.palette = options.palette ?? [];
     this.localPresence = { ...options.initial };
+    this.version = options.version;
     this.transport = options.transport;
     this.throttleMs = options.throttleMs ?? 33;
     this.ttlMs = options.ttlMs ?? 6000;
@@ -96,6 +101,11 @@ export class PresenceManager {
     return !this.isAway && this.getPeers().every((peer) => peer.isAway || this.nodeId < peer.id);
   }
 
+  /** True if someone here runs a version of the program that does not declare the same shared state. */
+  hasOtherVersion(): boolean {
+    return this.getPeers().some(({ id }) => this.versions.has(id) && this.versions.get(id) !== this.version);
+  }
+
   getPeers(): PeerState[] {
     this.pruneExpired();
     return Array.from(this.peersMap.values());
@@ -121,6 +131,7 @@ export class PresenceManager {
       data: {
         __name: this.name,
         __color: this.color,
+        ...(this.version && { __version: this.version }),
         ...(this.isAway && { __away: true }),
         ...this.localPresence
       }
@@ -170,7 +181,8 @@ export class PresenceManager {
 
     if (msg.type === "PRESENCE" && msg.data && typeof msg.data === "object") {
       const isNew = !this.peersMap.has(msg.from);
-      const { __name, __color, __away, ...rest } = msg.data;
+      const { __name, __color, __away, __version, ...rest } = msg.data;
+      if (typeof __version === "string") this.versions.set(msg.from, __version);
       this.peersMap.set(msg.from, {
         id: msg.from,
         name: typeof __name === "string" ? __name : msg.from,

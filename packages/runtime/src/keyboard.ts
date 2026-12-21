@@ -1,3 +1,4 @@
+import { reporting } from "./errors.js";
 import type { WeaveAppInstance } from "./types.js";
 
 /** Names given by a browser to the keys of `on key("...")`. */
@@ -69,13 +70,14 @@ function isNeededBy(target: EventTarget | null, names: readonly string[]): boole
 
 /** Subscribes `on key("Delete", "Backspace") -> ...` on the view. `names` come from the compiler. */
 export function onKey(app: WeaveAppInstance, names: readonly string[], run: () => void): void {
+  const act = reporting(app, () => app.asOneStep(run));
   const listen = (event: KeyboardEvent): void => {
     const pressed = shortcutsOf(event);
     if (event.isComposing || !pressed.some((name) => names.includes(name)) || isNeededBy(event.target, pressed)) return;
     if (document.querySelector("dialog[open]")) return; // A modal or a drawer: what is behind does not react
     event.preventDefault();
     // Held, an arrow goes on. Anything else happens once
-    if (!event.repeat || event.key.startsWith("Arrow")) app.asOneStep(run);
+    if (!event.repeat || event.key.startsWith("Arrow")) act();
   };
   addEventListener("keydown", listen);
   app.onDispose(() => removeEventListener("keydown", listen));

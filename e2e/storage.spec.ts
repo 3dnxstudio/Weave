@@ -12,10 +12,10 @@ view {
   for note in notes { card { text(note.text) } }
 }`;
 
-/** Gives the address of the program, built for a relay that does not answer: pages can only count on what is saved. */
-async function build(context: BrowserContext): Promise<string> {
+/** Gives the address of the program, built for a relay that says nothing: pages can only count on what is saved. */
+async function build(context: BrowserContext, relayUrl = "ws://relay.test/"): Promise<string> {
   const { bundleWeaveToHtml } = await import("../packages/cli/dist/index.js");
-  const { html } = await bundleWeaveToHtml(PROGRAM, { relayUrl: "ws://relay.test/" });
+  const { html } = await bundleWeaveToHtml(PROGRAM, { relayUrl });
   await context.routeWebSocket("ws://relay.test/**", () => {});
   await context.route("http://app.test/**", (route) => route.fulfill({ contentType: "text/html", body: html }));
   return "http://app.test/";
@@ -50,8 +50,24 @@ test("a page closed while changes keep coming keeps nearly all of them", async (
   await expect(next.locator(".wv-badge")).toHaveText("40 votes");
 });
 
+test.describe("without any relay to connect to", () => {
+  test.use({ expectedErrors: /WebSocket connection to/ });
+
+  test("two tabs go on together", async ({ context }) => {
+    const url = await build(context, "ws://127.0.0.1:9/");
+    const [a, b] = [await context.newPage(), await context.newPage()];
+    await a.goto(`${url}?name=Ana`);
+    await press(a, "Vote");
+    await b.goto(`${url}?name=Bob`);
+    await expect(b.locator(".wv-badge")).toHaveText("1 votes");
+    await press(b, "Note");
+    await expect(a.locator(".wv-text")).toHaveText(["Bob"]);
+  });
+});
+
 test("two tabs that cannot reach each other do not erase what the other has saved", async ({ context }) => {
   const url = await build(context);
+  await context.addInitScript(() => Reflect.deleteProperty(globalThis, "BroadcastChannel"));
   const [a, b] = [await context.newPage(), await context.newPage()];
   await a.goto(`${url}?name=Ana`);
   await b.goto(`${url}?name=Bob`);

@@ -1,3 +1,4 @@
+import { reporting } from "./errors.js";
 import { clamp } from "./game.js";
 import { isClaimed, isOnControl, slopOf } from "./press.js";
 import type { Box } from "./shapes.js";
@@ -77,7 +78,7 @@ const lassos = new WeakMap<Element, (area: Box | null) => void>();
  */
 export function onLasso(app: WeaveAppInstance, el: HTMLElement, run: (area: Box | null) => void): void {
   el.classList.add("has-lasso");
-  lassos.set(el, (area) => app.asOneStep(() => run(area)));
+  lassos.set(el, reporting(app, (area) => app.asOneStep(() => run(area))));
 }
 
 /** Position on the board around `el`, or `undefined` if it is not in a `viewport`. */

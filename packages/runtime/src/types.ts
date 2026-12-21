@@ -25,6 +25,8 @@ export interface NetworkStatus {
   online: boolean;
   latencyMs: number;
   pendingOps: number;
+  /** Someone in the room has another version of the program open, with other shared variables or fields. */
+  otherVersion: boolean;
 }
 
 export interface LocalIdentity {
@@ -66,6 +68,8 @@ export interface WeaveAppInstance {
   readonly network: NetworkStatus;
   /** Resolves once initial storage hydration (if configured) completes. */
   readonly ready: Promise<void>;
+  /** Line of the program that is creating a part of the view: its errors will say it. */
+  line?: number;
   /** Number of currently active reactive effects (useful for leak verification). */
   readonly effectCount: number;
 

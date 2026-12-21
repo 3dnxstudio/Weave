@@ -1,4 +1,5 @@
 import { boardPoint } from "./board.js";
+import { reporting } from "./errors.js";
 import { clamp, glide } from "./game.js";
 import { followPresses } from "./press.js";
 import type { WeaveAppInstance } from "./types.js";
@@ -225,7 +226,7 @@ const HANDLES = ["n", "e", "s", "w", "nw", "ne", "sw", "se"];
 
 /** Outlines items of a board, with handles to resize them all together. Its lines keep their thickness at any zoom. */
 export function mountFrame(app: WeaveAppInstance, parent: Node, options: FrameOptions): void {
-  const { resize } = options;
+  const resize = options.resize && reporting(app, options.resize);
   const el = document.createElement("div");
   el.className = "wv-frame";
   const [outline] = svgPaths(el, ["wv-frame-line"]);

@@ -40,6 +40,50 @@ export class BroadcastChannelTransport implements SyncTransport {
   }
 }
 
+/**
+ * Lets the tabs of a browser go on together when another transport, such as the relay, cannot be reached. What a
+ * tab sends then goes directly to the others. Nothing goes that way otherwise: they would receive it twice.
+ */
+export class OfflineTabsTransport implements SyncTransport {
+  private readonly inner: SyncTransport;
+  private readonly tabs = new BroadcastChannelTransport();
+  /** False until the other transport says that it is connected. */
+  private isOnline = false;
+
+  constructor(inner: SyncTransport) {
+    this.inner = inner;
+    inner.onStatusChange?.((online) => {
+      this.isOnline = online;
+    });
+  }
+
+  connect(room: string, nodeId: NodeId): void {
+    this.tabs.connect(room, nodeId);
+    this.inner.connect(room, nodeId);
+  }
+
+  send(message: WireMessage): void {
+    this.inner.send(message);
+    if (!this.isOnline) this.tabs.send(message);
+  }
+
+  onMessage(handler: (message: WireMessage) => void): () => void {
+    const stops = [this.inner.onMessage(handler), this.tabs.onMessage(handler)];
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }
+
+  onStatusChange(handler: (online: boolean) => void): () => void {
+    return this.inner.onStatusChange?.(handler) ?? (() => {});
+  }
+
+  disconnect(): void {
+    this.inner.disconnect();
+    this.tabs.disconnect();
+  }
+}
+
 export interface WebSocketRelayTransportOptions {
   /** Initial reconnect delay in milliseconds (default: 400 ms). */
   reconnectMs?: number;
