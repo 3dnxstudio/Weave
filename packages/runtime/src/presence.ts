@@ -3,6 +3,7 @@ import type { NodeId, PeerState, SyncTransport, WireMessage } from "@weave/crdt"
 export interface PresenceManagerOptions {
   room: string;
   nodeId: NodeId;
+  user?: string;
   name: string;
   color: string;
   /** Colors to choose from when another peer already has this one. None if the color must not change. */
@@ -24,7 +25,8 @@ export interface PresenceManagerOptions {
 export class PresenceManager {
   private readonly room: string;
   private readonly nodeId: NodeId;
-  private readonly name: string;
+  private readonly user: string;
+  private name: string;
   private ownColor: string;
   private readonly palette: readonly string[];
   private readonly localPresence: Record<string, unknown>;
@@ -46,6 +48,7 @@ export class PresenceManager {
   constructor(options: PresenceManagerOptions) {
     this.room = options.room;
     this.nodeId = options.nodeId;
+    this.user = options.user ?? options.nodeId;
     this.name = options.name;
     this.ownColor = options.color;
     this.palette = options.palette ?? [];
@@ -74,6 +77,11 @@ export class PresenceManager {
 
   get color(): string {
     return this.ownColor;
+  }
+
+  setName(name: string): void {
+    this.name = name;
+    this.broadcast(false);
   }
 
   get(key: string): unknown {
@@ -130,6 +138,7 @@ export class PresenceManager {
       ttlMs: this.ttlMs,
       data: {
         __name: this.name,
+        ...(this.user !== this.nodeId && { __user: this.user }),
         __color: this.color,
         ...(this.version && { __version: this.version }),
         ...(this.isAway && { __away: true }),
@@ -181,10 +190,11 @@ export class PresenceManager {
 
     if (msg.type === "PRESENCE" && msg.data && typeof msg.data === "object") {
       const isNew = !this.peersMap.has(msg.from);
-      const { __name, __color, __away, __version, ...rest } = msg.data;
+      const { __name, __user, __color, __away, __version, ...rest } = msg.data;
       if (typeof __version === "string") this.versions.set(msg.from, __version);
       this.peersMap.set(msg.from, {
         id: msg.from,
+        user: typeof __user === "string" ? __user : msg.from,
         name: typeof __name === "string" ? __name : msg.from,
         color: typeof __color === "string" ? __color : "#6366f1",
         presence: rest,

@@ -35,6 +35,8 @@ export interface SymbolInfo {
 /** Resolved destination of an assignment or `bind:`, telling codegen which runtime write to emit. */
 export type MutationTarget =
   | { kind: "local" | "presence"; name: string; path: Array<string | ExprNode> }
+  /** `me.name`, the only thing of `me` that a program can change. */
+  | { kind: "own-name" }
   | { kind: "shared"; name: string }
   | { kind: "shared-field"; name: string; field: string }
   | { kind: "list-item-field"; listName: string; item: ExprNode; field: string }
@@ -625,6 +627,11 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
     const rootName = root?.name;
     const scoped = rootName ? lookupLocalScope(scopes, rootName) : undefined;
 
+    if (target.kind === "Member" && target.object.kind === "Ident" && rootName === "me" && target.property === "name" && isUndeclared("me", scopes)) {
+      mutationTargets.set(target, { kind: "own-name" });
+      return;
+    }
+
     // E001: peers, peer loop items, me, and network are strictly read-only
     const isKeys = rootName === "keys" && isUndeclared("keys", scopes);
     if (rootName === "peers" || rootName === "me" || rootName === "network" || isKeys || scoped?.kind === "peer-item") {
@@ -632,7 +639,10 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
         code: "E001",
         severity: "error",
         message: `Cannot mutate '${rootName}': '${scoped?.kind === "peer-item" ? "peers" : rootName}' state is read-only.`,
-        hint: "Declare your own 'presence' or 'shared' variable to modify state.",
+        hint:
+          rootName === "me"
+            ? "Only 'me.name' can be changed. For the rest, declare your own 'presence' or 'shared' variable."
+            : "Declare your own 'presence' or 'shared' variable to modify state.",
         span
       });
       return;

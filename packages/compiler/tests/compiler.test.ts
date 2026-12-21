@@ -100,6 +100,29 @@ view {
   });
 });
 
+describe("me", () => {
+  const using = (view: string) => compile(`view { ${view} }`);
+
+  it("has a name that the program can change, and nothing else", () => {
+    const { ok, code } = using(`input(bind: me.name) button("x", on click: me.name = "Ana") button("y", on click: me.name += "!")`);
+    expect(ok).toBe(true);
+    expect(code).toContain("app.setName(val);");
+    expect(code).toContain('app.setName("Ana");');
+    expect(code).toContain('app.setName(app.me.name + ("!"));');
+    for (const wrong of ["me.user", "me.id", "me.name.x", "me"]) {
+      const [problem] = using(`button("x", on click: ${wrong} = "y")`).diagnostics;
+      expect(problem, wrong).toMatchObject({ code: "E001", hint: expect.stringContaining("Only 'me.name' can be changed") });
+    }
+  });
+
+  it("can be compared with who did something", () => {
+    const program = `shared votes = []
+computed mine = votes.filter(v -> v.user == me.user)
+view { text(mine.count) for p in peers { text(p.user) } button("Vote", on click: votes.push({ user: me.user })) }`;
+    expect(compile(program).diagnostics).toEqual([]);
+  });
+});
+
 describe("@weave/compiler — Static rules and diagnostics (E001–E006, W001–W004)", () => {
   it("E001: forbids mutating a peer from `peers`", () => {
     const source = `

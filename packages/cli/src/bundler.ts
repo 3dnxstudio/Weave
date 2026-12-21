@@ -139,7 +139,6 @@ import * as rt from "@weave/runtime";
 ${compileResult.code.replace(/^import \* as rt from "@weave\/runtime";/m, "")}
 
 const root = document.getElementById("weave-root");
-const peerTag = Math.random().toString(36).slice(2, 6).toUpperCase();
 const params = new URLSearchParams(location.search);
 
 let app;
@@ -150,7 +149,7 @@ ${encryption}${direct}${tabs}
   ({ app } = mount(root, {
     room,
     nodeId: "peer-" + Math.random().toString(36).slice(2, 12),
-    userName: params.get("name") || ("Peer " + peerTag),
+    identity: rt.browserIdentity(params.get("name")),
     transport,
     storage: ${storageExpr}
   }));

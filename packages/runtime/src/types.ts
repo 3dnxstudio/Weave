@@ -1,4 +1,5 @@
 import type { AppSchema, NodeId, PeerState, SyncTransport, TextPath, WeaveDoc } from "@weave/crdt";
+import type { UserIdentity } from "./identity.js";
 import type { StateStorage } from "./storage.js";
 
 export interface CreateAppOptions {
@@ -6,6 +7,8 @@ export interface CreateAppOptions {
   room: string;
   nodeId?: NodeId;
   userName?: string;
+  /** Who uses the app, if it must be the same the next time (see `browserIdentity`). Replaces `userName`. */
+  identity?: UserIdentity;
   userColor?: string;
   schema: AppSchema;
   transport?: SyncTransport;
@@ -30,7 +33,10 @@ export interface NetworkStatus {
 }
 
 export interface LocalIdentity {
+  /** Identity of this page, different each time it is loaded. */
   readonly id: NodeId;
+  /** Identity of the person, the same from one page to the next. It cannot be proved. */
+  readonly user: string;
   readonly name: string;
   readonly color: string;
   readonly online: boolean;
@@ -109,6 +115,9 @@ export interface WeaveAppInstance {
 
   getLocal(key: string): unknown;
   setLocal(key: string, value: unknown): void;
+
+  /** Changes `me.name`, here and for the others. */
+  setName(name: string): void;
 
   getPresence(key: string): unknown;
   setPresence(key: string, value: unknown): void;

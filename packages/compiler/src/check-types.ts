@@ -41,7 +41,7 @@ const SAME_LIST = new Set(["filter", "slice", "sort", "reverse", "toSorted", "to
 /** Methods whose function receives an item of the list. */
 const ITEM_FUNCTIONS = new Set(["filter", "find", "findLast", "findIndex", "map", "flatMap", "some", "every", "forEach"]);
 const PEER_FIELDS: Array<[string, Type]> = [
-  ["id", TEXT!], ["name", TEXT!], ["color", TEXT!], ["lastSeen", NUMBER!], ["isAway", BOOLEAN!]
+  ["id", TEXT!], ["user", TEXT!], ["name", TEXT!], ["color", TEXT!], ["lastSeen", NUMBER!], ["isAway", BOOLEAN!]
 ];
 
 const describe = (type: Type): string => ({ list: "a list", object: "an object", text: "a text", number: "a number" })[type.kind as "list"] ?? "this value";
@@ -193,7 +193,7 @@ export function checkTypes(program: ProgramNode, analysis: AnalysisResult): Diag
   });
   const BUILTINS = new Map<string, () => Type>([
     ["peers", () => ({ kind: "list", item: peer() })],
-    ["me", () => ({ kind: "object", label: "'me'", fields: new Map(["id", "name", "color", "online", "isHost"].map((field) => [field, UNKNOWN])) })],
+    ["me", () => ({ kind: "object", label: "'me'", fields: new Map([["id", TEXT!], ["user", TEXT!], ["name", TEXT!], ["color", TEXT!], ["online", BOOLEAN!], ["isHost", BOOLEAN!]]) })],
     ["network", () => ({ kind: "object", label: "'network'", fields: new Map(["online", "latencyMs", "pendingOps"].map((field) => [field, UNKNOWN])) })],
     ["keys", () => ({ kind: "object", label: "'keys'", fields: new Map(["up", "down", "left", "right", "space", "x", "y"].map((field) => [field, UNKNOWN])) })]
   ]);

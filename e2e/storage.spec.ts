@@ -50,6 +50,23 @@ test("a page closed while changes keep coming keeps nearly all of them", async (
   await expect(next.locator(".wv-badge")).toHaveText("40 votes");
 });
 
+test("a name chosen once stays, for the next page and for the other tabs", async ({ context }) => {
+  const { bundleWeaveToHtml } = await import("../packages/cli/dist/index.js");
+  const { html } = await bundleWeaveToHtml('app "Name" room "r"\nview { input(bind: me.name) text(me.user) for p in peers { badge(p.name) } }');
+  await context.route("http://app.test/**", (route) => route.fulfill({ contentType: "text/html", body: html }));
+  const [a, b] = [await context.newPage(), await context.newPage()];
+  for (const page of [a, b]) await page.goto("http://app.test/");
+  await expect(a.locator("input")).toHaveValue(/^Peer \w{4}$/);
+  const user = await a.locator(".wv-text").innerText();
+  await a.locator("input").fill("Ana");
+  await expect(b.locator("input")).toHaveValue("Ana");
+  await expect(b.locator(".wv-badge")).toHaveText("Ana");
+  await a.reload();
+  await expect(a.locator("input")).toHaveValue("Ana");
+  await expect(a.locator(".wv-text")).toHaveText(user);
+  await expect(b.locator(".wv-text")).toHaveText(user);
+});
+
 test.describe("without any relay to connect to", () => {
   test.use({ expectedErrors: /WebSocket connection to/ });
 

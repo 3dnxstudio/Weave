@@ -1,5 +1,6 @@
 import { UndoManager, WeaveDoc, type ListReplaceEntry, type TextPath } from "@weave/crdt";
 import { reportError } from "./errors.js";
+import { temporaryIdentity } from "./identity.js";
 import { keysFrom } from "./game.js";
 import { PresenceManager } from "./presence.js";
 import type {
@@ -52,8 +53,8 @@ const hasIdentity = (item: unknown): item is SharedListItem => typeof item === "
 /** Creates a complete Weave application instance (CRDT + local + presence + persistence + reactivity). */
 export function createApp(options: CreateAppOptions): WeaveAppInstance {
   const nodeId = options.nodeId ?? `peer-${Math.random().toString(36).slice(2, 8)}`;
-  const userName = options.userName ?? nodeId;
-  const userColor = options.userColor ?? pickColor(nodeId);
+  const identity = options.identity ?? temporaryIdentity(nodeId, options.userName ?? nodeId);
+  const userColor = options.userColor ?? pickColor(identity.user);
   const storageKey = `weave:${options.name}:${options.room}`;
   const storageIntervalMs = options.storageIntervalMs ?? 150;
 
@@ -179,7 +180,8 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
   const presence = new PresenceManager({
     room: options.room,
     nodeId,
-    name: userName,
+    user: identity.user,
+    name: identity.name,
     color: userColor,
     palette: options.userColor ? undefined : PALETTE,
     initial: options.schema.presence,
@@ -201,6 +203,13 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     notifyAll();
   };
   checkVersions();
+
+  const nameChanged = (): void => {
+    presence.setName(identity.name);
+    notifyAll();
+  };
+  const stopRenames = identity.onRename?.(nameChanged);
+  if (stopRenames) rootScope.add(stopRenames);
 
   // Subscribe to transport connectivity changes when supported (e.g. WebSocketRelayTransport)
   const unsubscribeStatus = options.transport?.onStatusChange?.((online) => {
@@ -229,7 +238,8 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
 
   const makePeersList = (): PeersList => {
     const arr = presence.getPeers().map(
-      ({ id, name, color, presence: values, lastSeen }): Peer => ({ lastSeen, ...values, id, name, color, presence: values })
+      // A program may have a presence variable named `user`: it comes first
+      ({ id, user, name, color, presence: values, lastSeen }): Peer => ({ lastSeen, user, ...values, id, name, color, presence: values })
     ) as Peer[] & { count: number };
     Object.defineProperty(arr, "count", {
       value: arr.length,
@@ -262,7 +272,8 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
     get me() {
       return {
         id: nodeId,
-        name: userName,
+        user: identity.user,
+        name: identity.name,
         color: presence.color,
         online: network.online,
         isHost: isSettled && presence.isHost()
@@ -361,6 +372,11 @@ export function createApp(options: CreateAppOptions): WeaveAppInstance {
       if (localState[key] === value) return;
       localState[key] = value;
       notifyAll();
+    },
+
+    setName(name: string): void {
+      identity.rename(name);
+      nameChanged();
     },
 
     getPresence(key: string): unknown {

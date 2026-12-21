@@ -106,6 +106,8 @@ export interface AppSchema {
 /** Public ephemeral state of a remote peer in a room. */
 export interface PeerState {
   id: NodeId;
+  /** Person behind this peer, who may have several pages open. */
+  user: string;
   name: string;
   color: string;
   presence: Record<string, unknown>;

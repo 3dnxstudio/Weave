@@ -204,6 +204,9 @@ export function generateJS(program: ProgramNode, analysis: AnalysisResult, css =
         return `app.set${suffix}(${name}, rt.setPath(app.get${suffix}(${name}), [${path.join(", ")}], ${nextValue}));`;
       }
 
+      case "own-name":
+        return `app.setName(${nextValue});`;
+
       // title = ..., score += 1, notes = []
       case "shared": {
         const name = JSON.stringify(dest.name);
@@ -665,6 +668,7 @@ ${css ? `  rt.injectAppStyles(${JSON.stringify(css)});\n` : ""}  const app = rt.
     name: appMeta.name,
     room: options.room ?? appMeta.room,
     nodeId: options.nodeId,
+    identity: options.identity,
     userName: options.userName,
     userColor: options.userColor,
     schema,
