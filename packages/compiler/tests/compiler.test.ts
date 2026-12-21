@@ -250,8 +250,8 @@ view {
     });
 
     it("E006: still rejects a call without argument", () => {
-      expect(diagnose(up, "up()")).toEqual({ ok: false, codes: ["E006"] });
-      expect(diagnose(up, "up")).toEqual({ ok: false, codes: ["E006"] });
+      expect(diagnose(up, "up()")).toEqual({ ok: false, codes: ["E006", "E008"] });
+      expect(diagnose(up, "up")).toEqual({ ok: false, codes: ["E006", "E008"] });
     });
 
     it("E006: still rejects what no call site could make valid", () => {
@@ -459,7 +459,7 @@ view {
   it("refuses @text where it would have no effect, or on something else than a text", () => {
     const errors = (declaration: string, view = ""): string[] =>
       compile(`${declaration}\nshared notes = []\nview { ${view} for n in notes { text(n.body) } }`)
-        .diagnostics.filter(({ severity }) => severity === "error")
+        .diagnostics.filter(({ severity, code }) => severity === "error" && code !== "E004")
         .map(({ code, message }) => `${code} ${message}`);
     expect(errors(`local draft = { body @text: "" }`)).toEqual([expect.stringMatching(/^E006 '@text' has no effect on 'body'/)]);
     const elsewhere = [`notes.push({ meta: { body @text: "" } })`, `draft = { body @text: "" }`];

@@ -6,6 +6,7 @@ const inAction = (body: string, rest = ""): string => `
 shared stars = [{ x: 0, votes: 0, shown: true }]
 shared total = 0
 presence at = { x: 0, y: 0 }
+presence score = 0
 local near = null
 ${rest}
 action go(dt) { ${body} }

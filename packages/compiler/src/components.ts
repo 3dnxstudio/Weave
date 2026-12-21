@@ -12,7 +12,7 @@ export interface ComponentCall {
 /** The closest name, if it looks like a typing mistake. */
 export function closestName(name: string, candidates: Iterable<string>): string | undefined {
   let best: string | undefined;
-  let fewest = name.length < 6 ? 2 : 3; // Further than that, it is another word
+  let fewest = name.length < 2 ? 1 : name.length < 6 ? 2 : 3; // Further than that, it is another word
   for (const candidate of candidates) {
     const edits = editsBetween(name.toLowerCase(), candidate.toLowerCase());
     if (edits < fewest) [best, fewest] = [candidate, edits];

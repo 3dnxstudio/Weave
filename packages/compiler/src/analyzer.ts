@@ -46,6 +46,8 @@ export interface AnalysisResult {
   forProvenance: Map<ViewNode, { kind: "shared-list"; listName: string } | { kind: "peers" } | { kind: "local" }>;
   /** Maps each assignment target expression to the state it writes. */
   mutationTargets: Map<ExprNode, MutationTarget>;
+  /** What the parameters of each action (`action:send`) and component (`component:TaskCard`) receive. */
+  paramOrigins: ReadonlyMap<string, ReadonlyArray<string | null | undefined>>;
   /** Shared list that the item given to each `draggable:` comes from. */
   draggedItems: Map<ExprNode, string>;
   /** Declaration behind each name used in the program. Loop variables, parameters and built-ins have none. */
@@ -1475,6 +1477,7 @@ export function analyze(program: ProgramNode, hasSyntaxErrors = false): Analysis
     symbols,
     forProvenance,
     mutationTargets,
+    paramOrigins,
     draggedItems,
     references,
     sharedFields,
