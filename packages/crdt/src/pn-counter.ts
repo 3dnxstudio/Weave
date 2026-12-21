@@ -1,4 +1,4 @@
-import type { CRDTNode, NodeId, PNCounterState } from "./types.js";
+import type { CRDTNode, LWWRegisterState, NodeId, PNCounterState } from "./types.js";
 
 /**
  * Positive-Negative Counter CRDT.
@@ -9,6 +9,8 @@ export class PNCounter implements CRDTNode<number, PNCounterState> {
   private readonly initial: number;
   private readonly pos: Record<NodeId, number>;
   private readonly neg: Record<NodeId, number>;
+  /** Replaces the initial value, for a field that was a register before. */
+  private base: number | undefined;
 
   constructor(initial: number = 0, pos: Record<NodeId, number> = {}, neg: Record<NodeId, number> = {}) {
     this.initial = initial;
@@ -21,10 +23,20 @@ export class PNCounter implements CRDTNode<number, PNCounterState> {
   }
 
   value(): number {
-    let total = this.initial;
+    return (this.base ?? this.initial) + this.counted();
+  }
+
+  /** Everything added and subtracted so far. */
+  counted(): number {
+    let total = 0;
     for (const v of Object.values(this.pos)) total += v;
     for (const v of Object.values(this.neg)) total -= v;
     return total;
+  }
+
+  /** Goes on from the value of a register, without counting twice what it already included. */
+  inherit({ value, clock, counted = 0 }: LWWRegisterState): void {
+    if (clock.ts > 0 && typeof value === "number") this.base = value - counted;
   }
 
   state(): PNCounterState {

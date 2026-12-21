@@ -16,14 +16,21 @@ export type CRDTFieldSchema =
   | { kind: "crdt-map"; fields: Record<string, CRDTFieldSchema> }
   | { kind: "or-list"; item: CRDTFieldSchema; initial?: unknown[] };
 
+/** What the same place held when the program declared it as something else (see `versions.ts`). */
+interface WithOtherKinds {
+  others?: CRDTState[];
+}
+
 /** Serializable state (and delta) representations of the CRDT primitives. */
-export interface LWWRegisterState<T = unknown> {
+export interface LWWRegisterState<T = unknown> extends WithOtherKinds {
   kind: "lww";
   value: T;
   clock: HLC;
+  /** For a value written over a former counter: what it had counted, and that the value thus includes. */
+  counted?: number;
 }
 
-export interface PNCounterState {
+export interface PNCounterState extends WithOtherKinds {
   kind: "pn-counter";
   initial: number;
   pos: Record<NodeId, number>;
@@ -45,12 +52,12 @@ export interface RGARun {
   deleted?: number;
 }
 
-export interface RGATextState {
+export interface RGATextState extends WithOtherKinds {
   kind: "rga-text";
   runs: RGARun[];
 }
 
-export interface CRDTMapState {
+export interface CRDTMapState extends WithOtherKinds {
   kind: "crdt-map";
   fields: Record<string, CRDTState>;
 }
@@ -69,7 +76,7 @@ export interface ORListEntryState {
   restored?: HLC;
 }
 
-export interface ORListState {
+export interface ORListState extends WithOtherKinds {
   kind: "or-list";
   entries: Record<string, ORListEntryState>;
 }

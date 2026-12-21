@@ -1,9 +1,10 @@
-import { compareHLC, formatHLC, ZERO_HLC } from "./hlc.js";
+import { compareHLC, formatHLC, maxHLC, ZERO_HLC } from "./hlc.js";
 import { isDeleted, isLaterPosition } from "./join.js";
 import { generateOrderKey } from "./order-key.js";
 import { CRDTMap, type NodeBuilder } from "./crdt-map.js";
 import { LWWRegister } from "./lww.js";
 import { PNCounter } from "./pn-counter.js";
+import { mergeKinds, NO_OTHERS, stateWith, type OtherKinds } from "./versions.js";
 import type {
   CRDTFieldSchema,
   CRDTNode,
@@ -19,6 +20,8 @@ interface InternalEntry {
   orderKey: string;
   orderClock?: HLC;
   item: CRDTNode;
+  /** What the item held when the items of this list were of another kind. */
+  others?: OtherKinds;
   deletedAt: HLC | null;
   restored?: HLC;
 }
@@ -108,7 +111,7 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
   state(): ORListState {
     const entries: Record<string, ORListEntryState> = {};
     for (const [id, entry] of this.entries.entries()) {
-      entries[id] = this.entryState(entry, entry.item.state());
+      entries[id] = this.entryState(entry, stateWith(entry.item, entry.others ?? NO_OTHERS));
     }
     return { kind: "or-list", entries };
   }
@@ -184,6 +187,12 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
     return this.setPosition(id, this.orderKeyAt(others, to, formatHLC(clock)), clock);
   }
 
+  /** Latest time at which the place or the presence of an item was decided. A new decision must come later. */
+  lastDecision(id: string): HLC | undefined {
+    const { orderClock, deletedAt, restored } = this.entries.get(id) ?? {};
+    return [orderClock, deletedAt, restored].reduce<HLC | undefined>((a, b) => (b ? (a ? maxHLC(a, b) : b) : a), undefined);
+  }
+
   /** Order key of an item, and when it was moved there (`ZERO_HLC` if never). */
   position(id: string): { value: string; clock: HLC } | null {
     const entry = this.entries.get(id);
@@ -250,12 +259,13 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
       let local = this.entries.get(id);
       if (!local) {
         const itemNode = this.buildNode(this.itemSchema);
-        itemNode.merge(remoteEntry.item);
+        const { others } = mergeKinds(itemNode, NO_OTHERS, remoteEntry.item);
         local = {
           id: remoteEntry.id,
           orderKey: remoteEntry.orderKey,
           ...(remoteEntry.orderClock && { orderClock: { ...remoteEntry.orderClock } }),
           item: itemNode,
+          ...(others.length > 0 && { others }),
           deletedAt: later(null, remoteEntry.deletedAt),
           ...(remoteEntry.restored && { restored: { ...remoteEntry.restored } })
         };
@@ -264,9 +274,9 @@ export class ORList<T = unknown> implements CRDTNode<T[], ORListState> {
         continue;
       }
 
-      if (local.item.merge(remoteEntry.item)) {
-        changed = true;
-      }
+      const merged = mergeKinds(local.item, local.others ?? NO_OTHERS, remoteEntry.item);
+      if (merged.others.length > 0) local.others = merged.others;
+      if (merged.changed) changed = true;
 
       if (remoteEntry.orderClock && isLaterPosition(remoteEntry, local)) {
         local.orderKey = remoteEntry.orderKey;

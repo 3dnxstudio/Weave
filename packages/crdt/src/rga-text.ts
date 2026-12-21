@@ -1,5 +1,5 @@
 import { formatHLC } from "./hlc.js";
-import type { CRDTNode, LWWRegisterState, RGAId, RGARun, RGATextState } from "./types.js";
+import type { CRDTNode, HLC, LWWRegisterState, RGAId, RGARun, RGATextState } from "./types.js";
 
 /** One UTF-16 unit, as counted by text fields. Deleted ones stay as marks, without their content. */
 interface Char {
@@ -19,6 +19,7 @@ const keyOf = (seq: number, site: string): string => `${seq}@${site}`;
  * of its last write. In this order, the latest replaces the others.
  */
 const isInherited = (site: string): boolean => site === "" || site.startsWith("=");
+const inheritedSite = (clock: HLC): string => `=${formatHLC(clock)}`;
 
 export interface TextEdit {
   delta: RGATextState;
@@ -161,8 +162,23 @@ export class RGAText implements CRDTNode<string, RGATextState> {
     if (clock.ts === 0) return false; // Its initial value, that nobody wrote
     const text = String(value ?? "");
     // An empty one still has to replace the earlier ones: it is sent as a deleted character
-    const run: RGARun = { seq: 1, site: `=${formatHLC(clock)}`, left: null, ...(text ? { text } : { deleted: 1 }) };
+    const run: RGARun = { seq: 1, site: inheritedSite(clock), left: null, ...(text ? { text } : { deleted: 1 }) };
     return this.merge({ kind: "rga-text", runs: [run] });
+  }
+
+  /** True if there is nothing more here than the value of this register: nobody has typed nor deleted anything. */
+  isCopyOf({ clock }: LWWRegisterState): boolean {
+    const site = inheritedSite(clock);
+    return this.origin === site && Array.from(this.chars.values()).every((char) => isInherited(char.site) && (char.site !== site || !char.deleted));
+  }
+
+  /** When the last page that typed here was opened, or 0. The only trace of time that a text has (see `textSite`). */
+  lastSession(): number {
+    let last = 0;
+    for (const { site } of this.chars.values()) {
+      if (!isInherited(site)) last = Math.max(last, parseInt(site.slice(site.lastIndexOf(".") + 1), 36) || 0);
+    }
+    return last;
   }
 
   merge(remote: RGATextState): boolean {

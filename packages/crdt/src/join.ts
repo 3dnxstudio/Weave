@@ -7,11 +7,26 @@ import type { CRDTState, HLC, NodeId, ORListEntryState } from "./types.js";
  */
 export function joinStates<T extends CRDTState>(a: T, b: T): T;
 export function joinStates(a: CRDTState, b: CRDTState): CRDTState {
+  if (a.kind === b.kind && !a.others && !b.others) return joinSame(a, b);
+
+  // Two versions of a program: the kinds are joined one by one, and none replaces another
+  const kinds = new Map<CRDTState["kind"], CRDTState>();
+  for (const { others = [], ...own } of [a, b]) {
+    for (const state of [own as CRDTState, ...others]) {
+      const same = kinds.get(state.kind);
+      kinds.set(state.kind, same ? joinSame(same, state) : state);
+    }
+  }
+  const [first, ...others] = kinds.values();
+  return others.length > 0 ? { ...first!, others } : first!;
+}
+
+function joinSame(a: CRDTState, b: CRDTState): CRDTState {
   if (a.kind === "lww" && b.kind === "lww") {
     return compareHLC(b.clock, a.clock) > 0 ? b : a;
   }
   if (a.kind === "pn-counter" && b.kind === "pn-counter") {
-    return { ...a, pos: joinTotals(a.pos, b.pos), neg: joinTotals(a.neg, b.neg) };
+    return { ...a, initial: Math.max(a.initial, b.initial), pos: joinTotals(a.pos, b.pos), neg: joinTotals(a.neg, b.neg) };
   }
   if (a.kind === "rga-text" && b.kind === "rga-text") {
     return { kind: "rga-text", runs: [...a.runs, ...b.runs] };

@@ -17,6 +17,7 @@ import type {
   WireMessage
 } from "./types.js";
 import type { ChangeRecorder, FieldPath, Version } from "./undo.js";
+import { cleanState, isHLC } from "./validate.js";
 
 export interface WeaveDocOptions {
   nodeId: NodeId;
@@ -44,7 +45,10 @@ export class WeaveDoc {
   readonly room: string;
   readonly root: CRDTMap;
 
-  /** Author of the characters typed here. Unique to this session, as it may start without its earlier data. */
+  /**
+   * Author of the characters typed here. Unique to this session, as it may start without its earlier data.
+   * Ends with the time of its start (see `RGAText.lastSession`).
+   */
   private readonly textSite: string;
   private clock: HLC;
   private readonly now: () => number;
@@ -190,9 +194,9 @@ export class WeaveDoc {
   ): boolean {
     const map = this.mapOf(path);
     if (!map) return false;
-    const hlc = this.tick();
     const key = path.at(-1)!;
     const node = map.get(key);
+    const hlc = this.tickAfter(node instanceof LWWRegister ? node.lastWrite() : undefined);
     const before = read(node);
     const delta = change(map, key, hlc);
     if (!delta) return false;
@@ -343,7 +347,7 @@ export class WeaveDoc {
 
   private changePosition(field: string, id: string, change: (hlc: HLC) => ORListState | null): boolean {
     const before = this.listPosition(field, id);
-    const hlc = this.tick();
+    const hlc = this.tickAfter(this.getList(field).lastDecision(id));
     const delta = change(hlc);
     if (!before || !delta) return false;
     this.recorder?.record({ kind: "move", list: field, id, before, after: this.listPosition(field, id)! });
@@ -354,7 +358,7 @@ export class WeaveDoc {
   /** Removes an item from a root ORList by its `itemId`. */
   listRemove(field: string, itemId: string): boolean {
     const list = this.getList(field);
-    const hlc = this.tick();
+    const hlc = this.tickAfter(list.lastDecision(itemId));
     const delta = list.remove(itemId, hlc);
     if (!delta) return false;
     this.recorder?.record({ kind: "remove", list: field, id: itemId, at: hlc });
@@ -411,7 +415,7 @@ export class WeaveDoc {
     return this.batch(() => {
       for (const id of currentIds) {
         if (kept.has(id)) continue;
-        const at = this.tick();
+        const at = this.tickAfter(list.lastDecision(id));
         Object.assign(entries, list.remove(id, at)?.entries);
         this.recorder?.record({ kind: "remove", list: field, id, at });
       }
@@ -443,11 +447,12 @@ export class WeaveDoc {
   }
 
   /**
-   * Merges a remote state snapshot or delta directly into the document.
-   * Also moves the local clock past every merged timestamp: a snapshot restored from storage may
-   * hold writes from a peer whose clock runs ahead, and later local writes must still win over them.
+   * Merges a remote state snapshot or delta directly into the document, without the parts that are not valid.
+   * Also moves the local clock past the merged timestamps, unless they are far ahead.
    */
-  mergeState(remote: CRDTMapState): boolean {
+  mergeState(state: CRDTMapState): boolean {
+    const remote = cleanState(state);
+    if (remote?.kind !== "crdt-map") return false;
     const remoteClock = maxStateHLC(remote);
     if (compareHLC(remoteClock, this.clock) > 0) {
       this.clock = receiveHLC(this.clock, remoteClock, this.now());
@@ -493,6 +498,16 @@ export class WeaveDoc {
     return { ...this.clock };
   }
 
+  /**
+   * Time of a write that replaces another one. Always later, even if the other one comes from a clock that is
+   * years ahead: it could not be changed otherwise.
+   */
+  private tickAfter(previous: HLC | undefined): HLC {
+    const hlc = this.tick();
+    if (!previous || compareHLC(hlc, previous) > 0) return hlc;
+    return { ts: previous.ts, count: previous.count + 1, node: this.nodeId };
+  }
+
   private emitLocalDelta(patch: CRDTMapState, hlc: HLC): void {
     this.changes++;
     if (this.batchDepth > 0) {
@@ -511,6 +526,7 @@ export class WeaveDoc {
 
   private handleMessage(message: WireMessage): void {
     if (message.room !== this.room || message.from === this.nodeId) return;
+    if ((message.type === "DELTA" || message.type === "SYNC_REQ" || message.type === "SYNC_RES") && !isHLC(message.hlc)) return;
 
     if (message.type === "DELTA") {
       this.clock = receiveHLC(this.clock, message.hlc, this.now());
